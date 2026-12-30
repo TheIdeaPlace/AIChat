@@ -18,6 +18,7 @@ import wx
 from .. import live_turn, sound_events
 from ..claude_cli import PERMISSION_MODE_VALUES, TURN_ENDED, normalize_permission_mode
 from ..speech import ANNOUNCE_FULL
+from .dialogs import ask_yes_no
 
 
 class LiveTurns:
@@ -224,9 +225,8 @@ class LiveTurns:
         if not still_running():
             self._feedback(live_turn.already_finished_text(description))
             return
-        if wx.MessageBox(f"Stop {description}? Claude Code ends it at once; the turn and any "
-                         "other background work carry on.", "Stop Background Task",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(f"Stop {description}? Claude Code ends it at once; the turn and any "
+                          "other background work carry on.", "Stop Background Task", self):
             return
         if not still_running():
             self._feedback(live_turn.already_finished_text(description))

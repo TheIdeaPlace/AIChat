@@ -59,7 +59,7 @@ def test_what_a_key_with_nothing_to_act_on_says():
         assert reason(letter, NO_CHAT, said) == "No session loaded."
     assert reason("y", EXPRESS, said).startswith("Express has no reply box.")
     assert reason("d", EXPRESS, said).startswith("Express has no reply box.")
-    assert reason("p", EXPRESS, said) == "No session loaded."
+    assert reason("p", EXPRESS, said).startswith("No chat is open. Press Enter")
     for letter in "ydpo":
         assert reason(letter, READ_ONLY, said) == said
     assert reason("i", READ_ONLY, said) == "Open in Claude isn't available for this chat."

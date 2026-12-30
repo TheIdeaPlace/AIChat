@@ -20,7 +20,8 @@ from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.ui import main_frame  # noqa: E402
-from thechatplace.ui.arrival import SETTLE_MS  # noqa: E402
+from thechatplace.ui.arrival import SETTLE_AGAIN_MS, SETTLE_MOST_MS, SETTLE_MS  # noqa: E402
+from thechatplace.ui.list_accessible import QUIET_S  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -86,6 +87,12 @@ def open_chat(frame, env, title="Hub probe"):
     assert loaded(frame, title)
 
 
+def selections(row):
+    """SetSelection's calls for one row: on Linux GTK's cursor, put on it,
+    selects it."""
+    return [] if wx.Platform == "__WXGTK__" else [row]
+
+
 def loaded(frame, title):
     return pump(lambda: frame._open is not None and frame._open.title == title
                 and frame._chat_loaded and not frame._reader_busy)
@@ -148,7 +155,8 @@ def test_from_a_message_and_back_to_it(frame, env, keys, monkeypatch):
     keys.go()
     assert loaded(frame, "Hub probe")
     assert not frame._express_open and not frame.express_note_panel.IsShown()
-    assert selected == [row]  # the message only: no loading row, never the newest (#954)
+    # The message only: no loading row, never the newest (#954).
+    assert selected == selections(row)
     assert "Messages in Hub probe" in names[1]
     assert not keys.given
     assert [t for t in env["feedback"] if "Loaded" in t] == ["Loaded Hub probe, 7 messages."]
@@ -245,6 +253,7 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     later = []
     monkeypatch.setattr(frame, "_later", lambda ms, call, *args: later.append(
         (ms, lambda: call(*args))))
+    monkeypatch.setattr(frame.chat_rows.arrival, "_later", frame._later)
     shown.on(frame.session_list)
     frame.unload_session()
     hold()
@@ -254,6 +263,7 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     frame.focus_messages()
     acc = frame.chat_list._hub_accessible
     assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+    acc.GetDescription(1)  # as NVDA asks when it reads the row
     assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1)]
     gate.set()
     assert pump(lambda: frame._chat_arrival.ready) and frame.chat_list.GetCount() == 0
@@ -262,6 +272,46 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     settled[1]()
     assert frame._chat_loaded and frame.chat_list.GetCount() > 1
     assert shown.rec.take(("focus",)) == [("focus", frame.chat_list.GetCount())]
+
+
+@msaa
+@pytest.mark.parametrize("reader, waits", [
+    ("reads it at the second look", SETTLE_MS + SETTLE_AGAIN_MS),
+    ("asks nothing", SETTLE_MS),
+    ("asked, and stopped", SETTLE_MS),
+    ("never stops asking", SETTLE_MOST_MS)])
+def test_messages_wait_for_a_screen_reader_on_its_way_to_the_loading_list(
+        shown, frame, slow, monkeypatch, reader, waits):
+    """NVDA reads what's round the list first, a dialog that has just opened
+    say (Connected Tools, #861), and asks the empty row's name on the way, so
+    only its description says the row has been read."""
+    hold, gate = slow
+    later = []
+    monkeypatch.setattr(frame.chat_rows.arrival, "_later",
+                        lambda ms, call: later.append((ms, call)))
+    shown.on(frame.session_list)
+    frame.unload_session()
+    hold()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.focus_messages()
+    gate.set()
+    assert pump(lambda: frame._chat_arrival.ready)
+    acc = frame.chat_list._hub_accessible
+    waited = 0
+    while later:
+        assert frame.chat_list.GetCount() == 0
+        ms, call = later.pop(0)
+        waited += ms
+        if reader != "asks nothing":
+            assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+        if reader == "reads it at the second look" and waited > SETTLE_MS:
+            acc.GetDescription(1)
+        if reader == "asked, and stopped":
+            acc._asked_at -= QUIET_S
+        call()
+    assert waited == waits
+    assert frame._chat_loaded and frame.chat_list.GetCount() > 1
 
 
 @msaa
@@ -274,6 +324,7 @@ def test_a_chat_opened_while_another_waits_to_go_in_is_read_at_once(shown, frame
     real = frame._later
     monkeypatch.setattr(frame, "_later", lambda ms, call, *args: (
         later.append(lambda: call(*args)) if ms == SETTLE_MS else real(ms, call, *args)))
+    monkeypatch.setattr(frame.chat_rows.arrival, "_later", frame._later)
     other = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
     shown.on(frame.session_list)
     frame.unload_session()
@@ -441,6 +492,9 @@ def test_a_prompt_named_as_another_chat_opens_is_neither_saved_nor_sent(
         def __init__(self, *args, **kwargs):
             pass
 
+        def GetChildren(self):
+            return []
+
         def SetMaxLength(self, _length):
             pass
 
@@ -471,6 +525,9 @@ def test_cancelling_a_dialog_in_a_read_only_chat_never_focuses_a_hidden_box(fram
     class Name:
         def __init__(self, *args, **kwargs):
             pass
+
+        def GetChildren(self):
+            return []
 
         def SetMaxLength(self, _length):
             pass
@@ -783,7 +840,7 @@ def test_find_in_all_sessions_message_is_the_first_one_selected(frame, env, keys
     env["feedback"].clear()
     frame._go_to_match(Match(key, "Hub probe", first.key, "You", "", "Probe it", 0))
     assert loaded(frame, "Hub probe")
-    assert selected == [0] and keys.given == ["chat_list"]
+    assert selected == selections(0) and keys.given == ["chat_list"]
     assert env["feedback"][-1].startswith("Loaded Hub probe. Message 1 of ")
 
 
@@ -1410,13 +1467,14 @@ def test_rows_that_cant_be_written_leave_no_chat_to_act_on_and_a_way_back(frame,
     def fails(*args):
         raise RuntimeError("half written")
     with monkeypatch.context() as patched:
-        patched.setattr(frame, "_express_write_rows", fails)
+        patched.setattr(frame.chat_rows, "switch", fails)
         with pytest.raises(RuntimeError):
             frame.go_to_express()
     assert keys.given == ["chat_list"] and not frame.own_reply.IsShown()
     assert frame._express_selected() is None
     frame._express_fill()
     assert len(frame._express_keys) == 3 and frame._express_selected() is not None
+    assert frame.chat_rows.state.label == "Messages in Express"
     keys.go()
     assert keys.given == ["reply_text"] and frame.reply_text.GetValue() == "Half typed"
 

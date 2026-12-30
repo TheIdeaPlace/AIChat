@@ -112,6 +112,7 @@ GOLDEN = [
     ('Session', '&Load Session'),
     ('Session', '&Open in Claude\tCtrl+O'),
     ('Session', '&Properties...\tAlt+Enter'),
+    ('Session', 'Fa&vorite\tCtrl+D'),
     ('Session', 'Copy Session Lin&k...\tCtrl+Shift+L'),
     ('Session', 'Re&name Session...\tF2'),
     ('Session', 'Remote &Control...'),
@@ -142,7 +143,17 @@ GOLDEN = [
     ('Chat', 'Retr&y from Here...\tCtrl+Shift+Z', 'Retr&y from Here...'),
     ('Chat', 'Branch &from Here'),
     ('Chat', 'Continu&e on API Credits...'),  # #658
+    ('Chat', 'Continue on S&ubscription...'),  # #707
     ('Chat', '---'),
+    ('Chat', 'T&opics'),  # #780
+    ('Chat > Topics', '&New Topic\tCtrl+Shift+M'),
+    ('Chat > Topics', 'Ne&xt Topic\tF8'),
+    ('Chat > Topics', '&Previous Topic\tShift+F8'),
+    ('Chat > Topics', '&Go to Topic...'),
+    ('Chat > Topics', 'Reply &in This Topic'),
+    ('Chat > Topics', '&Rename Topic...'),
+    ('Chat > Topics', '&Export Topic...'),
+    ('Chat > Topics', '&Delete Topic...'),
     ('Chat', 'Chat Setti&ngs'),
     ('Chat > Chat Settings', 'Change &Model...'),
     ('Chat > Chat Settings', 'Change &Effort...'),
@@ -177,6 +188,7 @@ GOLDEN = [
     ('Tools', 'L&inks...\tCtrl+L'),
     ('Tools', '&Tasks...\tCtrl+Shift+J'),
     ('Tools', 'Suba&gents...'),
+    ('Tools', '&Favorite Messages...\tCtrl+B'),
     ('Tools', 'Change&d Files...\tCtrl+Shift+D'),
     ('Tools', '&Usage and Context...\tCtrl+Shift+U'),
     # Cmd+Shift+4 takes a screenshot on a Mac: Cmd+Option+4 there.

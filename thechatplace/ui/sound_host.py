@@ -15,6 +15,7 @@ from theideaplace_appkit.sounds import SoundPlayer, quiet_now
 
 from .. import sound_events
 from ..agents import AGENTS
+from ..provider_storage import why as save_problem
 from ..sound_events import OTHERS_ALL, OTHERS_NONE, OTHERS_OWN, TOOL_EVENTS, TOOLS_ALL
 from ..sessions import WORKING
 from .sounds_dialog import SoundsDialog, SoundTutorialDialog
@@ -359,7 +360,7 @@ class SoundHost:
             # changes that weren't saved would play files a restart forgets, or delete files the
             # saved settings still use.
             undo_files()
-            wx.MessageBox(f"Couldn't save the sound settings, so your changes weren't kept: {exc}",
+            wx.MessageBox(f"Couldn't save the sound settings, so your changes weren't kept: {save_problem(exc)}",
                           "Sounds", wx.OK | wx.ICON_WARNING, self)
             self.speech = before
             return

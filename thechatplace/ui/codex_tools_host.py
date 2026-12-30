@@ -14,6 +14,7 @@ import wx
 
 from ..ui_text import key_name
 from .codex_extras import copy_note
+from .dialogs import ask_yes_no
 
 #: How each question before a tools copy starts, as Branch's does (#602).
 COPY_LEAD = "A new copy of this chat will be made, and this chat is kept. "
@@ -252,9 +253,8 @@ class CodexConnectedTools:
                    server.name + " is no longer in Codex's configuration. " + note
                    + ' Make a new copy of this chat without ' + server.name + '?' if server.missing else
                    note + ' Make a new copy of this chat with ' + server.name + ' off?')
-        if wx.MessageBox(consent, 'Copy Codex Chat with Connected Tools',
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                         self.dialog or self.frame) != wx.YES:
+        if not ask_yes_no(consent, 'Copy Codex Chat with Connected Tools',
+                          self.dialog or self.frame):
             self.load(done)
             return
         source = self.info

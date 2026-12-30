@@ -170,9 +170,10 @@ STEPS = [
     # without it, then the default put back. Back on the same message after each.
     # From Shown, Shift+Tab goes Add, Available, then OK (#860: Tab in reading
     # order; GTK puts OK last).
-    Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
+    # It opens on Favorite, the first column (#312); Who is next.
+    Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Favorite"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
+    Step("Down and Delete, Who off", ["Down", "Delete"], expect=["Who removed"]),
     # Windows puts Cancel after OK: back from Available it's Cancel, then OK.
     Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
          expect=["OK push button"], refuse=["Cancel push button"],
@@ -250,7 +251,10 @@ STEPS = [
     Step("settings, Claude tab", ["ctrl+Page_Down"],
          expect=["Claude", "Turn on Remote Control"],
          expect_nvda=["Claude property page", "Turn on Remote Control"],
-         refuse=["Chats tab", "Chats page tab", "History retention"]),
+         refuse=["Chats tab", "Chats page tab", "History retention", "copied to claude.ai"]),
+    Step("settings, about Remote Control", ["Tab"],
+         expect=["About Remote Control", "copied to claude.ai"],
+         refuse=["unlabeled", "unlabelled"]),
     Step("settings, chats kept open at once", ["Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
@@ -340,6 +344,60 @@ STEPS = [
          expect_dbus=["Nothing is running"]),
     Step("still in the messages after Stop", ["Down"], expect=["What changed."]),
     Step("and back up again", ["Up"], expect=["Make the uploader flush before it signals"]),
+    # Favorites (#312): marking says so once, without the message being read
+    # again; its row says it from then on. The list of them reads its first
+    # row, Enter goes to the message in its chat, and Ctrl+D takes it back.
+    Step("Ctrl+D, the message is a favorite", ["ctrl+d"],
+         refuse=["Make the uploader flush", "removed"],
+         expect_dbus=["Message added to favorites"]),
+    Step("off the favorite", ["Down"], expect=["What changed."], refuse=["Favorite"]),
+    Step("on the favorite, which says so", ["Up"],
+         expect=["Favorite", "Make the uploader flush before it signals"],
+         once=["Make the uploader flush before it signals"]),
+    Step("Favorite Messages", ["ctrl+b"],
+         expect=["Favorite Messages", "Make the uploader flush before it signals",
+                 "Visual probe, You"],
+         refuse=["unlabeled", "unlabelled"], once=["Visual probe, You"]),
+    Step("Favorite Messages, Tab to the message", ["Tab"], expect=["Message"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Favorite Messages, back to the list", ["shift+Tab"], expect=["Visual probe, You"]),
+    Step("Enter goes to it in its chat", ["Return"],
+         expect=["Favorite", "Make the uploader flush before it signals"],
+         expect_dbus=["Message 1 of 2."],
+         refuse=["Favorite Messages"], once=["Make the uploader flush before it signals"]),
+    # From another chat's messages: that chat's message was read on the way
+    # (JAWS, favorites02).
+    Step("the session list, for another chat", ["ctrl+1"], expect=["Visual probe"]),
+    Step("another chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("another chat open", ["Return"],
+         expect=["Messages in Fix the flaky upload test", "Which branch name"]),
+    Step("Favorite Messages from another chat", ["ctrl+b"],
+         expect=["Favorite Messages", "Visual probe, You"]),
+    Step("Enter goes to its chat, not by way of the other", ["Return"],
+         expect=["Messages in Visual probe", "Make the uploader flush before it signals"],
+         expect_dbus=["Message 1 of 2."], refuse=["Which branch name", "Messages in Fix"],
+         once=["Make the uploader flush before it signals"]),
+    Step("Ctrl+D again takes it back", ["ctrl+d"], refuse=["added"],
+         expect_dbus=["Message removed from favorites"]),
+    Step("off it", ["Down"], expect=["What changed."]),
+    Step("on it, a favorite no more", ["Up"],
+         expect=["Make the uploader flush before it signals"], refuse=["Favorite"]),
+    Step("Favorite Messages with none", ["ctrl+b"],
+         expect=["Favorite Messages", "No favorite messages yet"],
+         once=["No favorite messages yet"]),
+    Step("no favorites, back in the messages", ["Escape"],
+         expect=["Make the uploader flush before it signals"]),
+    Step("the session list, to mark the chat", ["ctrl+1"], expect=["Visual probe"]),
+    Step("Ctrl+D, the chat is a favorite", ["ctrl+d"], refuse=["Chat Place session"],
+         expect_dbus=["Visual probe added to favorites"]),
+    Step("off the favorite chat", ["Up"], expect=["Fix the flaky upload test"],
+         refuse=["favorite"]),
+    Step("on the favorite chat, which says so", ["Down"], expect=["Visual probe, favorite"],
+         once=["Visual probe, favorite"]),
+    Step("Ctrl+D again takes the chat back", ["ctrl+d"], refuse=["Chat Place session"],
+         expect_dbus=["Visual probe removed from favorites"]),
+    Step("back in the messages after favorites", ["ctrl+2"],
+         expect=["Make the uploader flush before it signals"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     Step("Alt alone, the menu bar", ["alt"], expect=["File", "menu"]),
@@ -369,6 +427,8 @@ STEPS = [
     Step("Filter, New reply", ["Tab"], expect=["New reply", "With a new reply"],
          orca=False, doubles_ok="#938"),
     Step("Filter, Remote Control", ["Tab"], expect=["Remote Control", "On Remote Control"],
+         orca=False, doubles_ok="#938"),
+    Step("Filter, Favorites", ["Tab"], expect=["Favorites", "Favorites check box"],
          orca=False, doubles_ok="#938"),
     Step("Filter, Group", ["Tab"], expect=["Group", "Ungrouped"], orca=False, doubles_ok="#938"),
     Step("Filter, Show", ["Tab"], expect=["Show", "Current chats"], orca=False, doubles_ok="#938"),
@@ -614,8 +674,10 @@ STEPS = [
     Step("tool answered later, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"], refuse=["working"]),
     # Tools, Connected Tools (#468).
+    # Its first row once, as it opens (#861).
     Step("Connected Tools", ["alt+t", "c"], expect=["Connected tools"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled", "Details"],
+         once=["claude.ai Microsoft Learn: connected"]),
     # Sign In, Reconnect, Turn Off for This Chat, then this one (#626).
     Step("Connected Tools, Turn Off for New Chats", ["Tab", "Tab", "Tab", "Tab"],
          expect=["Turn Off for New Chats"]),
@@ -703,9 +765,9 @@ STEPS = [
     # GTK opens the menu with no item highlighted, so Orca says only that it's a menu.
     Step("Sounds, Scheme Actions menu", ["alt+a"], expect=["menu"]),
     Step("Scheme Actions menu closed, focus where it was", ["Escape"], expect=["Choose File"]),
+    # Its first scheme once: NVDA read it twice in 12 of 25 tries of 0.6.9's bld06.
     Step("Sound Scheme Gallery", ["alt+b"], expect=["Sound Scheme Gallery"],
-         refuse=["unlabeled", "unlabelled"],
-         doubles_ok="#938"),
+         refuse=["unlabeled", "unlabelled"], once=["Rain at Night, by"]),
     Step("Gallery closed, back on Browse Gallery", ["Escape"], expect=["Browse Gallery"]),
     # The Sound Tutorial from Sounds (#596), and back on its button.
     Step("Sound Tutorial from Sounds", ["alt+u"], expect=["Sound Tutorial", "Tool ran"],
@@ -737,8 +799,9 @@ STEPS = [
     # Lands on the chat list, none chosen: its first row starts "Skip".
     Step("Export Chats", ["alt+f", "h"],
          expect=["Export Chats", "Skip"]),
-    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"],
-         doubles_ok="#938"),
+    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"]),
+    Step("Select None from the list", ["alt+n"], expect=["0 of"],
+         expect_nvda=["Skip", "0 of"]),
     Step("Export Chats closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # Chat, Stop Background Task (#468, #596), opened by the trigger once the
@@ -812,11 +875,12 @@ STEPS = [
     # Connected Tools in a Codex chat started here (#596): Delete in the list
     # makes no copy of the chat, and says which button does.
     Step("Codex Connected Tools", [], trigger="codex-tools",
-         expect=["Connected Tools: Codex review", "project-notes"], refuse=["unlabeled", "unlabelled"]),
+         expect=["Connected Tools: Codex review"], refuse=["unlabeled", "unlabelled"],
+         once=["project-notes"]),
     Step("Delete says which button makes a copy", ["Delete"],
          expect=["a tool changes only in a new copy", "Copy with Tool Off"],
          refuse=["Make a new copy of this chat"]),
-    Step("message closed, back on the tool", ["Return"], expect=["project-notes"]),
+    Step("message closed, back on the tool", ["Return"], once=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # In a Codex chat started elsewhere, Delete says tools can't be turned off,
     # and focus goes back to the list, not to Turn Off for This Chat (bld12's
@@ -903,8 +967,7 @@ STEPS = [
          after_trigger=True, expect=["Session list"]),
     Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
     Step("Enter opens Express", ["Return"], expect=["Messages in Express"],
-         refuse=["No session loaded"],
-         doubles_ok="#938"),
+         refuse=["No session loaded"]),
     Step("Down, the next chat", ["Down"], expect=["active"]),
     # Tab reaches the one-line note in the reply box's place, and comes back.
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
@@ -928,9 +991,10 @@ STEPS = [
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
-    # Express Columns, opened in Express, then from the session list: each way
-    # out goes back to where it was opened (#802). The messages' name is what
-    # says it went to Express instead.
+    # Express Columns, opened in Express, then from the session list, where
+    # it's the session list's own (#820): each way out goes back to where it
+    # was opened (#802). The messages' name is what says it went to Express
+    # instead.
     Step("Express Columns, from Express", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"],
@@ -944,23 +1008,22 @@ STEPS = [
          keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
-         refuse=["active", "Last activity"],
-         doubles_ok="#938"),
+         refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
     Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"],
          keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row with its age", ["Return"],
-         expect=["Fix the flaky upload test", "active", "Express columns saved"],
-         doubles_ok="#938"),
+         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
-    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
-         refuse=["unlabeled", "unlabelled"]),
+    Step("Session List Columns, from the session list", ["alt+v", "c"],
+         expect=["Session List Columns"],
+         refuse=["unlabeled", "unlabelled", "Express Columns"]),
     Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
          refuse=["Messages in Express"]),
-    Step("Express Columns, from the session list again", ["alt+v", "c"],
-         expect=["Express Columns"]),
+    Step("Session List Columns, from the session list again", ["alt+v", "c"],
+         expect=["Session List Columns"]),
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
@@ -968,7 +1031,7 @@ STEPS = [
          expect=["OK push button"], refuse=["Cancel push button"],
          refuse_nvda=[]),
     Step("OK, back on the Express row", ["Return"],
-         expect=["Express", "chats", "Express columns unchanged"],
+         expect=["Express", "chats", "Session list columns unchanged"],
          refuse=["Messages in Express", "removed", "columns saved"]),
     # Go to Express (#824), there and back from the session list, a message
     # and the reply box. What's typed after each way back is what proves it:
@@ -979,13 +1042,11 @@ STEPS = [
     # the next key's row is what shows you're in the right place (#825).
     Step("Down, a chat's row", ["Down"], expect=["A session whose title goes on"]),
     Step("Ctrl+4, Express from the session list", ["ctrl+4"],
-         expect=["Messages in Express", "active"], refuse=["No session loaded"],
-         doubles_ok="#938"),
+         expect=["Messages in Express", "active"], refuse=["No session loaded"]),
     Step("Ctrl+4, back to the session list", ["ctrl+4"],
          expect=["A session whose title goes on"], refuse=["Messages in", "Loading messages"]),
     Step("Up, the Express row above it", ["Up"], expect=["Express", "chats"]),
-    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"],
-         doubles_ok="#938"),
+    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"]),
     Step("End, the app's own chat", ["End"], expect=["Visual probe"]),
     # NVDA doesn't read a window's new title, as Orca 46 does; in one list
     # the app's own "Loaded" says the chat opened, and into Express from a
@@ -1051,6 +1112,14 @@ STEPS = [
          expect_dbus=["Loaded Visual probe"],
          refuse=["Loading messages", "You: Make the uploader"],
          once=["Claude: What changed"]),
+    # The reply you're on grows as it's written (#851): nothing is read, and
+    # the whole of it is there once you come back to it.
+    Step("the reply you're on grows", [], trigger="reply-grows", after_trigger=True,
+         refuse=["What changed", "pineapples"]),
+    Step("Up, off it", ["Up"], expect=["Make the uploader flush"], refuse=["pineapples"]),
+    Step("Down, all of it", ["Down"], expect=["What changed", "pineapples"],
+         once=["pineapples"]),
+    Step("the reply as it was", [], trigger="reply-as-it-was", after_trigger=True),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
@@ -1061,7 +1130,7 @@ STEPS = [
     Step("a draft typed", ["q", "z"], expect=[], reply_is="qz"),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
-         refuse=["No session loaded", "Show tool activity"], doubles_ok="#938"),
+         refuse=["No session loaded", "Show tool activity"]),
     Step("Ctrl+4, back in the reply box", ["ctrl+4"],
          expect=["Your message"], expect_dbus=["Loaded Visual probe"],
          refuse=["Show tool activity", "Loading messages", "Messages in"], reply_is="qz"),
@@ -1076,8 +1145,7 @@ STEPS = [
     # notes".
     Step("Down, another chat's row, a chat open", ["Home", "Down"],
          expect=["A session whose title goes on"]),
-    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"],
-         doubles_ok="#938"),
+    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"]),
     Step("Ctrl+4, back to that row, a chat open", ["ctrl+4"],
          expect=["A session whose title goes on"], expect_dbus=["Loaded Visual probe"],
          refuse=["Chat Place session", "Messages in", "Loading messages"],
@@ -1093,13 +1161,19 @@ STEPS = [
     Step("Escape, the session list, the turn over", ["Escape"],
          expect=["Session list", "Visual probe", "idle"], once=["Visual probe"]),
     Step("Express, to manage the idle chats", ["ctrl+4"], trigger="real-boxes",
-         after_trigger=True, expect=["Fix the flaky upload test"], doubles_ok="#938"),
+         after_trigger=True, expect=["Fix the flaky upload test"]),
     Step("Down to the idle Chat Place chat", ["Down"], expect=["Visual probe"]),
     Step("Applications key on an Express chat", ["Menu"], expect=["menu"]),
-    # NVDA says only the list's name after a menu closes over it (#800), as in
-    # the messages list; that you're still on the chat, the next step shows.
+    # NVDA too, since Express is on the one list control (#876): it said only
+    # the list's name after a menu closed over it (#800).
     Step("Escape returns to the same Express chat", ["Escape"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test"], expect_nvda=["Messages in Express"]),
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
+    # Its age changes under the menu: read as the menu ends, and not again as
+    # what waited for the menu is written.
+    Step("Applications key, its age changes under the menu", ["Menu"], expect=["menu"],
+         trigger="express-ages-soon", refuse=["Visual probe"]),
+    Step("Escape, the chat once", ["Escape"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
     Step("Shift+Delete asks about that chat", ["shift+Delete"],
          expect=["permanently?", "No push button"],  # GTK's box says no title
          expect_nvda=["Delete Session Permanently", "permanently?", "No", "button"]),
@@ -1133,7 +1207,8 @@ STEPS = [
     Step("Enter, it's loading too", ["Return"], trigger="slow-load", after_trigger=True,
          expect_dbus=["Loading messages"], refuse=["Messages in"]),
     Step("Ctrl+2, into it as it loads", ["ctrl+2"], expect=["Messages in Visual probe"],
-         expect_nvda=["Messages in Visual probe", "Loading messages"]),
+         expect_nvda=["Messages in Visual probe", "Loading messages"],
+         once=["Loading messages"]),
     Step("its message, once", [], trigger="slow-load-done", after_trigger=True,
          expect=["Claude: What changed"], expect_dbus=["Loaded Visual probe"],
          refuse=["Loading messages", "You: Make the uploader"], once=["Claude: What changed"]),
@@ -1188,6 +1263,26 @@ STEPS = [
     # any GTK list.
     Step("it comes back above your row", [], trigger="above-comes", after_trigger=True,
          expect=[], expect_nvda=["Visual probe"], refuse=[NEIGHBOUR]),
+    # A chat renamed so that the find leaves it out stays while a dialog is
+    # up, and in its own place: 0.6.9's bld12 moved it to the end of the list
+    # at the first read, so End had nowhere to go. "y" finds two chats, and
+    # "ship" is neither; the list is by title here, so its own order would
+    # put "ship" last too. Off it, the next read takes it away. NVDA only:
+    # on Linux, Ctrl+F in the list opens GTK's own search, not Find Sessions.
+    Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"], orca=False),
+    Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"'], orca=False),
+    Step("the first of them", ["End", "Home"], expect=["A session whose title"], orca=False),
+    Step("F2 on it", ["F2"], expect=["Rename Session"], orca=False),
+    Step("a name the find leaves out", ["ctrl+a", "s", "h", "i", "p", "Return"],
+         expect=["ship, Claude"], expect_dbus=["to ship."], orca=False),
+    Step("F2 again", ["F2"], expect=["Rename Session"], orca=False),
+    Step("the list is read again, then Escape, still on it", ["Escape"], trigger="refresh",
+         after_trigger=True, expect=["ship, Claude"], refuse=[NEIGHBOUR],
+         once=["ship, Claude"], orca=False),
+    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"],
+         orca=False),
+    Step("Escape shows every chat, by its own name", ["Escape"], trigger="own-names",
+         after_trigger=True, expect_dbus=["Showing all 4 sessions"], orca=False),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
@@ -1221,21 +1316,18 @@ STEPS = [
          expect=["Agent: asks before running commands", "(now)"],
          doubles_ok="#938"),
     Step("Auto", ["Down", "Down"], expect=["Auto: reads, and changes files"]),
-    # The warning is a Yes/No message box, No the default.
+    # The warning is a Yes or No question (YesNoDialog), No the default.
     Step("the Auto warning", ["Return"],
-         expect=["In Auto, Copilot reads in", "Turn on Auto for this chat"]),
-    # Return takes the default, No: the chat still asks.
-    Step("No, the default, so it still asks", ["Return"],
+         expect=["In Auto, Copilot reads in"], once=["Turn on Auto for this chat"]),
+    # Escape is No (#774): the chat still asks.
+    Step("Escape is No, so it still asks", ["Escape"],
          expect=[f"Messages in {COPILOT_TITLE}"],
          expect_dbus=["still asks before Copilot acts"], refuse=["Auto. It reads"]),
     # Answer opens on the Request box; Tab goes to Allow for This Chat, whose
-    # name says what it keeps.
+    # description says what it keeps (#941).
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
-    # On Windows a button's name is its label, so NVDA doesn't hear the
-    # command it keeps that Orca does (#941).
     Step("Tab to Allow for This Chat", ["Tab"],
-         expect=["Allow for this chat", "exactly this command: npm test"],
-         expect_nvda=["Allow for This Chat", "button"]),
+         expect=["Allow for This Chat", "Exactly this command: npm test"]),
     # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
          expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
@@ -1246,7 +1338,7 @@ STEPS = [
     Step("the command just kept", ["Down"], expect=["Exactly this command: npm test"]),
     # Past Remove and Remove All, Restart Copilot, whose name says what it does.
     Step("Tab to Restart Copilot", ["Tab", "Tab", "Tab"], expect=["Restart Copilot"]),
-    # Another chat is running something: a Yes/No message box, No the default.
+    # Another chat is running something: a Yes or No question, No the default.
     Step("Restart Copilot warns first", ["space"],
          expect=["1 other Copilot chat is running", "Restart it anyway"]),
     # Return takes the default, No: nothing's said to have stopped, and the
@@ -1271,6 +1363,79 @@ STEPS = [
          expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
     Step("Enter returns to the whole conversation", ["Return"],
          expect=["Messages in Uploader fix"]),
+    # Topics (#780), in a chat of their own. New Topic asks for a name, and
+    # Escape there leaves the chat as it was. Named, it puts you in the reply
+    # box, which says which topic it's for, and typing there proves it; the
+    # topic's in the messages once its first message is sent.
+    Step("a chat for topics", [], trigger="topics", expect=["In the app's own folder"],
+         expect_dbus=["Loaded Support desk"]),
+    Step("New Topic asks for a name", ["ctrl+shift+m"],
+         expect=["New Topic", "Topic name", "Topic 2"]),
+    Step("Escape, no new topic", ["Escape"], expect=["In the app's own folder"],
+         refuse=["Topic 2", "Your next message starts"]),
+    Step("so there's nothing to go to", ["F8"], expect_dbus=["This chat has only one topic"]),
+    Step("New Topic again", ["ctrl+shift+m"], expect=["New Topic", "Topic name", "Topic 2"]),
+    Step("a name typed over the one offered", ["b", "i", "l", "l", "s"]),
+    Step("Enter, to its reply box", ["Return"], expect=["Your message to new topic 2: bills"],
+         refuse=["In the app's own folder"],
+         expect_dbus=["Your next message starts topic 2. Earlier messages stay here for you"]),
+    Step("Escape, it was never started", ["Escape"], expect=["Support desk"],
+         expect_dbus=["Topic 2 wasn't started"]),
+    Step("back to its messages", ["Return"], expect=["In the app's own folder"]),
+    Step("New Topic, to be sent to", ["ctrl+shift+m"], expect=["Topic name", "Topic 2"]),
+    Step("another name", ["b", "i", "l", "l", "s"]),
+    Step("Enter, to its reply box again", ["Return"],
+         expect=["Your message to new topic 2: bills"]),
+    Step("typing goes in the reply box", ["h", "i"], reply_is="hi"),
+    Step("Send starts the topic", ["ctrl+Return"], expect_dbus=["hi"], reply_is=""),
+    Step("Previous Topic", ["shift+F8"], expect=["Topic 1", "Where is the log"]),
+    Step("Next Topic", ["F8"], expect=["Topic 2: bills"]),
+    Step("no topic after it", ["F8"], expect_dbus=["No next topic"]),
+    Step("Go to Topic", ["alt+c", "o", "g"], expect=["Go to Topic", "Topic 2"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("the first one", ["Up"], expect=["Topic 1"]),
+    Step("Enter goes to it", ["Return"], expect=["Topic 1"]),
+    # A favorite in an earlier topic (#312): the row a topic starts with can't
+    # be one, a message under it can, and Enter in Favorite Messages goes back
+    # to it from the current topic.
+    Step("Ctrl+D on a topic's row", ["ctrl+d"], refuse=["added"],
+         expect_dbus=["This is where a topic starts, not a message"]),
+    Step("a message in the first topic", ["Down"], expect=["Where is the log kept?"]),
+    Step("Ctrl+D, it's a favorite", ["ctrl+d"], refuse=["Where is the log"],
+         expect_dbus=["Message added to favorites"]),
+    Step("on to the current topic", ["F8"], expect=["Topic 2"]),
+    Step("Favorite Messages, the one in the first topic", ["ctrl+b"],
+         expect=["Favorite Messages", "Where is the log kept? Support desk, You"]),
+    Step("Enter goes back to it in its topic", ["Return"],
+         expect=["Favorite", "Where is the log kept?"], expect_dbus=["Message 2 of 4."],
+         once=["Where is the log kept?"]),
+    Step("Ctrl+D takes it back in its topic", ["ctrl+d"], refuse=["added"],
+         expect_dbus=["Message removed from favorites"]),
+    # From a topic's title, Tab goes to the reply box for that topic; from a
+    # message it doesn't change where your message goes.
+    Step("Tab from a message, still the current topic", ["Tab"],
+         expect=["Your message to topic 2: bills"]),
+    Step("back to the message", ["shift+Tab"], expect=["Where is the log kept?"]),
+    Step("up to its topic's title", ["Up"], expect=["Topic 1: Where is the log kept?"]),
+    Step("Tab, to that topic's reply box", ["Tab"],
+         expect=["Your message to topic 1: Where is the log kept?"]),
+    Step("Usage and Context, for that topic", ["ctrl+shift+u"],
+         expect=["Usage and Context", "Support desk, topic 1, Where is the log kept?"]),
+    Step("which topic Claude is sent", ["Down"],
+         expect=["This chat has 2 topics", "Your next message goes to topic 1"]),
+    Step("Escape, back to that reply box", ["Escape"],
+         expect=["Your message to topic 1: Where is the log kept?"]),
+    Step("Shift+Tab to its title", ["shift+Tab"], expect=["Topic 1: Where is the log kept?"]),
+    Step("Applications key on a topic's title", ["Menu"], expect=["menu"]),
+    Step("Reply in This Topic", ["Down"], expect=["Reply in This Topic"]),
+    Step("Escape, its title once", ["Escape"], expect=["Topic 1"], once=["Topic 1: Where is the log kept?"]),
+    Step("Shift+Delete asks about that topic", ["shift+Delete"], trigger="real-boxes",
+         after_trigger=True,
+         expect=["Delete topic 1, Where is the log kept?, from Support desk"]),
+    Step("Return, No, keeps it", ["Return"], expect=["Topic 1"], refuse=["Deleted"]),
+    Step("Shift+Delete again", ["shift+Delete"], expect=["Delete topic 1"]),
+    Step("Yes deletes it, and you're on the next one", ["alt+y"], keys_nvda=["y"],
+         expect=["Topic 2: bills"], expect_dbus=["Deleted topic 1"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1319,6 +1484,9 @@ def serve(root: Path) -> int:
             return
         setattr(target, name, value)
     env = ui_probe.build_world(root, patch, formatted_view=False)
+    # Tools, Sounds, Browse Gallery: made-up schemes, there at once, not the network's.
+    from thechatplace.ui import sounds_dialog
+    sounds_dialog._default_gallery = ui_probe.probe_gallery
     frame = ui_probe.build_frame(env)
     frame.SetSize((1000, 720))
     frame.Show()
@@ -1374,6 +1542,13 @@ def real_message_boxes(real: bool) -> None:
 
 #: The plan "plan" has Claude send (STEPS above).
 PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
+
+
+def _open_topics_chat(frame, env) -> None:
+    """A chat with one exchange, ready for its second topic (#780)."""
+    import ui_probe
+    ui_probe.add_topics_chat(frame, env)
+    frame.chat_list.SetFocus()
 
 
 def ask_plan(frame) -> None:
@@ -1629,6 +1804,14 @@ def refresh(frame) -> None:
                   timeout=10)
 
 
+def own_names(frame) -> None:
+    """Every chat renamed by a step back to its own name."""
+    for info in frame._snapshot.sessions:
+        if info.key in frame.titles:
+            frame.titles.set(info.key, "")
+    refresh(frame)
+
+
 def turn(frame, running: bool) -> None:
     """The open chat's turn started or over, as the session list's next read
     finds it: its status only, with nothing said for the turn itself, so
@@ -1738,6 +1921,28 @@ def above(frame, there: bool, yours_working: bool = False,
                   timeout=10)
 
 
+def grow_reply(frame, on: bool) -> None:
+    """The open chat's last message, a reply being written, grows by a few
+    pieces, each as a read of its history brings it; or is as it was."""
+    import dataclasses
+    message = frame._chat_messages[-1]
+    if on:
+        _GROWN["was"] = message
+        frame._chat_still_writing = lambda: True
+        for piece in ("One more thing.", "I counted", "the pineapples."):
+            message = dataclasses.replace(message, text=f"{message.text}\n\n{piece}")
+            frame._chat_messages[-1] = message
+            frame._rebuild_chat_list()
+        return
+    del frame._chat_still_writing
+    frame._chat_messages[-1] = _GROWN.pop("was")
+    frame._rebuild_chat_list()
+
+
+#: The reply before ``grow_reply``.
+_GROWN: dict = {}
+
+
 def express(frame, on: bool) -> None:
     """Express (#737) on or off, as View, Express does, and on, the chats'
     latest replies read before the step's keys."""
@@ -1745,6 +1950,21 @@ def express(frame, on: bool) -> None:
     frame._express_set(on)
     fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
                   timeout=10)
+
+
+def express_ages(frame) -> None:
+    """Every chat in Express two hours older, about 0.6 s from now, under the
+    menu the step's keys open, as a minute going by changes their rows."""
+    import wx
+    from unittest import mock
+    from thechatplace import express as rows
+    real = rows.row_text
+
+    def change():
+        with mock.patch.object(rows, "row_text", lambda row, fields, now, **how: real(
+                row, fields, now + 2 * 60 * 60 * 1000, **how)):
+            frame._express_fill()
+    wx.CallLater(600, change)
 
 
 def restore_express_chat(frame, env):
@@ -1806,6 +2026,7 @@ TRIGGERS = {
     "filter-clear": lambda frame, env: filter_needs(frame, False),
     "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
+    "topics": lambda frame, env: _open_topics_chat(frame, env),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),
@@ -1835,6 +2056,7 @@ TRIGGERS = {
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "own-names": lambda frame, env: own_names(frame),
     "turn-starts": lambda frame, env: turn(frame, True),
     "turn-ends": lambda frame, env: turn(frame, False),
     "slow-load": lambda frame, env: slow_load(frame, True),
@@ -1842,11 +2064,14 @@ TRIGGERS = {
     "agents": lambda frame, env: agent_conversation(frame, env, True),
     "agents-gone": lambda frame, env: agent_conversation(frame, env, False),
     "express-on": lambda frame, env: express(frame, True),
+    "express-ages-soon": lambda frame, env: express_ages(frame),
     "above-goes-soon": lambda frame, env: above(frame, False),
     "above-goes-yours-changes-soon": lambda frame, env: above(frame, False, yours_working=True),
     "above-comes-soon": lambda frame, env: above(frame, True),
     "above-comes": lambda frame, env: above(frame, True, soon=False),
     "restore-express-chat": restore_express_chat,
+    "reply-grows": lambda frame, env: grow_reply(frame, True),
+    "reply-as-it-was": lambda frame, env: grow_reply(frame, False),
     "express-off": lambda frame, env: express(frame, False),
 }
 

@@ -702,6 +702,14 @@ def d_agent_hand_off(frame, env):
     return frame.on_send_reply_to
 
 
+def d_agent_hand_offs_mode(frame, env):
+    """Session, Agent Conversation Hand-offs (#909): automatic, so the turn
+    limit counts."""
+    s_main_agents(frame, env)
+    from thechatplace.ui.dialogs import HandOffsDialog
+    return lambda: frame._modal(HandOffsDialog(frame, "Uploader fix", "stops", 6, True))
+
+
 def d_agent_members_own(frame, env):
     import fake_env
     conversation = _agents_world(frame, env)
@@ -781,6 +789,80 @@ def s_main_own_steering(frame, env):
     frame.refresh_sessions(force=True)
     fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None, timeout=10)
     frame._update_send_state()
+
+
+def add_topics_chat(frame, env):
+    """An own chat with one exchange in it, loaded: Support desk (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    from thechatplace.own_store import OwnSession
+    folder = env["folders"]["Scratch"]
+    frame.store.add(OwnSession("own-topics", "Support desk", folder, started=True,
+                               last_activity_ms=fake_env.now_ms()))
+    fake_env.add_transcript(env, folder, "own-topics", [
+        user_text("Where is the log kept?"),
+        assistant_block(text_block("In the app's own folder. Help, Report a Bug opens it."),
+                        "topic-m1")])
+    frame.refresh_sessions(force=True)
+    if not fake_env.pump(lambda: any("Support desk" in frame.session_list.GetString(i)
+                                     for i in range(frame.session_list.GetCount())),
+                         timeout=10):
+        raise RuntimeError("Support desk isn't in the session list")
+    _open(frame, "Support desk")
+
+
+def _second_topic(frame, name=""):
+    """The loaded chat on a second topic, as its first message leaves it."""
+    from thechatplace.claude_cli import new_session_id
+    old, current = frame._open.cli_session_id, new_session_id()
+    frame.store.start_topic(old, current, name)
+    frame.store.update(current, started=True)
+    frame._change_topic(frame._open, old, current)
+    frame._topic_changed(current)
+
+
+def s_main_topics(frame, env):
+    """A chat with two topics, each under a row of its own (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    add_topics_chat(frame, env)
+    _second_topic(frame)
+    fake_env.add_transcript(env, env["folders"]["Scratch"], frame._open.cli_session_id, [
+        user_text("Can the new mail sound be turned off?"),
+        assistant_block(text_block("Yes. It's in Settings, on the Sounds tab."), "topic-m2")])
+    if not fake_env.pump(lambda: frame._refresh_chat() or frame.chat_list.GetCount() == 6,
+                         timeout=10):
+        raise RuntimeError("the second topic didn't load")
+
+
+def s_main_topic_reply(frame, env):
+    """The reply box for an earlier topic with a long name, on its title."""
+    import fake_env
+    s_main_topics(frame, env)
+    frame.store.name_topic(frame._open.cli_session_id, "own-topics",
+                           "Where the log is kept, and how to send it to support")
+    frame._open.topics = frame.store.get(frame._open.cli_session_id).to_info().topics
+    frame._reread_topics()
+    if not fake_env.pump(lambda: "how to send" in frame.chat_list.GetString(0), timeout=10):
+        raise RuntimeError("the first topic has no new name")
+    frame.chat_list.SetSelection(0)
+    frame.chat_list.SetFocus()
+    frame.on_reply_in_topic()
+
+
+def d_new_topic(frame, env):
+    add_topics_chat(frame, env)
+    return frame.on_new_topic
+
+
+def d_go_to_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_go_to_topic
+
+
+def d_rename_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_rename_topic
 
 
 def s_main_attachments(frame, env):
@@ -1318,23 +1400,28 @@ class _ProbeGallery:
         return self.entries
 
 
-def d_sound_gallery(frame, env):
-    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+def probe_gallery():
+    """The made-up gallery: two schemes."""
     from theideaplace_appkit import soundgallery
-    from thechatplace import sound_events
-    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     entries = [soundgallery.Entry("rain-at-night", "Rain at Night", "Synthetic Author", "CC0-1.0",
                                   "Soft, low sounds for working late, with a quiet tap for tools.",
                                   "rain-at-night-" + "a" * 16 + ".tcpsounds", 1000, "a" * 64, 12),
                soundgallery.Entry("bright-bells", "Bright Bells", "Another Author", "CC-BY-4.0",
                                   "Clear bells.", "bright-bells-" + "b" * 16 + ".tcpsounds",
                                   1000, "b" * 64, 15)]
+    return _ProbeGallery(entries)
+
+
+def d_sound_gallery(frame, env):
+    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+    from thechatplace import sound_events
+    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     added = sound_events.Scheme("user-" + "b" * 32, "Bright Bells", False,
                                 source={"gallery": "bright-bells", "sha256": "b" * 64})
 
     def show():
         dialog = SoundGalleryDialog(frame, sound_events.load_schemes({}) + [added],
-                                    lambda: _ProbeGallery(entries), frame._say)
+                                    probe_gallery, frame._say)
         try:
             dialog.ShowModal()
         finally:
@@ -1603,6 +1690,16 @@ def d_express_continue(frame, env):
                                                            question))
 
 
+def d_yes_no(frame, env):
+    """The dialog every Yes or No question is asked with (#774), with the
+    longest kind: deleting a chat for good."""
+    from thechatplace.ui import dialogs
+    real = getattr(dialogs.YesNoDialog, "real", dialogs.YesNoDialog)
+    return lambda: frame._modal(real(
+        frame, 'Delete "Visual probe" permanently? Its conversation (Claude Code\'s transcript) is '
+        "deleted from this computer and can't be brought back.", "Delete Session Permanently"))
+
+
 def d_codex_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
@@ -1765,8 +1862,9 @@ def d_codex_mode(frame, env, plan=False):
     dialog = single_choice_dialog(frame, codex_permission_prompt(frame, title, folder, access),
         'Change Permission Mode', [label + (' (now)' if value == now else '')
                                    + (' (file access now)' if plan and value == grant else '')
-                                   for value, label in choices])
-    dialog.SetSelection([value for value, _label in choices].index(now))
+                                   for value, label in choices],
+        list_name='Permission mode',
+        selection=[value for value, _label in choices].index(now))
     return lambda: frame._modal(dialog)
 
 
@@ -1787,8 +1885,8 @@ def d_copilot_change_mode(frame, env):
     labels = [f"{label} (now)" if value == COPILOT_AUTO else label
               for value, label in offered]
     dialog = single_choice_dialog(frame, f"Mode for {title}:",
-                                  "Change Permission Mode", labels)
-    dialog.SetSelection(len(labels) - 1)
+                                  "Change Permission Mode", labels,
+                                  selection=len(labels) - 1)
     return lambda: frame._modal(dialog)
 
 
@@ -2276,6 +2374,29 @@ def d_find_all(frame, env):
     return lambda: frame._open_find_results(results)
 
 
+def d_favorite_messages(frame, env):
+    """Tools, Favorite Messages (#312): a long message, a list of commands to
+    copy from, and one whose chat has been deleted."""
+    import dataclasses
+    from thechatplace.favorites import message_favorite
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _open(frame, "Visual probe")
+    stamp = "2026-10-06T07:00:00Z"
+    commands = ChatMessage(
+        ASSISTANT, "The commands you use most:\n\n```bash\ngit status\ngit log -1\n```\n\nAnd to "
+        "clean up:\n\n```powershell\nRemove-Item build -Recurse\n```", stamp, "commands")
+    for message in (commands, frame._chat_messages[-1]):
+        frame.favorites.add(message_favorite(frame._open, frame._chat_messages, message))
+    frame.favorites.add(dataclasses.replace(
+        message_favorite(frame._open, [commands], commands), id="gone", chat_key="own:gone",
+        native_id="gone", title="Release checklist", chat_deleted=True))
+    return frame.on_favorite_messages
+
+
+def d_favorite_messages_empty(frame, env):
+    return frame.on_favorite_messages
+
+
 def d_changes(frame, env):
     _open(frame, "Visual probe")
     return frame.on_changes
@@ -2563,7 +2684,6 @@ def d_stop_background_task(frame, env):
     dialog = single_choice_dialog(frame, "Background work in Visual probe. Stop which?",
                                   "Stop Background Task",
                                   [live_turn.background_choice(e, 190.0) for e in entries])
-    dialog.SetSelection(0)
     return lambda: frame._modal(dialog)
 
 
@@ -2905,9 +3025,17 @@ def d_rename(frame, env):
     return frame.on_rename
 
 
+def d_rename_other(frame, env):
+    """Another app's session (#1003): what an empty name does, then the label."""
+    _select(frame, "Fix the flaky upload test")
+    return frame.on_rename
+
+
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-hand-offs-mode": ("dialog", d_agent_hand_offs_mode,
+                             "Agent Conversation Hand-offs: how replies go across, and the turn limit"),
     "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
     "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
     "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
@@ -2920,6 +3048,9 @@ SURFACES = {
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
     "main-start": ("window", s_main_start, "Main window as it opens: session list, no session loaded"),
+    "main-topics": ("window", s_main_topics, "A chat with two topics, each under a row of its own"),
+    "main-topic-reply": ("window", s_main_topic_reply,
+                         "The reply box named for an earlier topic with a long name"),
     "main-own": ("window", s_main_own, "An own session loaded: messages and the reply box"),
     "main-api-chat": ("window", s_main_api_chat,
                       "A chat on API credits loaded: its row, heading and title say so, and "
@@ -3013,6 +3144,7 @@ SURFACES = {
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
     "express-continue": ("dialog", d_express_continue,
                          "Express's R on a chat that can't be replied to: Continue Here or Cancel"),
+    "yes-no": ("dialog", d_yes_no, "A Yes or No question: Delete Session Permanently, No default"),
     "usage-credits": ("dialog", d_usage_credits,
                       "Use usage credits? when a Fable turn would be charged to usage credits, "
                       "Cancel default (#722)"),
@@ -3096,6 +3228,10 @@ SURFACES = {
     "local-file-reading": ("dialog", d_local_file_reading,
                            "Formatted reading: local document and missing file links"),
     "find-all": ("dialog", d_find_all, "View, Find in All Sessions: the results"),
+    "favorite-messages": ("dialog", d_favorite_messages,
+                          "Tools, Favorite Messages: messages from two chats, one deleted"),
+    "favorite-messages-empty": ("dialog", d_favorite_messages_empty,
+                                "Tools, Favorite Messages with none"),
     "changes": ("dialog", d_changes, "Tools, Lists: Changed Files"),
     "lists-codex-files": ("dialog", d_lists_codex_files, "Codex Changed Files: updates, additions, deletions and renames"),
     "lists-codex-deleted-file": ("dialog", d_lists_codex_deleted_file, "Codex Changed Files: a deleted file's old line range"),
@@ -3150,6 +3286,9 @@ SURFACES = {
     'openai-usage': ('dialog', d_openai_usage, 'OpenAI Usage with estimated maximum and unknown spending'),
     "relay": ("dialog", d_relay, "Send Reply to Another Chat: a Codex reply going to a Claude chat"),
     "express-reply": ("dialog", d_express_reply, "Express's reply box (R), named for its chat"),
+    "new-topic": ("dialog", d_new_topic, "New Topic: its name, with the next number offered"),
+    "go-to-topic": ("dialog", d_go_to_topic, "Go to Topic: a chat's topics in a list"),
+    "rename-topic": ("dialog", d_rename_topic, "Rename Topic: a new name for one"),
     "rewind": ("dialog", d_rewind, "Retry from Here on your first message: Conversation only chosen"),
     "rewind-files": ("dialog", d_rewind_files,
                      "Retry from Here with Conversation and files chosen: the warning in What Happens"),
@@ -3166,6 +3305,7 @@ SURFACES = {
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
+    "rename-other": ("dialog", d_rename_other, "Rename Session on a Claude desktop app session"),
     "main-empty": ("window", s_main_start, "Main window with no sessions at all (a first run)"),
 }
 
@@ -3218,6 +3358,7 @@ DIALOG_CLASSES = {
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
     "express-continue": "ContinueHereQuestionDialog",
+    "yes-no": "YesNoDialog",
     "usage-credits": "UsageCreditsDialog",
     "new-session-worktree": "NewSessionDialog",
     "new-session-branch-in-use": "NewSessionDialog",
@@ -3277,6 +3418,8 @@ DIALOG_CLASSES = {
     "local-file-code": "ListsDialog",
     "local-file-reading": "FormattedMessageDialog",
     "find-all": "FindResultsDialog",
+    "favorite-messages": "FavoriteMessagesDialog",
+    "favorite-messages-empty": "FavoriteMessagesDialog",
     "changes": "ListsDialog",
     "lists-codex-files": "ListsDialog",
     "lists-codex-deleted-file": "ListsDialog",
@@ -3325,12 +3468,17 @@ DIALOG_CLASSES = {
     "rewind": "RewindDialog",
     "rewind-files": "RewindDialog",
     "rewind-files-only": "RewindDialog",
+    "agent-hand-offs-mode": "HandOffsDialog",
     "agent-new": "AgentConversationDialog",
     "agent-new-three": "AgentConversationDialog",
     "agent-new-copilot": "AgentConversationDialog",
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",
+    "rename-other": "TextEntryDialog",
+    "go-to-topic": "SingleChoiceDialog",
+    "rename-topic": "TextEntryDialog",
+    "new-topic": "TextEntryDialog",
 }
 
 #: What a formatted-page surface shows instead where there's no web view

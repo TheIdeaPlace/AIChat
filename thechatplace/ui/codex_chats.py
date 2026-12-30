@@ -23,11 +23,15 @@ from .. import codex_long_messages, reply_costs
 from ..codex_diagnostics import record_failure, safe_reason
 from ..ui_text import answer_words, cut_line, key_name, with_stop_key, your_key
 from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
-                      CodexPermissionDialog, QuestionDialog, codex_permission_prompt,
+                      CodexPermissionDialog, QuestionDialog, ask_yes_no, codex_permission_prompt,
                       copilot_auto_warning, copilot_mode_name)
 from .permission_hosts import CODEX_MODES
 from .codex_extras import CodexExtras
 from .sound_host import SoundHost
+
+
+#: What a Codex chat's Stop found: no turn running, on its way or waiting.
+NOTHING_RUNNING = object()
 
 
 class CodexChats(SoundHost, CodexExtras):
@@ -49,23 +53,46 @@ class CodexChats(SoundHost, CodexExtras):
         # Worded as Claude's is (on_delete_permanently). Codex deletes the
         # subagent chats a chat started along with it (codex-rs
         # thread_delete.rs, 0.163).
-        if wx.MessageBox(
+        self._ask_then(
                 f'Delete "{info.title}" permanently? Its conversation, and any subagent chats '
-                'it started, are deleted from Codex on this computer and can\'t be brought back.',
-                'Delete Session Permanently',
-                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
-            return
+                'it started, are deleted from Codex on this computer and can\'t be brought back.'
+                + self._favorites_kept_note(info),
+                'Delete Session Permanently', lambda: self._delete_codex_now(info, record),
+                warning=True)
+
+    def _delete_codex_now(self, info, record):
+        """``_delete_codex``, once you've said Yes. Its row goes now, while the
+        question is still up, though Codex takes a moment to delete it: left
+        until then, it was read as the focus came back (0.6.9 bld10). It comes
+        back if Codex doesn't delete it, and so do you, unless you've moved:
+        left on the next chat, nothing said so, and Delete would have been for
+        that one (0.6.9 bld11). Express does that itself."""
+        deleting = self._codex_deleting
         deleting.add(info.key)
+        was_on = self._session_row_key() == info.key
+        self._drop_row(info, deleted=True)
+        landed = self._session_row_key()
+
+        def row_back():
+            back = was_on and self._session_row_key() == landed
+            # In its own place, not at the end as a chat that's new while
+            # you're in the list, since you go with it.
+            self._refresh_list_in_place(keep_order=False if back else None)
+            if back:
+                self._select_session_row(info.key)
+            self._express_fill(frozen=True)
 
         def done(result, error):
             deleting.discard(info.key)
             if error:
                 # Kept: only Codex saying it has no such chat lets it go.
+                row_back()
                 self._feedback(f"Couldn't delete {info.title}. " + (
                     result or "Codex didn't confirm it. Check the chat before trying again."))
                 return
             gone = result == 'gone'
             if not self._store_write(self.store.remove, info.cli_session_id, provider=info.provider):
+                row_back()
                 self._feedback(f'{info.title} is gone from Codex, but The Chat Place could not '
                                'remove its saved entry.' if record.started is True else
                                f"Couldn't delete {info.title}: The Chat Place could not remove "
@@ -96,7 +123,7 @@ class CodexChats(SoundHost, CodexExtras):
             # hand-edited entry has no Codex thread to delete, only our entry.
             done('deleted', False)
             return
-        self._feedback(f'Deleting {info.title}.')
+        self._feedback(f'Deleting {info.title}.')  # said once the question has closed
 
         def delete():
             try:
@@ -106,7 +133,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # is left to keep the entry for.
                 return 'gone'
             return 'deleted'
-        self._codex_work(delete, done)
+        self._when_answered(lambda: self._codex_work(delete, done))
 
     def _codex_task_steps(self, state, turn, messages=None):
         # Live events can arrive before the new turn is readable in history.
@@ -489,9 +516,8 @@ class CodexChats(SoundHost, CodexExtras):
             if folder_too_broad(folder):
                 self._feedback(TOO_BROAD)
                 return False
-            answer = wx.MessageBox(copilot_auto_warning(folder), 'Auto',
-                                   wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
-            if answer != wx.YES:
+            answer = ask_yes_no(copilot_auto_warning(folder), 'Auto', self, warning=True)
+            if not answer:
                 self._feedback(f'{info.title} still asks before Copilot acts.')
                 return False
         elif chosen != COPILOT_AUTO and auto_now:
@@ -600,7 +626,7 @@ class CodexChats(SoundHost, CodexExtras):
                  for value, label in choices]
         selected = self._change_setting('Change Permission Mode',
             codex_permission_prompt(self, info.title, record.cwd, plan_access),
-            shown, current)
+            shown, current, list_name='Permission mode')
         if selected is None:
             after()
             return
@@ -1073,11 +1099,14 @@ class CodexChats(SoundHost, CodexExtras):
         if record is None:
             return
         name = provider_name(record.provider)
+        # Stopped from Express, with no chat open: said by name.
+        elsewhere = getattr(self, '_express_open', False) and take_back is None
+        stopping = f'Stopping {info.title}.' if elsewhere else 'Stopping.'
         state = self._codex_states.get(info.key)
         # Tied to the turn it's for (#915): only that turn's ending is the
         # Stop you asked for.
-        self._sound_note_stop(info.key, state,
-                              sending=bool(self._codex_send_pending.get(info.key)))
+        sending = bool(self._codex_send_pending.get(info.key))
+        self._sound_note_stop(info.key, state, sending=sending)
         recover_idle = (record.provider in ('codex', 'codex-api') and state is not None
                         and state.outcome in ('idle', 'completed', 'failed', 'interrupted'))
         # Copilot's Stop always goes to the runtime, never decided from the
@@ -1103,18 +1132,22 @@ class CodexChats(SoundHost, CodexExtras):
                 # gives them back through its state's unsent instead.
                 self._restore_codex_text(info.key, waiting)
             back = (f' {len(waiting)} waiting {"message is" if len(waiting) == 1 else "messages are"} '
-                    'back in the message box, unsent.') if waiting else ''
+                    f'back in {"its" if elsewhere else "the"} message box, unsent.') if waiting else ''
             if reconnected == 'permissions':
                 text = f'Saved {name} permissions rechecked. You can send again. No message was sent.'
             elif reconnected == 'rechecked':
                 text = f'{name} chat rechecked. You can send again. No message was sent.'
             elif reconnected:
                 text = f'{name} chat reconnected after verifying its previous turn ended. No message was resent.'
+            elif stopped is NOTHING_RUNNING:
+                # As Claude's and Copilot's say. It was "Stopping." (bld10).
+                text = f'Nothing is running in {info.title}.' if elsewhere else 'Nothing is running.'
+                self._sound_stop_for_turn(info.key, '')
             elif record.provider in ('codex', 'codex-api'):
                 # As a Claude chat's Stop says (#915); "<chat>: stopped."
                 # follows when the turn ends. If Codex hasn't confirmed it a
                 # while later, that's said once, with what to do.
-                text = 'Stopping.'
+                text = stopping
                 self._codex_watch_stop(info.key, name)
             elif stopped is not None:
                 # Worded only from what the runtime's record of the turn said
@@ -1125,7 +1158,9 @@ class CodexChats(SoundHost, CodexExtras):
                 # The window's own tie is dropped: its state can lag.
                 self._sound_stop_for_turn(info.key, '')
             else:
-                text = 'Stopping.'
+                text = stopping
+            if reconnected and elsewhere:
+                text = f'{info.title}: {text}'
             self._feedback(text + back)
             self._update_send_state()
         def recover():
@@ -1146,7 +1181,7 @@ class CodexChats(SoundHost, CodexExtras):
             if recover_idle and not self.sessions.owned_action('ready', record):
                 return recover()
             if record.provider in ('codex', 'codex-api'):
-                return False, (), None
+                return False, (), NOTHING_RUNNING if stopped is None and not sending else None
             if hasattr(stopped, 'report'):  # copilot_runtime.Stopped
                 return False, tuple(stopped.waiting), stopped
             # A provider that gives back only the waiting messages, or

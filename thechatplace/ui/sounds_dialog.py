@@ -24,6 +24,7 @@ from theideaplace_appkit import sounds as appkit_sounds
 from .. import sound_events
 from ..speech import SpeechSettings
 from .a11y import set_row_text, refresh_list_item, set_accessible_name, set_list_items_accessible
+from .dialogs import ask_yes_no
 from .sizes import dialog_size, dip_width
 
 # The Scheme Actions menu.
@@ -325,10 +326,9 @@ class SoundsDialog(wx.Dialog):
         scheme = self.current()
         if scheme.built_in:
             return
-        if wx.MessageBox(f"Delete the sound scheme {scheme.name} and its sound files? They're "
-                         "deleted when you choose OK in Sounds.",
-                         "Delete Sound Scheme", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                         self) != wx.YES:
+        if not ask_yes_no(f"Delete the sound scheme {scheme.name} and its sound files? They're "
+                          "deleted when you choose OK in Sounds.",
+                          "Delete Sound Scheme", self):
             self.actions.SetFocus()
             return
         self._schemes.remove(scheme)
@@ -342,9 +342,8 @@ class SoundsDialog(wx.Dialog):
             return
         files = (" Your sound files for it are deleted when you choose OK in Sounds."
                  if sound_events.custom_files(scheme) else "")
-        if wx.MessageBox(f"Reset {scheme.name} to how it ships? Every event goes back to its "
-                         f"built-in sound.{files}", "Reset Sound Scheme",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(f"Reset {scheme.name} to how it ships? Every event goes back to its "
+                          f"built-in sound.{files}", "Reset Sound Scheme", self):
             self.actions.SetFocus()
             return
         scheme.events = {}
@@ -442,11 +441,10 @@ class SoundsDialog(wx.Dialog):
         replacing = sound_gallery.added_as(entry, self._schemes)
         if replacing is None and not self._room_for_another("Sound Scheme Gallery", self.browse):
             return
-        if replacing is not None and wx.MessageBox(
+        if replacing is not None and not ask_yes_no(
                 f"Replace your copy of {replacing.name} with the gallery's newer version? "
                 "Any changes you made to it are lost, and sound files only the old version used are "
-                "deleted when you choose OK in Sounds.", "Update Sound Scheme",
-                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+                "deleted when you choose OK in Sounds.", "Update Sound Scheme", self):
             self.browse.SetFocus()
             return
         self._take(data, "Sound Scheme Gallery", self.browse,
@@ -590,8 +588,7 @@ class SoundsDialog(wx.Dialog):
         else:
             question = (f"Remove the sound file {current.name}? {event.label} goes back to its "
                         "built-in sound, and the file is deleted when you choose OK in Sounds.")
-        if wx.MessageBox(question, "Remove Sound File",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(question, "Remove Sound File", self):
             self.remove_file.SetFocus()
             return
         sound_events.without_file(scheme, event.id)
