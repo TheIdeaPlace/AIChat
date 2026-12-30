@@ -1,29 +1,28 @@
 name: The Chat Place tests
 
-# Throwaway: does bld13's installer install, upgrade 0.6.8, update it in place, and uninstall?
+# Throwaway: does the published version before offer the newest one, and install it?
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  install:
-    name: Installer (Windows)
+  offer:
+    name: Update offer (Windows)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: TheIdeaPlace/AIChat
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Get 0.6.8 as published, and bld13
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Update
         shell: pwsh
         run: |
-          gh release download v0.6.8 -p "TheChatPlace-windows-Setup.exe" -D old
-          gh run download 52474524193 -n thechatplace-windows-0.6.9-bld13-unsigned -D new
-          Get-ChildItem old, new | ForEach-Object { "$($_.Name) $($_.Length)" }
-      - name: Install, upgrade, update, uninstall
-        shell: pwsh
-        run: ./tools/tmp_install_check.ps1
+          python -m pip install -q pywinauto
+          gh release download v0.6.7 -p "TheChatPlace-windows-Setup.exe" -D old
+          python tools/tmp_update_check.py 0.6.7 0.6.8
