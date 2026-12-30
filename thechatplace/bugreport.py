@@ -47,7 +47,7 @@ _VERSIONS = {
 CLI_NAMES = {"claude": "Claude Code", "codex": "Codex", "copilot": "Copilot CLI"}
 #: How the session counts name a row's provider and kind.
 _PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "copilot": "Copilot",
-                   "agents": "Agent conversations", "imported": "Imported"}
+                   "muse": "Muse Code", "agents": "Agent conversations", "imported": "Imported"}
 _KIND_NAMES = {"own": "Chat Place", "terminal": "terminal", "kept": "kept",
                "editor": "editor", "command_line": "command line",
                "app_server": "other app", "external": "other app"}

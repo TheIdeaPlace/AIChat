@@ -234,7 +234,7 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                      + ("" if transcript is not None else " (unavailable)"))
     elif info.provider != "claude":
         lines.append(f"History: {'read' if transcript is not None else 'unavailable'} "
-                     f"from {info.provider.capitalize()}")
+                     f"from {provider_label(info.provider)}")
     else:
         lines.append("Transcript: not on disk")
     return lines

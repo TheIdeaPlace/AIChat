@@ -185,7 +185,10 @@ def _parse(line):
         return 'Copilot', when, f'{worded.group(1)}: {worded.group(2)}'
     match = _RECORD.fullmatch(line)
     if match:
-        return match.group(1), when, f'{match.group(2)}; details redacted.'
+        # The log's word is kept, as other releases read it; shown, it's the
+        # provider's name (#701).
+        worker = {'Muse': 'Muse Code'}.get(match.group(1), match.group(1))
+        return worker, when, f'{match.group(2)}; details redacted.'
     return None
 
 

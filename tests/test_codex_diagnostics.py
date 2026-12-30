@@ -194,8 +194,10 @@ def test_a_muse_worker_failure_is_named_muse_not_codex(tmp_path, monkeypatch):
     path = tmp_path / 'codex-errors.log'
     monkeypatch.setattr(platform_paths, 'codex_diagnostic_path', lambda: path)
     codex_diagnostics.record_failure(MuseHistoryError("synthetic"))
+    # The log keeps the word it always had, which other releases read back;
+    # a bug report names it Muse Code (Kelly's December 30 review, #701).
     assert 'Muse worker failed: MuseHistoryError; details redacted.' in path.read_text(encoding='utf-8')
-    assert 'Muse' in codex_diagnostics.recent_failures()
+    assert list(codex_diagnostics.recent_failures()) == ['Muse Code']
 
 
 
