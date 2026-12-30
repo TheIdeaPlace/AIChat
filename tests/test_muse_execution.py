@@ -610,6 +610,9 @@ def test_a_compaction_means_a_turn_that_ran_has_no_reply_to_read(owned):
     # yours, but its own turn ID.
     [{"kind": "agentMessage", "itemId": "a-2", "turnId": OTHER_TURN, "revision": 1,
       "status": "completed", "text": "Synthetic other reply"}],
+    # An item with no turn ID after your message: not surely this turn's.
+    [{"kind": "agentMessage", "itemId": "a-2", "turnId": None, "revision": 1,
+      "status": "completed", "text": "Synthetic unowned text"}],
     # Your message withdrawn: the reply read follows the one before it.
     [{"kind": "userMessage", "itemId": "u-1", "turnId": "SELF", "revision": 2,
       "status": "completed", "text": "Synthetic question", "retracted": True}],
@@ -625,6 +628,23 @@ def test_a_turn_isnt_called_the_latest_when_the_reply_read_wouldnt_be_its(owned,
         {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
          "status": "completed", "text": "Synthetic question"}, *later]
     update = restarted_chats(owned).poll(own)
+    assert update["terminal"] == "ended" and not update.get("ran")
+
+
+def test_a_refused_message_isnt_answered_with_an_earlier_turns_reply(owned):
+    """The earlier message settles as having run and being the latest, then
+    the new one is refused. Its ending is still said, but no reply is read
+    for it: the one there answers the earlier message (#701, sixth review)."""
+    own, key = uncertain_send(owned)
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"}]
+    restarted = restarted_chats(owned)
+    owned.execution.error = ("turn/start", MuseRequestError(-32602))
+    with pytest.raises(MuseRequestError):
+        restarted.send(own, "Synthetic question again")
+    owned.execution.error = None
+    update = restarted.poll(own)
     assert update["terminal"] == "ended" and not update.get("ran")
 
 

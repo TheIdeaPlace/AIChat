@@ -209,13 +209,11 @@ def _reply_is_from(items, ends) -> bool:
                default=None)
     if last is None or shown[last].get("turnId") not in ends:
         return False
-    for item in shown[last + 1:]:
-        if item["kind"] == "earlierHistory":
-            return False  # holds messages of yours, after this one
-        if (item["kind"] != "compaction" and _identity(item.get("turnId"))
-                and item["turnId"] not in ends):
-            return False
-    return True
+    # After it, only the turn's own items (each with one of its IDs) and
+    # compactions: an item with no turn ID, or another's, isn't surely its
+    # own. Earlier history holds messages of yours, after this one.
+    return all(item["kind"] == "compaction" or item.get("turnId") in ends
+               for item in shown[last + 1:])
 
 
 def transcript_from_muse(result, native_id):
@@ -1450,8 +1448,15 @@ class MuseOwnedChats:
         if (last.get("turnId") if isinstance(last, dict) else None) != settled["last_turn"]:
             return False
         saved = self._saved(record)
-        return (saved.get("command_id") == settled["command_id"]
-                or saved.get("state") == "rejected")
+        if saved.get("command_id") == settled["command_id"]:
+            return True
+        if saved.get("state") != "rejected":
+            return False
+        # A newer message, refused: the ending is still said, but the reply
+        # there answers the earlier one, so none is read for it.
+        if settled["kind"] == "endedRan":
+            settled["kind"] = "ended"
+        return True
 
     def _settle_from_history(self, record: OwnSession, command: dict, ends: set, last=None,
                              history=None):
