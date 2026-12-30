@@ -7443,7 +7443,9 @@ def test_tools_sign_in_says_when_it_ends_and_offers_to_renew_it(frame, env, monk
 def test_chats_that_stop_as_the_sign_in_runs_out_say_what_to_do_once(frame, env, monkeypatch):
     raw = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run "
            "`claude auth login` to sign in again")
-    one, two = (frame.store.create(name, str(env["tmp"])) for name in ("One", "Two"))
+    one, two = (OwnSession(f"stopped-{name}", name, str(env["tmp"])) for name in ("One", "Two"))
+    frame.store.add(one)
+    frame.store.add(two)
     first = frame._turn_problem(one.cli_session_id, raw)
     assert first.startswith("Your Claude Code sign-in has ended.") and "Tools, Sign In" in first
     assert frame._turn_problem(one.cli_session_id, raw) == first  # the notification, then speech
