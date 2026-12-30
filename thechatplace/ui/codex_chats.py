@@ -685,6 +685,17 @@ class CodexChats(SoundHost, CodexExtras):
             ended_turn = self._muse_turn_ids.pop(ident, "") or "ended"
             stopped = (self._sound_stop_was_asked(chat_key, ended_turn)
                        and update.get("terminal", "") == "cancelled")
+            # As a Codex or Copilot chat's: a turn you stopped says so on its
+            # row, and any other ending in a chat that isn't open is a new
+            # reply, for the New reply column and filter (#701).
+            if stopped:
+                self._store_write(self.store.update, ident, provider="muse", state=IDLE,
+                                  detail=STOPPED_DETAIL, stopped_ms=int(time.time() * 1000))
+            else:
+                loaded = self._open is not None and self._open.identity == record.identity
+                self._store_write(self.store.update, ident, provider="muse", state=IDLE,
+                                  detail="", unread=not loaded, stopped_ms=0,
+                                  last_activity_ms=int(time.time() * 1000))
         began_background = (background and state == "idle" and not previous.get("background")
                             and update.get("terminal", "") not in ("cancelled", "failed"))
         if background and state == "idle" and update.get("terminal", "") not in ("cancelled", "failed"):

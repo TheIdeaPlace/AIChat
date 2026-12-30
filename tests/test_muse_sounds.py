@@ -25,7 +25,8 @@ class Window(CodexChats):
 
     def __init__(self, loaded=False):
         self.record = OwnSession(IDENT, "Synthetic Muse", r"C:\work", provider="muse", started=True)
-        self.store = SimpleNamespace(get=lambda ident, provider=None: self.record)
+        self.store = SimpleNamespace(get=lambda ident, provider=None: self.record,
+                                     update=lambda ident, provider=None, **fields: None)
         self._muse_runtime, self._muse_approvals = {}, {}
         self.token = threading.Event()
         self._muse_monitors = {IDENT: self.token}
@@ -38,6 +39,10 @@ class Window(CodexChats):
 
     def _gone(self):
         return False
+
+    def _store_write(self, write, *args, **kwargs):
+        write(*args, **kwargs)
+        return True
 
     def _sound(self, event, key=None, own=True, **kwargs):
         self.sounds.append(event)
