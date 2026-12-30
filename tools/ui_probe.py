@@ -3341,8 +3341,6 @@ SURFACES = {
                             "Connected Tools' Sign In asks before opening a sign-in page"),
     "codex-tool-approval": ("dialog", d_codex_tool_approval, "Codex tool-call consent with exact arguments and a one-time answer"),
     "main-codex-queue-edited": ("window", s_main_codex_queue_edited, "A queued Codex message returned to its draft without stopping the turn"),
-
-
     "codex-tools-empty": ("dialog", d_codex_tools_empty,
                           "Codex Connected Tools with none set up: why, and how to add one"),
     "codex-commands": ("dialog", d_codex_commands, "Codex commands and explicit skills"),
@@ -3552,8 +3550,6 @@ DIALOG_CLASSES = {
     "codex-tools-read-only": "ConnectedToolsDialog",
     "codex-tools-sign-in": "ElicitationDialog",
     "codex-tool-approval": "ElicitationDialog",
-
-
     "codex-tools-empty": "ConnectedToolsDialog",
     "codex-commands": "CommandPickerDialog",
     "codex-collaboration": "SingleChoiceDialog",

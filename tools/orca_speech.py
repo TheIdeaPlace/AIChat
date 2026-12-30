@@ -912,8 +912,6 @@ STEPS = [
     # the test VM, so it's disabled and has no access key there (#729).
     Step("Alt+O does nothing, with no Turn Off button", ["alt+o"], silent=True),
     Step("Codex Connected Tools closed again", ["Escape"], expect=["Fix the flaky upload test"]),
-
-
     # In a Codex chat started elsewhere, Delete says tools can't be turned off,
     # and focus goes back to the list, not to Turn Off for This Chat (bld12's
     # acceptance test).
@@ -947,14 +945,15 @@ STEPS = [
     Step("Find results, Shift+Tab back to the list", ["shift+Tab"], expect=["Results"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Find results closed", ["Escape"], expect=["Fix the flaky upload test"]),
-    # A GTK message box is read as "alert Warning" and its text, not its title
-    # (CI on #634), so the question is checked, and No, the default, focused.
+    # A connected tool asking before it runs (#536): Escape leaves it waiting.
     Step("Codex tool-call approval", [], trigger="codex-tool-approval",
          expect=["Message", "Allow project-notes"], refuse=["unlabeled", "unlabelled"]),
     Step("Codex tool-call approval, Send", ["Tab"], expect=["Send"]),
     Step("Codex tool-call approval, Decline", ["Tab"], expect=["Decline"]),
     Step("Codex tool-call approval, Answer Later", ["Tab"], expect=["Answer Later"]),
     Step("Codex tool-call approval closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # A GTK message box is read as "alert Warning" and its text, not its title
+    # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
          expect=["permanently?", "subagent chats", "No push button"],
          refuse=["unlabeled", "unlabelled"]),
@@ -1493,6 +1492,22 @@ STEPS = [
     Step("Shift+Delete again", ["shift+Delete"], expect=["Delete topic 1"]),
     Step("Yes deletes it, and you're on the next one", ["alt+y"], keys_nvda=["y"],
          expect=["Topic 2: bills"], expect_dbus=["Deleted topic 1"]),
+    # A message queued in a Codex chat that's working (#526): Edit Queued
+    # Message on its menu takes it back to the reply box, and Delete removes
+    # the other, with Codex never stopped. Last, as it swaps Codex for the
+    # probe's stand-in.
+    Step("a queued Codex message", [], trigger="codex-queue", after_trigger=True,
+         expect=["Run the unit tests next."]),
+    Step("Applications key on it", ["Menu"], expect=["menu"]),
+    Step("Edit Queued Message", ["Down"] * 5, expect=["Send Now", "Steer", "Edit Queued Message"]),
+    Step("it's back in the reply box", ["Return"], expect=["Your message"],
+         expect_dbus=["Queued message back in the message box"],
+         reply_is="Run the unit tests next."),
+    Step("back to the messages, on the other one", ["shift+Tab"],
+         expect=["Then update the notes."]),
+    Step("Delete removes it", ["Delete"], refuse=["Then update the notes."],
+         expect_dbus=["Queued message removed from Codex history preview"],
+         reply_is="Run the unit tests next."),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1846,6 +1861,34 @@ def codex_tools_sign_in(frame, env) -> None:
         wx.MessageBox = stand_in
 
 
+def codex_queue(frame, env) -> None:
+    """A Codex chat of the app's own that's working, with two messages queued
+    (#526), on the first of them. Codex is the probe's stand-in, which gives a
+    queued message back as the real one does."""
+    from dataclasses import replace
+    import wx
+    import ui_probe
+    from thechatplace.providers.codex_input import CodexInput
+    ui_probe.s_main_codex_owned(frame, env)
+    frame.reply_text.SetValue("")
+    info, runtime = frame._open, frame.sessions._providers["codex"].runtime
+    now = {"state": replace(frame._codex_states[info.key], queued=(
+        CodexInput("Run the unit tests next."), CodexInput("Then update the notes.")))}
+
+    def take(record, index, expected):
+        queued = now["state"].queued
+        assert queued[index] is expected
+        now["state"] = replace(now["state"], queued=queued[:index] + queued[index + 1:])
+        wx.CallAfter(frame._on_owned_update, "codex", now["state"])
+        return expected
+    runtime.snapshot = lambda native: now["state"]
+    runtime.take_queued = take
+    frame._on_owned_update("codex", now["state"])
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 2)
+    frame.chat_list.SetFocus()
+
+
 def copilot_chat(frame, env) -> None:
     """A Copilot chat of the app's own (tools/ui_probe.py's made-up Copilot
     session), open in agent mode, with npm run lint allowed for it and Copilot
@@ -2189,8 +2232,7 @@ TRIGGERS = {
     "codex-tools": codex_tools,
     "codex-tools-sign-in": codex_tools_sign_in,
     "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
-
-
+    "codex-queue": lambda frame, env: codex_queue(frame, env),
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
     "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),
@@ -2446,8 +2488,6 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         if step.silent and not record:
             # A letter Orca echoes as it's typed isn't the app saying anything.
             refused += [s for s in said if len(s.strip()) > 1]
-
-
         refused += [] if record else not_once(step, said)
         reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,
