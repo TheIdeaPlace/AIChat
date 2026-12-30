@@ -2238,7 +2238,8 @@ starting with a skill's name runs that skill, with the rest as what you ask it; 
 name Muse doesn't list goes as ordinary text.
 
 **/compact**, listed first, compacts the chat's context instead of sending a message: send
-a message whose first line is `/compact`, and anything after it stays in the reply box. You
+a message whose first line is `/compact`, and anything after it stays in the reply box. It
+works the same typed in Express's reply or in Send Reply to Another Chat. You
 hear "context compacted" when it's done, usually in seconds. Muse Code also compacts a chat by
 itself when it fills up. Either way, Muse Code keeps the messages from before, and The Chat Place
 reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list

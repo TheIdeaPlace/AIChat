@@ -13,6 +13,7 @@ Synthetic content only; no Muse, Claude or Codex process is started.
 import base64
 import os
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
 
@@ -1758,3 +1759,58 @@ def test_stop_during_readying_plays_the_not_sent_sound(world, tmp_path, monkeypa
     world.frame._open = world.owned
     world.frame.on_stop()
     assert sound_events.NOT_SENT in played
+
+
+# -- /compact typed elsewhere: Kelly's December 30 review (#701) --------------------------
+
+class _Box:
+    """Express's reply box, as _typed_elsewhere uses it."""
+
+    def __init__(self, value=""):
+        self.value = value
+
+    def GetValue(self):
+        return self.value
+
+    def SetValue(self, value):
+        self.value = value
+
+
+def _compacts(world, monkeypatch):
+    done = []
+    monkeypatch.setattr(world.frame, "_muse_compact", lambda info: done.append(info.key))
+    return done
+
+
+def test_compact_sent_on_from_another_chat_is_done_not_sent(world, monkeypatch):
+    """Send Reply to Another Chat: /compact on the first line compacts the
+    chat, as its reply box would, and what follows goes in front of what was
+    already in that box."""
+    done = _compacts(world, monkeypatch)
+    world.frame.reply_text.SetValue("Synthetic draft")
+    typed = world.frame._typed_elsewhere(world.owned, "/compact\nSynthetic rest")
+    assert typed.message is None and done == [world.owned.key]
+    assert world.frame.reply_text.GetValue() == "Synthetic rest\n\nSynthetic draft"
+
+
+def test_compact_typed_in_express_is_done_and_the_rest_stays_there(world, monkeypatch):
+    done = _compacts(world, monkeypatch)
+    world.frame.reply_text.SetValue("Synthetic draft")
+    box = _Box("/compact\nSynthetic rest")
+    where = SimpleNamespace(box=box, over=None, skills=None)
+    typed = world.frame._typed_elsewhere(world.owned, box.GetValue(), where)
+    assert typed.message is None and done == [world.owned.key]
+    assert box.GetValue() == "Synthetic rest"
+    assert world.frame.reply_text.GetValue() == "Synthetic draft"  # the chat's own box untouched
+
+
+def test_compact_for_a_chat_not_ready_is_left_as_typed(world, monkeypatch):
+    done = _compacts(world, monkeypatch)
+    typed = world.frame._typed_elsewhere(world.owned, "/compact", ready=False)
+    assert typed.not_ready and done == []
+
+
+def test_a_plain_message_typed_elsewhere_still_goes_to_muse_code(world, monkeypatch):
+    done = _compacts(world, monkeypatch)
+    typed = world.frame._typed_elsewhere(world.owned, "Synthetic /compact in a sentence")
+    assert typed.message == "Synthetic /compact in a sentence" and done == []

@@ -237,7 +237,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   put in that chat's reply box. On a chat you can't reply to here (a desktop app, Cowork or
   terminal session, or one The Chat Place only lists), R says why and, where the chat allows it,
   offers Continue Here. In a Codex chat's reply, a chat control on the first line (`/model`,
-  `/compact`, `/skills` and the rest) is done as in its reply box: anything below it stays in
+  `/compact`, `/skills` and the rest), or `/compact` in a Muse Code chat's, is done as in its reply box: anything below it stays in
   the box, and a skill chosen with `/skills` goes with the message. A control needs the chat
   ready; if it isn't, it's got ready and the control stays in the box to send again.
 - **Live.** Rows change as chats work and finish. The row you're on changes when its chat's status
@@ -1600,7 +1600,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   as if you'd typed it: queued if that chat is working, and after Codex or Copilot has got the
   chat ready if it wasn't (going to another chat before then leaves it unsent, in that chat's reply box).
   If it can't be sent, it's left in that chat's reply box. Changed to start with a Codex chat
-  control (`/compact`, `/model` and the rest), it's done as in that chat's reply box, with
+  control (`/compact`, `/model` and the rest), or with `/compact` for a Muse Code chat, it's done as in that chat's reply box, with
   anything below it left there. While the chat it comes from is
   still working, the dialog's title says so: the reply may be a step on the way. The chat it
   came from is first in the list next time, so sending the answer back is Ctrl+Shift+E then
@@ -2139,7 +2139,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   starting with a skill's name runs that skill, with the rest as what you ask it; a
   name Muse doesn't list goes as ordinary text.
   **/compact**, listed first, compacts the chat's context instead of sending a message: send
-  a message whose first line is `/compact`, and anything after it stays in the reply box. You
+  a message whose first line is `/compact`, and anything after it stays in the reply box. It
+  works the same typed in Express's reply or in Send Reply to Another Chat. You
   hear "context compacted" when it's done, usually in seconds. Muse Code also compacts a chat by
   itself when it fills up. Either way, Muse Code keeps the messages from before, and The Chat Place
   reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list
