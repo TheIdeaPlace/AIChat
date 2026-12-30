@@ -61,7 +61,12 @@ Committed on the `Muse_Code` branch (`52843ed`, `fdc5eb8`, `058382e`).
   settles as not sent and the next message goes. The full read is made
   holding none of the chat's locks, and the next update says "notSent" or
   "ended" (how it ended isn't known) rather than that the turn finished,
-  unless another turn has started since. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
+  unless another turn has been asked for since, even one whose own send
+  failed. An "ended" turn whose items are the chat's latest says so
+  (`ran`), and an agent conversation hands on its reply; otherwise what
+  follows your last message is another turn's, and nothing is handed on.
+  A check while the read is under way doesn't undo it: it compares what's
+  known, not which copy. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
   which is saved, so the window says "Muse Code stopped." rather than
   "finished". Muse Code says "cancelled" for its own cancels too, so the
   window records your Stop as you press it, tied to the turn running (as

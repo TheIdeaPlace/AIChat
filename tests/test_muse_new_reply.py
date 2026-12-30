@@ -90,6 +90,43 @@ def test_an_agent_conversation_doesnt_hand_on_a_message_never_answered(terminal)
     assert ended == [("", True)]
 
 
+def test_an_agent_conversation_hands_on_the_reply_of_a_turn_that_ran():
+    """Ended with no known ending, but its items are the chat's latest
+    (``ran``): what it wrote is its answer, and goes on (#701)."""
+    w = Window()
+    ended = []
+    w._agent_quiet = lambda provider, ident: True
+    w._agent_owe_reply_sound = lambda provider, ident: True
+    w._agent_pay_reply_sound = lambda provider, ident: None
+    w._agent_turn_ended = lambda provider, ident, reply, failed, **k: ended.append((reply, failed))
+    w.update(state="running")
+    w.update(state="idle", terminal="ended", ran=True, reply="Synthetic answer it wrote")
+    assert ended == [("Synthetic answer it wrote", False)]
+
+
+@pytest.mark.parametrize("terminal,ran,read", [
+    ("notSent", False, False), ("ended", False, False), ("ended", True, True),
+    ("completed", False, True)])
+def test_the_monitor_reads_a_reply_only_for_a_turn_that_has_one(terminal, ran, read):
+    """An ended turn whose items are the chat's latest has its own reply to
+    read; one never sent, or with no items of its own, has only the turn
+    before's (#701)."""
+    from types import SimpleNamespace
+    from thechatplace.ui.codex_chats import CodexChats
+    asked = []
+
+    def owned_action(action, record):
+        asked.append(action)
+        if action == "poll":
+            return {"state": "idle", "terminal": terminal, "ran": ran}
+        return {"reply": "Synthetic reply", "files": ()}
+    window = SimpleNamespace(sessions=SimpleNamespace(owned_action=owned_action),
+                             agents=SimpleNamespace(containing=lambda provider, ident: object()))
+    record = SimpleNamespace(cli_session_id=test_muse_sounds.IDENT)
+    CodexChats._check_muse_owned(window, record, {})
+    assert ("turn_reply" in asked) is read
+
+
 def test_stopped_is_cleared_from_the_stores_record():
     """The record the watch began with may be older than the store's, where
     the Stop was written."""

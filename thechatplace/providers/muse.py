@@ -1048,11 +1048,13 @@ def _starts_turn(method):
             self.prepare(record, sending=True)
             # Each one runs the model: billed to your sign-in, or not done.
             self.check_billing()
-            result = method(self, record, *args, **kwargs)
-            # A new turn: how the one before was settled is no longer what
-            # the chat's next ending says (#701).
-            self._settled.pop(record.cli_session_id, None)
-            return result
+            try:
+                return method(self, record, *args, **kwargs)
+            finally:
+                # A turn asked for, even one whose send failed or is unknown:
+                # how the one before was settled is no longer what the chat's
+                # next ending says (#701).
+                self._settled.pop(record.cli_session_id, None)
     return run
 
 
@@ -1359,7 +1361,9 @@ class MuseOwnedChats:
         except MuseHistoryError:
             return None  # still unknown; asked again next time
         with self._alone(record):
-            if self._in_flight.get(native_id) is not before:
+            # By what it says, not by which copy: every check of an unknown
+            # send writes a fresh one, though nothing changed.
+            if self._in_flight.get(native_id) != before:
                 return None
             return self._reconcile(record, result, history=history)
 
@@ -1393,13 +1397,12 @@ class MuseOwnedChats:
                 if settled is None:
                     self._in_flight[native_id] = {**command, "state": "unknown"}
                     return "unknown"
-                command = settled
-                self._settled[native_id] = ("notSent" if command["state"] == "rejected"
-                                            else "ended")
+                command, self._settled[native_id] = settled
             else:
                 # Keep how it ended: a stopped turn is "cancelled", not finished.
                 command = {**command, "state": "completed", "turn_id": expected,
                            "terminal": last["terminal"]}
+                self._settled.pop(native_id, None)  # this turn's ending is known
             command.pop("steers", None)
             self._uncertain_on.pop(native_id, None)
             self._settle_read.pop(native_id, None)
@@ -1418,7 +1421,12 @@ class MuseOwnedChats:
         unknown, which a failed read is too. With no ``history`` (the full
         read), it asks _settle_outside for one, made holding no lock. A read
         that found no trace isn't repeated until Muse Code's last turn or
-        host changes: in a long chat it takes a while."""
+        host changes: in a long chat it takes a while.
+
+        Settled, it hands back the command and how it was settled, for the
+        next update to say: "notSent"; "ended", ran but how isn't known; or
+        "endedRan", ended so and the chat's latest turn, whose reply (what
+        follows your last message) is its own to hand on."""
         native_id = record.cli_session_id
         generation = getattr(self.execution, "generation", None)
         same_host = native_id in self._uncertain_on and self._uncertain_on[native_id] == generation
@@ -1432,7 +1440,12 @@ class MuseOwnedChats:
         ran = any(item.get("turnId") in ends for item in items)
         expected = command.get("turn_id") or command.get("command_id")
         if ran:
-            return {**command, "state": "completed", "turn_id": expected}  # how it ended isn't known
+            # How it ended isn't known. The latest if no other turn's items
+            # come after it.
+            turns = [item.get("turnId") for item in items if _identity(item.get("turnId"))]
+            latest = bool(turns) and turns[-1] in ends
+            return ({**command, "state": "completed", "turn_id": expected},
+                    "endedRan" if latest else "ended")
         if same_host:
             self._settle_read[native_id] = seen
             return None
@@ -1440,8 +1453,8 @@ class MuseOwnedChats:
         # may be in there; one Muse Code confirmed started surely ran.
         compacted = any(item.get("kind") == "earlierHistory" for item in items)
         if command.get("turn_id") or compacted:
-            return {**command, "state": "completed", "turn_id": expected}
-        return {**command, "state": "rejected"}
+            return {**command, "state": "completed", "turn_id": expected}, "ended"
+        return {**command, "state": "rejected"}, "notSent"
 
     def check_billing(self) -> None:
         """Refuse before anything that runs the model unless Muse Code would
@@ -2406,9 +2419,12 @@ class MuseOwnedChats:
                     # An unknown send just settled: said once, as not sent or
                     # as ended with no known ending, not as finished (#701).
                     terminal = self._settled.pop(native_id)
+                ran = terminal == "endedRan"
+                if ran:
+                    terminal = "ended"  # its reply can be read (ran)
                 update = {"state": state, "pending": pending, "background": background,
                         "turn_id": result["session"].get("activeTurnId") or "",
-                        "terminal": terminal,
+                        "terminal": terminal, "ran": ran,
                         "failure": _failure_kind(result) if state == "idle" else "",
                         "notice": "" if state != "unknown" else "Muse Code's turn outcome is unknown. Refresh before sending again."}
                 self._note_status(native_id, update)

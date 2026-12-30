@@ -69,6 +69,15 @@ def muse_request_key(approval) -> tuple:
     return (approval.native_id, approval.request_id, step)
 
 
+def _no_reply_of_its_own(update) -> bool:
+    """A Muse Code ending with no reply of its own (#701): a message Muse
+    Code never got, or a turn whose ending isn't known and that isn't the
+    chat's latest (``ran``), so what follows your last message is another
+    turn's, or was compacted away."""
+    terminal = update.get("terminal", "")
+    return terminal == "notSent" or (terminal == "ended" and not update.get("ran"))
+
+
 class CodexChats(SoundHost, CodexExtras):
     def _delete_codex(self, info):
         """Let Codex delete its history before forgetting our owned record."""
@@ -585,8 +594,9 @@ class CodexChats(SoundHost, CodexExtras):
         ended = update.get("state") == "idle"
         if (ended and not (update.get("background") and notes.get("replied"))
                 # Nothing of its own to read: the last reply is the turn
-                # before's (#701).
-                and update.get("terminal", "") not in ("notSent", "ended")
+                # before's (#701). One that ran as the chat's latest turn
+                # (``ran``), though its ending isn't known, has its own.
+                and not _no_reply_of_its_own(update)
                 and conversations is not None
                 and conversations.containing("muse", record.cli_session_id) is not None):
             try:
@@ -848,10 +858,13 @@ class CodexChats(SoundHost, CodexExtras):
         if ended is None:
             return
         # Not answered (#701): a message Muse Code never got, or a turn whose
-        # ending isn't known, has no reply of its own to hand on; the one
-        # read is the turn before's.
-        unanswered = ("cancelled", "failed", "notSent", "ended")
-        if quiet and terminal not in unanswered:
+        # ending isn't known and with nothing of its own, has no reply to
+        # hand on; the one read is the turn before's. One that ran as the
+        # chat's latest turn hands on what it wrote.
+        unread = _no_reply_of_its_own(update)
+        reply = "" if unread else update.get("reply", "")
+        failed = terminal in ("cancelled", "failed") or unread or (terminal == "ended" and not reply)
+        if quiet and not failed:
             # Its reply sound is the conversation's to play, as handed on or
             # as waiting for you.
             self._agent_owe_reply_sound("muse", ident)
@@ -859,9 +872,8 @@ class CodexChats(SoundHost, CodexExtras):
                "failed": "Its turn failed.",
                "notSent": "Muse Code didn't get the message.",
                "ended": "Muse Code's turn ended, but how isn't known."}.get(terminal, "")
-        reply = "" if terminal in ("notSent", "ended") else update.get("reply", "")
         try:
-            ended("muse", ident, reply, terminal in unanswered,
+            ended("muse", ident, reply, failed,
                   detail=why, files=tuple(update.get("files", ())))
         finally:
             self._agent_pay_reply_sound("muse", ident)

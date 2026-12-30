@@ -521,6 +521,66 @@ def test_the_settling_read_holds_no_lock_of_the_chats(owned):
     assert locked and not locked[0]
 
 
+def test_not_sent_isnt_said_of_a_turn_whose_send_failed_too(owned):
+    """The new message's own send goes unknown as well (its answer lost),
+    then that turn runs and finishes: its ending is "completed", not the
+    old message's "notSent" (#701, third review)."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    owned.execution.error = ("turn/start", MuseHistoryError("Unavailable"))
+    with pytest.raises(MuseHistoryError):
+        restarted.send(own, "Synthetic question again")
+    owned.execution.error = None
+    second = own.provider_options["muse_command"]["command_id"]
+    assert second != key
+    owned.execution.last_turn = {"turnId": second, "terminal": "completed"}
+    update = restarted.poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "completed"
+
+
+def test_a_check_during_the_settling_read_doesnt_undo_it(owned):
+    """The monitor checks the chat while a send's settling read is under way.
+    Nothing changed, so the read still settles the old message and the send
+    goes, rather than being refused as of unknown outcome."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    answer = owned.execution.request
+    checked = []
+
+    def request(method, params, *, limit=None):
+        result = answer(method, params, limit=limit)
+        if method == "session/read" and not params.get("excludeItems") and not checked:
+            checked.append(True)
+            quick = answer("session/read", {"sessionId": NATIVE_ID, "excludeItems": True})
+            with restarted._alone(own):
+                restarted._reconcile(own, quick)
+        return result
+    owned.execution.request = request
+    restarted.send(own, "Synthetic question again")
+    assert checked
+    assert [m for m, _ in owned.execution.messages].count("turn/start") == 2
+
+
+@pytest.mark.parametrize("items,ran", [
+    # Its items are the chat's latest: what it wrote is its answer.
+    ([("userMessage", "own")], True),
+    # Another turn ran after it: what comes after your last message is that one's.
+    ([("userMessage", "own"), ("userMessage", "other")], False),
+    # Compacted: nothing of its own to read.
+    ([("earlierHistory", None)], False),
+])
+def test_a_turn_with_no_known_ending_says_whether_its_reply_can_be_read(owned, items, ran):
+    own, key = uncertain_send(owned)
+    turns = {"own": key, "other": OTHER_TURN, None: None}
+    owned.execution.items = [
+        {"kind": kind, "itemId": f"i-{n}", "turnId": turns[turn], "revision": 1,
+         "status": "completed", "text": "Synthetic"} for n, (kind, turn) in enumerate(items)]
+    if any(turn == "other" for _, turn in items):
+        owned.execution.last_turn = {"turnId": OTHER_TURN, "terminal": "completed"}
+    update = restarted_chats(owned).poll(own)
+    assert update["terminal"] == "ended" and update.get("ran", False) is ran
+
+
 def test_an_unknown_send_stays_unknown_while_input_is_queued(owned):
     own, key = uncertain_send(owned)
     restarted = restarted_chats(owned)
