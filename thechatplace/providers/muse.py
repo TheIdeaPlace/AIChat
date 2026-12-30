@@ -174,29 +174,60 @@ def background_work(result) -> bool:
                for item in latest.values())
 
 
-def transcript_from_muse(result, native_id):
-    if (not isinstance(result, dict) or not isinstance(result.get("session"), dict)
-            or result["session"].get("sessionId") != native_id
-            or not isinstance(result.get("viewCursor"), str) or not result["viewCursor"]):
-        raise MuseHistoryError("Muse Code didn't return the requested chat's history. Try refreshing.")
-    items = _history_items(result)
-    transcript = Transcript(model=_text(result["session"].get("modelId")))
-    # What an edit's relative path is relative to (#701).
-    cwd = _text(result["session"].get("workspaceRoot"))
-    folded = OrderedDict()
+def _fold_items(items):
+    """History items as the chat shows them: each item at its newest
+    revision, in order, and how many couldn't be read. Retracted items are
+    kept (marked), for the caller to leave out. The transcript and the check
+    of which turn a reply is from both read it so (#701)."""
+    folded, unreadable = OrderedDict(), 0
     for item in items:
         if (not isinstance(item, dict) or not _identity(item.get("itemId"))
                 or not isinstance(item.get("kind"), str)
                 or type(item.get("revision")) is not int or item["revision"] < 0
                 or not isinstance(item.get("status"), str)):
-            transcript.unreadable_lines += 1
+            unreadable += 1
             continue
         old = folded.get(item["itemId"])
         if old is None or item["revision"] > old["revision"]:
             folded[item["itemId"]] = item
         elif item != old:
             # A conflicting or regressing revision cannot replace newer data.
-            transcript.unreadable_lines += 1
+            unreadable += 1
+    return folded, unreadable
+
+
+def _reply_is_from(items, ends) -> bool:
+    """Whether the reply an agent conversation reads (what follows your last
+    message, turn_result) is from one of the turns ``ends`` (#701): your
+    last message, as the transcript folds them, is that turn's, and nothing
+    of another turn follows it but a compaction (a turn started in Muse Code
+    by a skill or shell command has no message of yours). Anything
+    doubtful is no: handing on the wrong reply is worse than none."""
+    shown = [item for item in _fold_items(items)[0].values() if item.get("retracted") is not True]
+    last = max((i for i, item in enumerate(shown)
+                if item["kind"] == "userMessage" and isinstance(item.get("text"), str)),
+               default=None)
+    if last is None or shown[last].get("turnId") not in ends:
+        return False
+    for item in shown[last + 1:]:
+        if item["kind"] == "earlierHistory":
+            return False  # holds messages of yours, after this one
+        if (item["kind"] != "compaction" and _identity(item.get("turnId"))
+                and item["turnId"] not in ends):
+            return False
+    return True
+
+
+def transcript_from_muse(result, native_id):
+    if (not isinstance(result, dict) or not isinstance(result.get("session"), dict)
+            or result["session"].get("sessionId") != native_id
+            or not isinstance(result.get("viewCursor"), str) or not result["viewCursor"]):
+        raise MuseHistoryError("Muse Code didn't return the requested chat's history. Try refreshing.")
+    transcript = Transcript(model=_text(result["session"].get("modelId")))
+    # What an edit's relative path is relative to (#701).
+    cwd = _text(result["session"].get("workspaceRoot"))
+    items = _history_items(result)
+    folded, transcript.unreadable_lines = _fold_items(items)
     for ident, item in folded.items():
         if item.get("retracted") is True:
             continue
@@ -1391,7 +1422,12 @@ class MuseOwnedChats:
                 if settled is None:
                     self._in_flight[native_id] = {**command, "state": "unknown"}
                     return "unknown"
-                command, self._settled[native_id] = settled
+                command, kind = settled
+                # Tied to what it's about, so anything since is noticed
+                # when it's said (_still_settled).
+                self._settled[native_id] = {
+                    "kind": kind, "command_id": command.get("command_id"),
+                    "last_turn": last.get("turnId") if isinstance(last, dict) else None}
             else:
                 # Keep how it ended: a stopped turn is "cancelled", not finished.
                 command = {**command, "state": "completed", "turn_id": expected,
@@ -1403,6 +1439,19 @@ class MuseOwnedChats:
             self._remember(record, command)
         self._in_flight.pop(native_id, None)
         return "idle"
+
+    def _still_settled(self, record: OwnSession, result: dict, settled: dict) -> bool:
+        """Whether how a message was settled is still what the chat's ending
+        says (#701): Muse Code's last turn is the one it was then (no turn has
+        run since, from the app or in Muse Code), and the saved message is the
+        one settled, or a newer one refused before it left (rejected), which
+        sent nothing."""
+        last = result.get("lastTurn")
+        if (last.get("turnId") if isinstance(last, dict) else None) != settled["last_turn"]:
+            return False
+        saved = self._saved(record)
+        return (saved.get("command_id") == settled["command_id"]
+                or saved.get("state") == "rejected")
 
     def _settle_from_history(self, record: OwnSession, command: dict, ends: set, last=None,
                              history=None):
@@ -1434,11 +1483,9 @@ class MuseOwnedChats:
         ran = any(item.get("turnId") in ends for item in items)
         expected = command.get("turn_id") or command.get("command_id")
         if ran:
-            # How it ended isn't known. The latest if the last message of
-            # yours is its own (or a steer's): the reply read is what follows
-            # that, whatever other items (a compaction, say) come after.
-            yours = [item.get("turnId") for item in items if item.get("kind") == "userMessage"]
-            latest = bool(yours) and yours[-1] in ends
+            # How it ended isn't known. Its reply can be handed on only if
+            # the reply read is surely its own.
+            latest = _reply_is_from(items, ends)
             return ({**command, "state": "completed", "turn_id": expected},
                     "endedRan" if latest else "ended")
         if same_host:
@@ -1510,11 +1557,6 @@ class MuseOwnedChats:
             self._remember(record, command, required=True)
             self._in_flight[record.cli_session_id] = command
             self._note_status(record.cli_session_id, command)  # Working as it goes
-            # A turn asked for, even if this send fails or its outcome is
-            # unknown: how an earlier message was settled is no longer what
-            # the chat's next ending says. Not before: a refusal sent nothing
-            # (#701).
-            self._settled.pop(record.cli_session_id, None)
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
@@ -1598,7 +1640,6 @@ class MuseOwnedChats:
                                        "Send this once it ends.")
             ident = _command_id()
             self._remember(record, {**command, "steers": [*steers, ident]}, required=True)
-            self._settled.pop(record.cli_session_id, None)  # as for send
             try:
                 result = self.execution.request("turn/steer", {
                     "sessionId": record.cli_session_id, "commandId": ident,
@@ -1739,6 +1780,12 @@ class MuseOwnedChats:
                 # compacts once it ends, or at its next model call. Coming,
                 # so it's watched for as an accepted one is (#701).
                 if status in ("accepted", "queued", "steered"):
+                    # Compacting folds your messages into earlier history, so
+                    # a turn settled as the latest has no reply left to read
+                    # as its own: it's said as ended, with none handed on.
+                    settled = self._settled.get(record.cli_session_id)
+                    if settled and settled["kind"] == "endedRan":
+                        settled["kind"] = "ended"
                     return before
             raise MuseHistoryError("Muse Code didn't confirm it would compact this chat.")
 
@@ -2418,8 +2465,11 @@ class MuseOwnedChats:
                 terminal = self._saved(record).get("terminal", "") if state == "idle" else ""
                 if state == "idle" and native_id in self._settled:
                     # An unknown send just settled: said once, as not sent or
-                    # as ended with no known ending, not as finished (#701).
-                    terminal = self._settled.pop(native_id)
+                    # as ended with no known ending, not as finished (#701),
+                    # unless a turn has been asked for or run since.
+                    settled = self._settled.pop(native_id)
+                    if self._still_settled(record, result, settled):
+                        terminal = settled["kind"]
                 ran = terminal == "endedRan"
                 if ran:
                     terminal = "ended"  # its reply can be read (ran)

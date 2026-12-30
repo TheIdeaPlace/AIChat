@@ -60,11 +60,14 @@ Committed on the `Muse_Code` branch (`52843ed`, `fdc5eb8`, `058382e`).
   had left the chat refusing every message, even after a restart; now it
   settles as not sent and the next message goes. The full read is made
   holding none of the chat's locks, and the next update says "notSent" or
-  "ended" (how it ended isn't known) rather than that the turn finished,
-  unless another turn has been asked for since, even one whose own send
-  failed. An "ended" turn whose items are the chat's latest says so
-  (`ran`), and an agent conversation hands on its reply; otherwise what
-  follows your last message is another turn's, and nothing is handed on.
+  "ended" (how it ended isn't known) rather than that the turn finished.
+  That label is tied to the message it settled and to Muse Code's
+  `lastTurn` then: it's said only if neither has changed since, or the
+  only newer message was refused before it left, so any turn run since,
+  from the app or in Muse Code, drops it. An "ended" turn says `ran` only
+  if the reply read (what follows your last message, as the transcript
+  folds items) is surely its own, and then an agent conversation hands it
+  on; a compaction accepted since folds that away, so it's plain "ended".
   A check while the read is under way doesn't undo it: it compares what's
   known, not which copy. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
   which is saved, so the window says "Muse Code stopped." rather than

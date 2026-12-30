@@ -563,6 +563,71 @@ def test_not_sent_is_still_said_after_a_compaction(owned):
     assert update["state"] == "idle" and update["terminal"] == "notSent"
 
 
+@pytest.mark.parametrize("refusal", ["not sent", "request error"])
+def test_not_sent_is_still_said_after_a_send_refused_as_it_went(owned, refusal):
+    """Refused by the request itself, nothing went (too large, say, or a
+    request Muse Code turns down): the old message is still said as not
+    sent (#701, fifth review)."""
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    owned.execution.error = ("turn/start", MuseRequestNotSent() if refusal == "not sent"
+                             else MuseRequestError(-32602))
+    with pytest.raises(MuseHistoryError):
+        restarted.send(own, "Synthetic question again")
+    owned.execution.error = None
+    update = restarted.poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "notSent"
+
+
+def test_not_sent_isnt_said_of_a_turn_that_ran_in_muse_code_since(owned):
+    """Compact settles the old message, then answers "queued": a turn began
+    in Muse Code. Once that turn ends, the old message's ending isn't said
+    of it."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    owned.execution.compact_status = "queued"
+    restarted.compact(own)
+    owned.execution.last_turn = {"turnId": OTHER_TURN, "terminal": "completed"}
+    assert restarted.poll(own)["terminal"] != "notSent"
+
+
+def test_a_compaction_means_a_turn_that_ran_has_no_reply_to_read(owned):
+    """Settled as the chat's latest turn, then compacted: your message is
+    folded into earlier history, so what's read after it isn't this turn's."""
+    own, key = uncertain_send(owned)
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"}]
+    restarted = restarted_chats(owned)
+    restarted.compact(own)
+    update = restarted.poll(own)
+    assert update["terminal"] == "ended" and not update.get("ran")
+
+
+@pytest.mark.parametrize("later", [
+    # A turn started in Muse Code by a skill or shell command: no message of
+    # yours, but its own turn ID.
+    [{"kind": "agentMessage", "itemId": "a-2", "turnId": OTHER_TURN, "revision": 1,
+      "status": "completed", "text": "Synthetic other reply"}],
+    # Your message withdrawn: the reply read follows the one before it.
+    [{"kind": "userMessage", "itemId": "u-1", "turnId": "SELF", "revision": 2,
+      "status": "completed", "text": "Synthetic question", "retracted": True}],
+])
+def test_a_turn_isnt_called_the_latest_when_the_reply_read_wouldnt_be_its(owned, later):
+    own, key = uncertain_send(owned)
+    for item in later:
+        if item["turnId"] == "SELF":
+            item["turnId"] = key
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-0", "turnId": OTHER_TURN, "revision": 1,
+         "status": "completed", "text": "Synthetic earlier"},
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"}, *later]
+    update = restarted_chats(owned).poll(own)
+    assert update["terminal"] == "ended" and not update.get("ran")
+
+
 def test_a_check_during_the_settling_read_doesnt_undo_it(owned):
     """The monitor checks the chat while a send's settling read is under way.
     Nothing changed, so the read still settles the old message and the send
