@@ -75,16 +75,19 @@ class CodexChats(SoundHost, CodexExtras):
         deleting = self._codex_deleting
         deleting.add(info.key)
         was_on = self._session_row_key() == info.key
+        listed = self._list_keys
+        above = tuple(listed[:listed.index(info.key)]) if info.key in listed else ()
         self._drop_row(info, deleted=True)
         landed = self._session_row_key()
 
         def row_back():
             back = was_on and self._session_row_key() == landed
             # In its own place, not at the end as a chat that's new while
-            # you're in the list, since you go with it.
-            self._refresh_list_in_place(keep_order=False if back else None)
-            if back:
-                self._select_session_row(info.key)
+            # you're in the list. If you go back to it, in the same write:
+            # in two, NVDA read the row between, "not selected" (#1011).
+            self._refresh_list_in_place(keep_order=True if back else None,
+                                        put_back=(info.key, above),
+                                        land_on=info.key if back else "")
             self._express_fill(frozen=True)
 
         def done(result, error):

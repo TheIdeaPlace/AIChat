@@ -113,7 +113,7 @@ from ..transcript import latest_relocation
 from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, ERROR,
                           PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, TOPIC, USER,
                           ChatMessage,
-                          clean_command_output)
+                          clean_command_output, turn_length_ms)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
                        gone_portable_folders, portable_update_record, portable_update_started,
                        release_notes_url)
@@ -1808,7 +1808,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
-                             rewrite: bool = False, let_go: bool = False):
+                             rewrite: bool = False, let_go: bool = False,
+                             put_back: tuple = (), land_on: str = ""):
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
@@ -1823,12 +1824,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Express has just been turned on: its row goes first, not at
             # the end with the new ones.
             keep_order = False
-        self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite)
+        self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite,
+                                 put_back=put_back, land_on=land_on)
         if self._express_open:
             self._express_fill(let_go=let_go)
 
     def _write_session_rows(self, sessions: List[SessionInfo], keep_order: bool = False,
-                            rewrite: bool = False):
+                            rewrite: bool = False, put_back: tuple = (), land_on: str = ""):
         """The session list's rows, given whole to the list control (#876),
         which writes only what changed and keeps you on the same session.
 
@@ -1848,6 +1850,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         between two refreshes), and any change after the columns changed
         (``rewrite``, #134: moving or removing Last activity isn't a clock
         tick).
+
+        ``put_back``, a chat and the ones that were above it: with
+        ``keep_order`` it goes back below the nearest of them still listed,
+        not to the end as a new one. ``land_on``: the chat to be on, in the
+        same write, so no row between is read (#1011).
         """
         now = int(time.time() * 1000)
         # One row a key, whatever discovery gave: a repeated key stopped every
@@ -1870,6 +1877,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             listed = self._list_keys
             keys = [k for k in listed if k in by_key]
             keys += [s.key for s in sessions if s.key not in set(listed)]
+            if put_back and put_back[0] in keys and put_back[0] not in listed:
+                back, above = put_back
+                keys.remove(back)
+                keys.insert(next((keys.index(k) + 1 for k in reversed(above) if k in keys), 0),
+                            back)
         else:
             keys = [s.key for s in sessions]
         # Away from the list nothing is told, and what's written is what
@@ -1894,7 +1906,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._row_basis = written
         self.session_rows.update(
             [Row(key, by_key[key].list_line(now, fields)) for key in keys],
-            announce=announce)
+            *((Landing.on(land_on),) if land_on in by_key else ()), announce=announce)
         self._sync_no_session_line()  # the first, empty, list lands here too
 
     def _announce_if_list_emptied(self):
@@ -6464,7 +6476,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = info.state == WORKING
             if working or tasklist.is_current(tasks_read, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(tasks_read, working)}"
-        took = self._last_turn_words(info, start="")
+        took = self._last_turn_words(info).strip()
         if took:
             loaded = (f"{loaded} {took}" if loaded else f" {info.title}: {took}")
         # In Express nothing else says which chat you asked about.
@@ -9992,7 +10004,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._refresh_list_in_place()
 
     def _refresh_list_in_place(self, rewrite: bool = False, keep_order: Optional[bool] = None,
-                               keep: str = ""):
+                               keep: str = "", put_back: tuple = (), land_on: str = ""):
         """The rows and the view again, from the sessions already read: their
         groups (or the columns, ``rewrite``) changed, not the sessions.
         ``keep_order`` None: if you're in the list. ``keep``: a chat whose row
@@ -10006,7 +10018,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             shown += [s for s in self._snapshot.sessions if s.key == keep]
         self._update_session_list(shown,
                                   keep_order=keep_order,
-                                  rewrite=rewrite)
+                                  rewrite=rewrite, put_back=put_back, land_on=land_on)
 
     def _session_list_left(self, event):
         """A chat the view leaves out now, kept because you were on it, goes

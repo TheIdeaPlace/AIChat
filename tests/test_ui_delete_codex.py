@@ -112,12 +112,18 @@ def test_you_go_back_to_a_chat_codex_wouldnt_delete_unless_youve_moved(
     if moved:
         landed = next(key for key in frame._list_keys if key not in (landed, 'express'))
         frame._select_session_row(landed)
+    writes = []
+    update = frame.session_rows.update
+    monkeypatch.setattr(frame.session_rows, 'update',
+                        lambda *a, **k: writes.append(a) or update(*a, **k))
     work[0][1]('Codex is busy.', True)
+    # One write, so no row between is read on the way (#1011).
+    assert len(writes) == 1
     settle(frame)
     assert frame._session_row_key() == (landed if moved else info.key)
     assert info.key in frame._list_keys
-    if not moved:
-        assert frame._list_keys == before and before[at] == info.key
+    # In its own place either way, not at the end as a new chat (#1011).
+    assert frame._list_keys == before and before[at] == info.key
     assert env['feedback'][-1] == f"Couldn't delete {info.title}. Codex is busy."
 
 

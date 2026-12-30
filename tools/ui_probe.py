@@ -947,7 +947,8 @@ def _add_codex_preview(frame, env, *, file_changes=False):
                 # than reporting discovery as unavailable.
                 return {"data": [] if params.get("archived") else [thread], "nextCursor": None}
             if method == "thread/turns/list":
-                return {"data": [{"id": "turn", "startedAt": updated - 600}], "nextCursor": None}
+                return {"data": [{"id": "turn", "status": "completed", "startedAt": updated - 600,
+                                  "completedAt": updated, "durationMs": 600_000}], "nextCursor": None}
             if method == "thread/items/list":
                 return {"data": [{"turnId": "turn", "item": item} for item in items],
                         "nextCursor": None}

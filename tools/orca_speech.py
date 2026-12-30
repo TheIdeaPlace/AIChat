@@ -1511,6 +1511,23 @@ STEPS = [
     Step("Delete removes it", ["Delete"], refuse=["Then update the notes."],
          expect=["Queued message removed from Codex history preview"],
          reply_is="Run the unit tests next."),
+    # What Codex writes as it works is said as it comes, and not again with
+    # its answer (#1013). Then how long the turn took (#1014), as Codex has it.
+    Step("Codex writes as it works", [], trigger="codex-writes", after_trigger=True,
+         expect=["I'm reading the tests first."], once=["I'm reading the tests first."]),
+    Step("then its answer", [], trigger="codex-answers", after_trigger=True,
+         expect=["Codex history preview replied", "All of them pass."],
+         refuse=["reading the tests first"]),
+    Step("Turn Status, with nothing running", ["ctrl+shift+t"],
+         expect=["No Codex turn is running", "The last turn took 10 minutes."]),
+    # Codex refuses to delete a chat (#1011): you're back on it, without the
+    # row you were on meanwhile read again, "not selected".
+    Step("Escape, the session list, on the Codex chat", ["Escape"], expect=["Codex history preview"]),
+    Step("its row goes as Codex is asked", [], trigger="codex-deleting", after_trigger=True,
+         expect_dbus=["Deleting Codex history preview"]),
+    Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
+         expect=["Codex history preview"], expect_dbus=["Couldn't delete Codex history preview"],
+         refuse_nvda=["not selected"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1892,6 +1909,32 @@ def codex_queue(frame, env) -> None:
     frame.chat_list.SetFocus()
 
 
+def codex_turn_moves_on(frame, env, *replies, progress=(), outcome="inProgress") -> None:
+    """The queued-message chat's turn goes on: what Codex has written."""
+    from dataclasses import replace
+    from thechatplace.sessions import IDLE, WORKING
+    info, runtime = frame._open, frame.sessions._providers["codex"].runtime
+    state = replace(runtime.snapshot(info.cli_session_id), replies=replies, progress=progress,
+                    outcome=outcome, state=WORKING if outcome == "inProgress" else IDLE)
+    runtime.snapshot = lambda native: state
+    frame._on_owned_update("codex", state)
+
+
+#: What Codex writes in codex_turn_moves_on.
+CODEX_WRITES = (("first", "I'm reading the tests first."), ("answer", "All of them pass."))
+
+
+def codex_deleting(frame, env) -> None:
+    """The Codex chat deleted, once you've said Yes, with Codex's answer kept
+    back for codex-refuses. Nothing is deleted."""
+    import dataclasses
+    info = frame._current_info(frame._session_row_key())
+    record = dataclasses.replace(frame.store.get(info.cli_session_id, provider="codex"), started=True)
+    frame._codex_work = lambda action, done: env.update(codex_refuses=lambda: done(
+        "Codex refused this, so nothing changed.", True))
+    frame._delete_codex_now(info, record)
+
+
 def copilot_chat(frame, env) -> None:
     """A Copilot chat of the app's own (tools/ui_probe.py's made-up Copilot
     session), open in agent mode, with npm run lint allowed for it and Copilot
@@ -2236,6 +2279,12 @@ TRIGGERS = {
     "codex-tools-sign-in": codex_tools_sign_in,
     "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
     "codex-queue": lambda frame, env: codex_queue(frame, env),
+    "codex-writes": lambda frame, env: codex_turn_moves_on(
+        frame, env, CODEX_WRITES[0], progress=("first",)),
+    "codex-answers": lambda frame, env: codex_turn_moves_on(
+        frame, env, *CODEX_WRITES, progress=("first",), outcome="completed"),
+    "codex-deleting": codex_deleting,
+    "codex-refuses": lambda frame, env: env.pop("codex_refuses")(),
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
     "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),
