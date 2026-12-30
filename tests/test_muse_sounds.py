@@ -389,7 +389,7 @@ def test_a_failed_check_doesnt_announce_a_request_again():
     assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
     assert sum("Muse Code asks" in text for text in w.said) == 1
     # Back where the Answer command finds it, quietly.
-    assert (IDENT, "permission-1") in w._muse_approvals
+    assert (IDENT, "permission-1", None) in w._muse_approvals
 
 
 def test_a_request_while_a_turns_outcome_is_unknown_is_announced():
@@ -399,7 +399,7 @@ def test_a_request_while_a_turns_outcome_is_unknown_is_announced():
     w.update(state="unknown", pending=(approval(),),
              notice="Muse Code's turn outcome is unknown. Refresh before sending again.")
     assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
-    assert (IDENT, "permission-1") in w._muse_approvals
+    assert (IDENT, "permission-1", None) in w._muse_approvals
 
 
 def test_a_failed_check_takes_its_requests_off_the_answer_command():

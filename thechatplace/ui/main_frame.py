@@ -6410,7 +6410,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     return
                 if member.provider == "muse":
                     # Its requests are its monitor's, not runtime state (#701).
-                    waiting = [approval for (native_id, _), approval in self._muse_approvals.items()
+                    waiting = [approval for (native_id, *_), approval in self._muse_approvals.items()
                                if native_id == member.native_id]
                     info = self._agent_member_info(member)
                     if waiting and info is not None:
@@ -6429,14 +6429,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._answer_codex_owned(self._open, state)
                 return
         if self._open is not None and self._open.provider == "muse":
-            waiting = [approval for (native_id, _), approval in self._muse_approvals.items()
+            waiting = [approval for (native_id, *_), approval in self._muse_approvals.items()
                        if native_id == self._open.cli_session_id]
             if waiting:
                 self._answer_muse_owned(self._open, waiting[0])
                 return
             # A different Muse chat may be waiting; do not strand its request
             # just because the person is reading this conversation.
-        for (native_id, _), approval in tuple(self._muse_approvals.items()):
+        for (native_id, *_), approval in tuple(self._muse_approvals.items()):
             record = self.store.get(native_id, provider="muse")
             if record is not None:
                 self._answer_muse_owned(record.to_info(), approval)

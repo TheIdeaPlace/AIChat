@@ -59,6 +59,16 @@ def muse_working(runtime) -> bool:
     return bool(runtime.get("background")) or runtime.get("state") in MUSE_BUSY
 
 
+def muse_request_key(approval) -> tuple:
+    """A Muse Code request as the window remembers it: its chat, its ID and
+    its step. A command with several stages keeps its approvalId and moves
+    sourceIndex on after each answer, so each step is a request of its own
+    (#701). A question has no step."""
+    requirement = getattr(approval, "requirement", None)
+    step = requirement.get("sourceIndex") if isinstance(requirement, dict) else None
+    return (approval.native_id, approval.request_id, step)
+
+
 class CodexChats(SoundHost, CodexExtras):
     def _delete_codex(self, info):
         """Let Codex delete its history before forgetting our owned record."""
@@ -608,7 +618,7 @@ class CodexChats(SoundHost, CodexExtras):
                     self._muse_announced.add(key)
         if "pending" in update:
             pending = update["pending"]
-            live = {(approval.native_id, approval.request_id) for approval in pending}
+            live = {muse_request_key(approval) for approval in pending}
             for key in tuple(self._muse_approvals):
                 if key[0] == ident and key not in live:
                     self._muse_approvals.pop(key, None)
@@ -620,7 +630,7 @@ class CodexChats(SoundHost, CodexExtras):
                     {key for key in done if key[0] == ident and key not in live})
             first_fresh = None
             for approval in pending:
-                key = (approval.native_id, approval.request_id)
+                key = muse_request_key(approval)
                 if key in self._muse_answered:
                     continue
                 fresh = key not in self._muse_approvals and key not in self._muse_announced
@@ -766,7 +776,7 @@ class CodexChats(SoundHost, CodexExtras):
     def _muse_note_answered(self, approval):
         """A request you answered: not new again while Muse Code still lists
         it, which it does for a moment after the answer (#701)."""
-        key = (approval.native_id, approval.request_id)
+        key = muse_request_key(approval)
         self._muse_approvals.pop(key, None)
         self._muse_answered.add(key)
 
@@ -857,7 +867,7 @@ class CodexChats(SoundHost, CodexExtras):
                         returning_to.SetFocus()
                 except RuntimeError:
                     pass
-        key = (approval.native_id, approval.request_id)
+        key = muse_request_key(approval)
         def done(result, error):
             if error:
                 self._feedback(result or 'Muse Code could not confirm the decision. '
