@@ -584,6 +584,9 @@ class CodexChats(SoundHost, CodexExtras):
         conversations = getattr(self, "agents", None)
         ended = update.get("state") == "idle"
         if (ended and not (update.get("background") and notes.get("replied"))
+                # Nothing of its own to read: the last reply is the turn
+                # before's (#701).
+                and update.get("terminal", "") not in ("notSent", "ended")
                 and conversations is not None
                 and conversations.containing("muse", record.cli_session_id) is not None):
             try:
@@ -672,7 +675,10 @@ class CodexChats(SoundHost, CodexExtras):
         # background work, whose reply ends it. Its id, for your Stop (#701).
         if (state in MUSE_BUSY and update.get("turn_id")
                 and update["turn_id"] != previous.get("turn_id")
-                and getattr(record, "detail", "") == STOPPED_DETAIL):
+                # The store's record, where the Stop was written: the watch's
+                # may be one from before it.
+                and getattr(self.store.get(ident, provider="muse") or record, "detail", "")
+                == STOPPED_DETAIL):
             # A new turn: the last one's "stopped" no longer says how it
             # stands, as for Codex and Copilot (#915, #701).
             self._store_write(self.store.update, ident, provider="muse", detail="", stopped_ms=0)
@@ -735,6 +741,12 @@ class CodexChats(SoundHost, CodexExtras):
             # a finished turn, so no reply sound or notification (#701).
             self._say(f"{record.title}: Muse Code didn't get your last message. Send it again "
                       "if you still want it.", interrupt=False)
+            return
+        if terminal == "ended":
+            # It ran, but Muse Code didn't say how it ended (its host was
+            # killed partway): not "finished", and no reply sound (#701).
+            self._say(f"{record.title}: Muse Code's turn ended, but how it ended isn't known. "
+                      "Its messages are in the chat.", interrupt=False)
             return
         if terminal == "failed":
             ended = "Muse Code's turn failed. Its messages so far are in the chat."
@@ -835,14 +847,21 @@ class CodexChats(SoundHost, CodexExtras):
         ended = getattr(self, "_agent_turn_ended", None)
         if ended is None:
             return
-        if quiet and terminal not in ("cancelled", "failed"):
+        # Not answered (#701): a message Muse Code never got, or a turn whose
+        # ending isn't known, has no reply of its own to hand on; the one
+        # read is the turn before's.
+        unanswered = ("cancelled", "failed", "notSent", "ended")
+        if quiet and terminal not in unanswered:
             # Its reply sound is the conversation's to play, as handed on or
             # as waiting for you.
             self._agent_owe_reply_sound("muse", ident)
         why = {"cancelled": "It was stopped." if stopped else "Muse Code cancelled its turn.",
-               "failed": "Its turn failed."}.get(terminal, "")
+               "failed": "Its turn failed.",
+               "notSent": "Muse Code didn't get the message.",
+               "ended": "Muse Code's turn ended, but how isn't known."}.get(terminal, "")
+        reply = "" if terminal in ("notSent", "ended") else update.get("reply", "")
         try:
-            ended("muse", ident, update.get("reply", ""), terminal in ("cancelled", "failed"),
+            ended("muse", ident, reply, terminal in unanswered,
                   detail=why, files=tuple(update.get("files", ())))
         finally:
             self._agent_pay_reply_sound("muse", ident)
@@ -1356,8 +1375,15 @@ class CodexChats(SoundHost, CodexExtras):
                                else "Muse Code couldn't list its permission profiles. Try again.")
                 after()
                 return
+            # Decided as it was asked: a dialog destroyed since has closed,
+            # which is having moved on. wx deletes it only when next idle, so
+            # until then it isn't falsy, but is waiting to be.
+            def still_on():
+                app = wx.GetApp()
+                return (bool(over) and not over.IsBeingDeleted() and over.IsModal()
+                        and not (app and app.IsScheduledForDestruction(over)))
             if not self._codex_may_open(mark, "Muse Code's permission modes are", over=over,
-                                        still_on=(lambda: over.IsModal()) if over else None):
+                                        still_on=still_on if from_over else None):
                 after()
                 return
             choices, now = result
@@ -1388,6 +1414,7 @@ class CodexChats(SoundHost, CodexExtras):
         if from_dialog:
             over = next((window for window in wx.GetTopLevelWindows()
                          if isinstance(window, wx.Dialog) and window.IsModal()), None)
+        from_over = over is not None
         self._feedback("Getting Muse Code's permission modes.")
         self._codex_work(lambda: self.sessions.owned_action("prepare_mode", record), listed)
 

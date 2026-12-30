@@ -479,6 +479,48 @@ def test_a_send_settled_as_not_sent_says_so_once(owned):
     assert restarted.poll(own)["terminal"] == ""
 
 
+def test_not_sent_isnt_said_of_the_next_turn_once_a_send_settled_it(owned):
+    """Sending again settles the old message as not sent, then starts a turn
+    that does answer: its ending is that turn's, not "notSent"."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    restarted.send(own, "Synthetic question again")
+    owned.execution.complete("completed")
+    update = restarted.poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "completed"
+
+
+@pytest.mark.parametrize("last", [None, "named without an ending"])
+def test_a_turn_that_ran_with_no_known_ending_isnt_said_as_finished(owned, last):
+    """Its items show it ran, but Muse Code doesn't say how it ended (its host
+    was killed partway): "ended", not a finished turn."""
+    own, key = uncertain_send(owned)
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"}]
+    if last:
+        owned.execution.last_turn = {"turnId": key}
+    update = restarted_chats(owned).poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "ended"
+
+
+def test_the_settling_read_holds_no_lock_of_the_chats(owned):
+    """A long chat takes a while to read whole, and Stop and sending in it
+    mustn't wait for that (as for poll's other full read)."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    locked = []
+    answer = owned.execution.request
+
+    def request(method, params, *, limit=None):
+        if method == "session/read" and not params.get("excludeItems"):
+            locked.append(("state", NATIVE_ID) in restarted._chat_locks)
+        return answer(method, params, limit=limit)
+    owned.execution.request = request
+    assert restarted.poll(own)["state"] == "idle"
+    assert locked and not locked[0]
+
+
 def test_an_unknown_send_stays_unknown_while_input_is_queued(owned):
     own, key = uncertain_send(owned)
     restarted = restarted_chats(owned)

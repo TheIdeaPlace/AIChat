@@ -58,7 +58,10 @@ Committed on the `Muse_Code` branch (`52843ed`, `fdc5eb8`, `058382e`).
   may still be. A compacted chat, whose earlier turns have no IDs, settles as
   ended. Natively on 1.5.5 (2026-12-30), a saved send Muse Code never got
   had left the chat refusing every message, even after a restart; now it
-  settles as not sent and the next message goes. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
+  settles as not sent and the next message goes. The full read is made
+  holding none of the chat's locks, and the next update says "notSent" or
+  "ended" (how it ended isn't known) rather than that the turn finished,
+  unless another turn has started since. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
   which is saved, so the window says "Muse Code stopped." rather than
   "finished". Muse Code says "cancelled" for its own cancels too, so the
   window records your Stop as you press it, tied to the turn running (as

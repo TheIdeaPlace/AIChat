@@ -5,12 +5,20 @@ import pytest
 
 pytest.importorskip("wx")
 
+import sys  # noqa: E402
+
 from thechatplace import platform_paths  # noqa: E402
 from thechatplace.speech import SpeechSettings  # noqa: E402
 
 
+# Installed as on this platform: a CMD launcher and .exe on Windows, a bash
+# launcher and a bare program name on a Mac or Linux.
+SUFFIX = ".exe" if sys.platform == "win32" else ""
+LAUNCHER = "muse.cmd" if sys.platform == "win32" else "muse"
+
+
 def _installed(folder, version):
-    binary = folder / f"muse-bin-{version}.exe"
+    binary = folder / f"muse-bin-{version}{SUFFIX}"
     binary.write_bytes(b"MZ synthetic")
     # Off Windows the app runs only an executable file, as an installed one is.
     binary.chmod(0o755)
@@ -23,7 +31,7 @@ def test_a_chat_process_started_after_muse_code_updates_runs_the_new_one(tmp_pat
     program. The next chat process is the new one, as history's is."""
     from thechatplace.providers import muse_connection
     from thechatplace.ui import main_frame
-    launcher = tmp_path / "muse.cmd"
+    launcher = tmp_path / LAUNCHER
     launcher.write_text("@echo off", encoding="utf-8")
     old = _installed(tmp_path, "1.4.28-R1.1")
     real = platform_paths.find_muse
@@ -55,7 +63,7 @@ def test_a_chat_process_started_after_muse_code_updates_runs_the_new_one(tmp_pat
         new = _installed(tmp_path, "1.5.0-R2.1")
         execution.request("skill/list", {})
         assert started == [old]  # the one running goes on, turns and all
-        (tmp_path / "muse-bin-1.4.28-R1.1.exe").unlink()
+        (tmp_path / f"muse-bin-1.4.28-R1.1{SUFFIX}").unlink()
         execution._connection.close()  # it ended
         execution.request("skill/list", {})
         assert started == [old, new]

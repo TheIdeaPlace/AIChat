@@ -89,6 +89,23 @@ def test_change_from_chat_permissions_doesnt_open_once_that_dialog_has_closed(wo
         permissions.Destroy()
 
 
+def test_change_from_chat_permissions_doesnt_open_once_that_dialog_is_destroyed(world):
+    """Closed with Escape, the dialog is destroyed, not only not modal."""
+    frame = world.frame
+    permissions = wx.Dialog(frame, title="Chat Permissions")
+    permissions.IsModal = lambda: True
+    frame.open_session(world.owned)
+    assert fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy)
+    held, after = [], []
+    frame._codex_work = lambda action, done, *a, **k: held.append(done)
+    world.reset()
+    frame._change_muse_mode(world.owned, after=lambda: after.append(True))
+    permissions.Destroy()
+    wx.GetApp().ProcessPendingEvents()
+    held[0]((((":ask-me", "Ask me"),), ":ask-me"), False)
+    assert world.dialogs == [] and after == [True]
+
+
 @pytest.mark.parametrize("method,answer", COMMANDS)
 def test_it_opens_if_you_havent(world, method, answer):
     done = asked(world, method)
