@@ -1,0 +1,8 @@
+The Chat Place 0.6.9 is out, still a pre-release. Topics let one Claude chat hold many separate questions: Ctrl+Shift+M starts one, and what came before stays for you to read but isn't sent to Claude. Favorites keep the answers you'll want again: Ctrl+D marks one, Ctrl+B lists them all.
+
+Also, Escape now answers No to every Yes or No question.
+
+The announcement to my projects list:
+[archive link, after the email is sent]
+
+#TheChatPlace #ScreenReader #Accessibility #AI
