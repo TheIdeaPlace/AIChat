@@ -228,7 +228,7 @@ WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachment
   Orca audit. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs one copy per user).
 - **NVDA in CI too** (#936). The non-blocking `NVDA (Windows)` job runs real NVDA on a hosted
   Windows runner (`tools/nvda_speech.py`, installed by `tools/nvda_ci_install.ps1`), on the same
-  `STEPS`, three times over. A step whose result changes between runs fails. Something said twice
+  `STEPS`, three times over, each on its own machine. A step that fails in any of them fails. Something said twice
   in a row fails too, unless the step's `doubles_ok` cites the issue (#938) or probe setup.
   - **A change to a keyboard path** (focus, menus, dialogs, Escape) adds or updates a step in
     `STEPS` in `tools/orca_speech.py`, which both Orca and NVDA run. Give it `expect_nvda` or

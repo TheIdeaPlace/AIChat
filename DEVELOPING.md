@@ -214,11 +214,11 @@ on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait fo
   the app after its keys. Both readers run those steps.
 - **A step passes** only if NVDA says everything expected and nothing refused, the reply box
   holds `reply_is`, the app is still running and still in front, and speech went quiet.
-- **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
-  three times, a fresh app each time, and fails any step that passed in one run and failed in
-  another. One pass of the steps takes about 10 minutes, so the job takes about 32. Five passes
-  would take nearly an hour on every pull request, and three were enough to find the one unstable
-  result in the spike.
+- **The whole list runs three times**, each on a machine of its own (`NVDA (Windows, pass 1)` to
+  `pass 3`), and a step that fails in any of them fails the check, so an unstable one is found.
+  A pass takes about 16 minutes. Three on one machine took 49, longer than every other check.
+  `--repeat 3` does the same on one machine, with a fresh app each time, and says which results
+  changed.
 - Something said twice in a row fails a step, unless its `doubles_ok` names the issue or the
   probe setup that explains it (Filter Sessions' lists, #938). Those are listed as warnings.
 - A self-test step gives a step an expectation the app never says. The job fails unless the
