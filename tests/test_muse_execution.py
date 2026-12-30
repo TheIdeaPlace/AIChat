@@ -725,6 +725,28 @@ def test_stop_waits_for_confirmation_and_failed_stop_keeps_running(owned):
     assert owned.poll(own)["state"] == "idle"
 
 
+def test_the_turn_after_a_stopped_one_isnt_said_as_stopping(owned):
+    """Kelly's December 30 review: the stopped turn ends and another starts
+    (in Muse Code, say) before the app checks again. That turn's own state
+    is what's said: waiting for you, not "Stopping" (#701)."""
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    owned.stop(own)
+    owned.execution.session.update(status="needsInput", activeTurnId=OTHER_TURN)
+    assert owned.poll(own)["state"] == "waiting"
+
+
+def test_a_steer_of_a_stopped_turn_is_still_stopping(owned):
+    """A steer becomes its own turn after the steered one (1.4.20), so a
+    stopped turn may go on as its steer's: still being stopped."""
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    steer = owned.steer(own, "Synthetic steer")
+    owned.stop(own)
+    owned.execution.session.update(status="running", activeTurnId=steer)
+    assert owned.poll(own)["state"] == "cancelling"
+
+
 def test_prepare_only_owned_and_reopens_native_unloaded_chat(owned):
     own = record(owned)
     owned.execution.session["status"] = "notLoaded"

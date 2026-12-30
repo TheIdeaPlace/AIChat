@@ -1398,7 +1398,11 @@ class MuseOwnedChats:
         status = session.get("status")
         if status in ("running", "needsInput") and _identity(active):
             state = "waiting" if status == "needsInput" else "running"
-            if command.get("state") == "cancelling":
+            # Still stopping only while the stopped turn (or a steer's turn,
+            # its own after it) runs: a turn started since is said as it is,
+            # not as "Stopping" (#701).
+            if (command.get("state") == "cancelling"
+                    and active in (command.get("turn_id"), *command.get("steers", ()))):
                 state = "cancelling"
             if command:
                 command = {**command, "turn_id": active, "state": state}
