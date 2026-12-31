@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions: {contents: read, actions: read}
 jobs:
   installer:
-    name: bld01, 0.6.9, bld02, and back
+    name: bld02, 0.6.9, bld03, and back
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -11,8 +11,8 @@ jobs:
       - shell: pwsh
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          gh run download 52937669148 -n thechatplace-windows-0.7.0-bld02-unsigned -D new
-          gh run download 52899071752 -n thechatplace-windows-0.7.0-bld01-unsigned -D first
+          gh run download 52966403876 -n thechatplace-windows-0.7.0-bld03-unsigned -D new
+          gh run download 52937669148 -n thechatplace-windows-0.7.0-bld02-unsigned -D first
           gh release download v0.6.9 -p 'TheChatPlace-windows-Setup.exe' -D old
           Get-ChildItem new, first, old -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length) $((Get-FileHash $_.FullName).Hash)" }
           ./tools/install-check.ps1
