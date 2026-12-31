@@ -3952,8 +3952,9 @@ Settings shows it in a Speech problem box after Speaking rate.
 On Linux, **Automatic** speaks through Orca, in Orca's voice and rate. Orca 49 and later take
 every announcement, whatever window you're in. Orca 48 and earlier take them while you're in The
 Chat Place; while you're in another window, speech-dispatcher speaks them, the speech server
-Orca uses too, which never talks over Orca. Without Orca, Automatic is a speech-dispatcher
-voice, and Settings chooses the voice and rate.
+Orca uses too, which never talks over Orca. Another screen reader that accepts
+Orca's messages, such as Linda, speaks every announcement too, in its own voice and rate. With no
+such screen reader, Automatic is a speech-dispatcher voice, and Settings chooses the voice and rate.
 
 When you're in another window, The Chat Place can show a notification: when one of the chats
 started here finishes a turn, fails or needs you, when the chat you have loaded finishes, or when

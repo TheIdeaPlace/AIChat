@@ -629,7 +629,7 @@ def default_options() -> List[SpeechOption]:
         ]
     elif IS_LINUX:
         options += [
-            SpeechOption("orca", "", "Orca screen reader"),
+            SpeechOption("orca", "", "Orca, or another screen reader"),
             SpeechOption("speechd", "", "speech-dispatcher voice (default)"),
         ]
     return options
@@ -1368,9 +1368,10 @@ class Speaker:
     def _cancel_unless_orca(self, wait: bool = False) -> None:
         """Cancel speech-dispatcher, unless Orca is running (#418). Its
         cancel stops every client's speech, so beside Orca it would cut Orca
-        off. ``_voice_beside_orca`` knows Orca was running only when Orca was
-        asked to speak first (Automatic, Orca), so a chosen speech-dispatcher
-        voice also asks whether an Orca process is running. What the killed
+        off. The same goes for a screen reader that answers Orca's service in
+        its place (#1026). ``_voice_beside_orca`` knows one was running only
+        when it was asked to speak first (Automatic, Orca), so a chosen
+        speech-dispatcher voice also asks whether one is running. What the killed
         voice left is then cut off by Orca's next words, or by the next
         utterance: speech-dispatcher's "text" priority interrupts itself."""
         if _orca_running():
@@ -1471,16 +1472,18 @@ _orca_seen = (float("-inf"), False)  # (when, running)
 
 
 def _orca_running(clock=time.monotonic) -> bool:
-    """Linux: whether one of this user's processes is Orca, the answer
-    reused for ``ORCA_CHECK_SECONDS`` (#418). Never raises; False when it
-    can't tell, so the cancel is made, as before #418."""
+    """Linux: whether one of this user's processes is Orca, or another
+    screen reader answers Orca's service (#1026), the answer reused for
+    ``ORCA_CHECK_SECONDS`` (#418). Never raises; False when it can't tell,
+    so the cancel is made, as before #418."""
     global _orca_seen
     now = clock()
     when, running = _orca_seen
     if 0 <= now - when < ORCA_CHECK_SECONDS:
         return running
     try:
-        running = bool(platform_paths.process_ids("orca"))
+        from . import orca
+        running = bool(platform_paths.process_ids("orca")) or orca.service_running()
     except Exception:  # noqa: BLE001 - speech never raises
         running = False
     _orca_seen = (now, running)

@@ -78,6 +78,13 @@ names share a 1.5 s deadline (`orca.DEADLINE`), because the speaker drops the an
 Orca whose service doesn't exist (D-Bus says ServiceUnknown) isn't asked again until it restarts
 (another process id).
 
+**Other screen readers (#1026).** Linda (NVDA's code on Linux) answers both of Orca's service
+names. With no `orca` process, `orca.service_running` asks the bus (`NameHasOwner`) whether anyone
+has either name, and `PresentMessage` goes to whoever does. No reader is looked for by name. It
+isn't sent a window notification if that fails: speech-dispatcher speaks instead. The cancel that
+would cut every speech-dispatcher client off (#418) isn't made beside such a reader either. Calls
+never start a service (`NO_AUTO_START`), and with no session bus none is asked for.
+
 ## The formatted page
 
 WebKitGTK shows it, and Orca can move by heading and landmark in it once the page has the focus.

@@ -292,7 +292,9 @@ def test_a_chosen_speech_dispatcher_voice_is_cancelled_without_orca(
 
 def test_whether_orca_runs_is_asked_at_most_every_two_seconds(monkeypatch):
     """Announcements can come in a burst, and each scans /proc (#418)."""
-    from thechatplace import platform_paths
+    from thechatplace import orca, platform_paths
+    service = [False]
+    monkeypatch.setattr(orca, "service_running", lambda: service[0])
     monkeypatch.setattr(speech, "_orca_seen", (float("-inf"), False))
     pids = [{4242}]
     asked = []
@@ -307,6 +309,8 @@ def test_whether_orca_runs_is_asked_at_most_every_two_seconds(monkeypatch):
     assert asked == ["orca"]
     assert orca_running(clock=lambda: 102.0) is False
     assert asked == ["orca", "orca"]
+    service[0] = True  # another screen reader answers Orca's service (#1026)
+    assert orca_running(clock=lambda: 105.0) is True
 
     def broken(name):
         raise OSError

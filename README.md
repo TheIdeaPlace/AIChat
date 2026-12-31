@@ -1924,8 +1924,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   in. Orca 45.2 to 48 take them only from the active window, so The Chat Place sends them as
   notifications from its window while you're in it; while you're in another window, they're
   spoken by speech-dispatcher, the speech server Orca uses too. speech-dispatcher says one
-  thing at a time, so that voice never talks over Orca, and Orca's next words cut it off. With
-  Orca not running, Automatic is a speech-dispatcher voice; Settings lists the voices in your
+  thing at a time, so that voice never talks over Orca, and Orca's next words cut it off. Another
+  screen reader that answers Orca's D-Bus service in its place, as Linda does, speaks every
+  announcement too, in its own voice and rate. With none running, Automatic is a
+  speech-dispatcher voice; Settings lists the voices in your
   language, and the rate. Help, Report a Bug says which way the last announcement went.
 - **Answers to what you do are spoken too**, briefly and without cutting off your screen reader:
   "Tool activity shown in Build.", "Message copied.", and so on (unless announcements are set to silent).

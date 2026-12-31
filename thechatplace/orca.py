@@ -1,4 +1,5 @@
-"""Speak through Orca from The Chat Place's own process (Linux).
+"""Speak through Orca, or a screen reader that answers as Orca does, from
+The Chat Place's own process (Linux).
 
 The Linux counterpart of ``screen_readers.py``. Orca has two ways in, and
 neither covers every case (see ``dev-notes/linux-port.md``):
@@ -21,11 +22,18 @@ second voice over the screen reader): speech-dispatcher speaks one message
 at a time, so the two never talk at once, and Orca's next words cut the
 announcement off, as they would its own speech.
 
+Another screen reader can answer Orca's D-Bus service in Orca's place, as
+Linda does (#1026). So with no Orca process, the bus is asked whether anyone
+has that service, and whoever does speaks, in their own voice. Which reader it
+is isn't looked at. Only D-Bus is used for it: whether it reads ATK
+notifications isn't known, and one it ignored would be lost.
+
 Calls happen on the speaker's worker thread, never the UI thread. No wx here.
 """
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -53,6 +61,12 @@ CALL_TIMEOUT = 2
 DEADLINE = 1.5
 
 NAME = "Orca"
+#: A screen reader that isn't Orca but answers its D-Bus service (#1026).
+OTHER = "another screen reader"
+
+#: Seconds the bus may take to say whether a service is there. It's the bus
+#: itself that answers, not a screen reader, so it's quick.
+OWNER_TIMEOUT = 0.2
 
 
 @dataclass
@@ -62,9 +76,10 @@ class Outcome:
 
     #: How Orca took the text ("D-Bus", "the window"), else None.
     spoke: Optional[str] = None
-    #: ["orca"] when Orca is running.
+    #: ["orca"] when Orca is running, [OTHER] when another screen reader
+    #: answers its service.
     running: List[str] = field(default_factory=list)
-    #: Why Orca didn't take it, when it's running.
+    #: Why it didn't take it, when it's running.
     problem: str = ""
 
     @property
@@ -79,10 +94,11 @@ class Outcome:
         return not self.spoke
 
     def describe(self) -> str:
+        name = OTHER if OTHER in self.running else NAME
         if self.spoke:
-            return f"spoke through {NAME} ({self.spoke})"
+            return f"spoke through {name} ({self.spoke})"
         if self.running:
-            return f"{NAME} is running but {self.problem or 'did not take it'}, so speech-dispatcher"
+            return f"{name} is running but {self.problem or 'did not take it'}, so speech-dispatcher"
         return "no screen reader running"
 
 
@@ -134,10 +150,16 @@ _bus = None
 
 
 def _gio_present(name: str, path: str, interface: str, text: str, timeout: float):
-    """Call PresentMessage through libgio, with the text passed in memory,
-    not on a command line. ``(True, "")`` when Orca returned true, ``(False,
-    output)`` otherwise (``output`` is the D-Bus error), or None when libgio
-    can't be used. Blocks up to ``timeout``."""
+    """Have ``text`` presented: ``_gio_call`` of PresentMessage."""
+    return _gio_call(name, path, interface, "PresentMessage", text, timeout)
+
+
+def _gio_call(name: str, path: str, interface: str, method: str, text: str, timeout: float):
+    """Call a D-Bus method that takes a string and returns true or false,
+    through libgio, with the text passed in memory, not on a command line.
+    ``(True, "")`` when it returned true, ``(False, output)`` otherwise
+    (``output`` is the D-Bus error), or None when libgio can't be used.
+    Never starts a service that isn't running. Blocks up to ``timeout``."""
     global _bus
     libs = _load_gio()
     if not libs:
@@ -154,8 +176,8 @@ def _gio_present(name: str, path: str, interface: str, text: str, timeout: float
         child = (vp * 1)(glib.g_variant_new_string(data))
         params = glib.g_variant_new_tuple(child, 1)
         reply = gio.g_dbus_connection_call_sync(
-            _bus, name.encode(), path.encode(), interface.encode(), b"PresentMessage",
-            params, None, 0, int(timeout * 1000), None, ctypes.byref(error))
+            _bus, name.encode(), path.encode(), interface.encode(), method.encode(),
+            params, None, 1, int(timeout * 1000), None, ctypes.byref(error))  # 1: NO_AUTO_START
         if not reply:
             return False, _error_message(error, glib)
         spoke = False
@@ -176,6 +198,33 @@ def _error_message(error, glib) -> str:
     message = ctypes.cast(error, ctypes.POINTER(_GError)).contents.message
     glib.g_error_free(error)
     return (message or b"").decode("utf-8", "replace")
+
+
+def _session_bus_there() -> bool:
+    """Whether there's a session bus to ask. Without one, libgio would try to
+    start one."""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return True
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    return bool(runtime) and os.path.exists(os.path.join(runtime, "bus"))
+
+
+def _has_owner(name: str) -> bool:
+    """Whether a running program has the D-Bus name ``name``."""
+    if not _session_bus_there():
+        return False
+    answer = _gio_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                       "NameHasOwner", name, OWNER_TIMEOUT)
+    return bool(answer and answer[0])
+
+
+def service_running(has_owner: Callable[[str], bool] = _has_owner) -> bool:
+    """Linux: whether a screen reader, Orca or another, answers Orca's
+    service (#1026). Never raises."""
+    try:
+        return any(has_owner(name) for name, _path, _interface in SERVICES)
+    except Exception:  # noqa: BLE001 - speech never raises
+        return False
 
 
 NO_SERVICE = "has no D-Bus remote controller (Orca 49 and later have one)"
@@ -203,6 +252,9 @@ class OrcaClient:
         self._without_service: set = set()
         #: The service name that last worked.
         self._working: Optional[str] = None
+
+    def service_running(self) -> bool:
+        return service_running()
 
     def present(self, text: str, pids: Optional[set] = None) -> Optional[str]:
         """None when Orca took the text, else why not. Never takes longer
@@ -236,7 +288,8 @@ class OrcaClient:
 
 class Orca:
     """Hands an announcement to Orca, if it's running: through D-Bus, else
-    through the app's window while it's active."""
+    through the app's window while it's active. Without Orca, to the screen
+    reader that answers its D-Bus service, if there is one (#1026)."""
 
     def __init__(self, client: Optional[OrcaClient] = None,
                  processes: Optional[Callable[[], set]] = None):
@@ -259,6 +312,13 @@ class Orca:
             pids = self._client.orca_pids()
         outcome = Outcome(running=["orca"] if (pids if pids is not None else self.running()) else [])
         if not outcome.running:
+            if self._client.service_running():
+                outcome.running = [OTHER]
+                problem = self._client.present(text, set())
+                if problem is None:
+                    outcome.spoke = "D-Bus"
+                else:
+                    outcome.problem = problem
             return outcome
         problem = self._client.present(text) if pids is None else self._client.present(text, pids)
         if problem is None:
