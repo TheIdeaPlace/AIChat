@@ -43,7 +43,10 @@ def dump(name, value):
 
 
 def read(name):
-    return json.loads((out / f"{name}.json").read_text(encoding="utf-8"))
+    value = json.loads((out / f"{name}.json").read_text(encoding="utf-8"))
+    assert all(value[part] for part in ("chats", "talks", "groups", "titles", "hidden", "prompts", "favorites", "settings")), value
+    print("compared:", {k: len(v) for k, v in value.items()})
+    return value
 
 
 def same(before, after, what):
@@ -92,9 +95,9 @@ if stage == "seed":
     store.start_topic(IDS["claude"], "00000000-0000-4000-8000-0000000000aa", "Second topic")
     current = "00000000-0000-4000-8000-0000000000aa"
     talk = agents.AgentConversationStore()
-    talk.add(agents.AgentConversation("c-1", "Two agents", [
+    talk.add(agents.AgentConversation("00000000000000000000000000000001", "Two agents", [
         agents.Member("claude", current, "Claude"), agents.Member("codex", IDS["codex"], "Codex")]))
-    talk.add(agents.AgentConversation("c-2", "With Copilot", [
+    talk.add(agents.AgentConversation("00000000000000000000000000000002", "With Copilot", [
         agents.Member("claude", "00000000-0000-4000-8000-0000000000b1", "Claude"), agents.Member("copilot", IDS["copilot"], "Copilot")]))
     g = groups.GroupStore(); g.create("Work"); g.add("Work", "codex:" + IDS["codex"]); g.add("Work", "desk-1")
     t = titles.TitleStore(); t.set("desk-1", "My own name")
@@ -116,7 +119,7 @@ elif stage == "try":
     codex = store.get(IDS["codex"], "codex")
     store.update(codex.cli_session_id, provider="codex", unread=True)
     talk = agents.AgentConversationStore()
-    talk.add(agents.AgentConversation("c-3", "With Muse", [
+    talk.add(agents.AgentConversation("00000000000000000000000000000003", "With Muse", [
         agents.Member("claude", "00000000-0000-4000-8000-0000000000b2", "Claude"), agents.Member("muse", MUSE, "Muse Code")]))
     g = groups.GroupStore(); g.add("Work", "muse:" + MUSE)
     hidden.HiddenStore().hide("muse:hidden-one")
@@ -137,13 +140,13 @@ elif stage == "back":
     # and saves over it, as an ordinary day would
     store = own_store.OwnSessionStore(); store.update(IDS["codex"], provider="codex", title="Renamed in 0.6.9")
     groups.GroupStore().create("Made in 0.6.9"); titles.TitleStore().set("desk-3", "x"); hidden.HiddenStore().hide("desk-4")
-    talk = agents.AgentConversationStore(); one = talk.get("c-1"); one.title = "Two agents again"; talk.put(one)
+    talk = agents.AgentConversationStore(); one = talk.get("00000000000000000000000000000001"); one.title = "Two agents again"; talk.put(one)
     fav = favorites.FavoritesStore(); fav.set_chat(store.get(IDS["copilot"], "copilot").to_info(), True)
     speech.SpeechSettings.load().save()
 elif stage == "again":
     now, before = everything(), read("trial")
     before["chats"]["codex:" + IDS["codex"]]["title"] = "Renamed in 0.6.9"
-    before["talks"]["c-1"][0] = "Two agents again"
+    before["talks"]["00000000000000000000000000000001"][0] = "Two agents again"
     for name in ("muse_enabled", "muse_git_openssl", "codex_remember_model", "codex_last_model", "codex_last_effort", "codex_read_only", "new_session_provider"):
         if name in before["settings"] and before["settings"][name] != now["settings"][name]:
             print(f"setting lost by 0.6.9 saving: {name}: {before['settings'][name]} -> {now['settings'][name]}")
