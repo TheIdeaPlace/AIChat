@@ -1067,11 +1067,13 @@ def s_main_muse_owned(frame, env, queued=("Run the unit tests next.",)):
         found, sessions=[dataclasses.replace(own)])
     muse.capabilities = lambda session: SessionCapabilities(
         send=True, approvals=True, steer=True, aside=True, branch=True, attachments=True)
+    muse.owned_ready = lambda record: True
     muse.prepare_owned = lambda record: None
     muse.poll_owned = lambda record: {"state": "running", "turn_id": "turn-1", "pending": ()}
     frame._apply_snapshot(dataclasses.replace(frame._snapshot, sessions=[
         *(s for s in frame._snapshot.sessions if s.provider != "muse"), own]), [], {}, False)
     frame.open_session(own)
+    frame._poll_muse_owned(record)
     fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy
                   and not frame._codex_preparing
                   and frame._muse_runtime.get(info.cli_session_id), timeout=10)

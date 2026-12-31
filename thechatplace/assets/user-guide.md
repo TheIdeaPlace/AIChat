@@ -2763,9 +2763,9 @@ can do with a queued message depends on the provider:
   **Send Now** (**Ctrl+Enter** on its row) steers it into the running turn, as **Ctrl+Alt+Enter**
   does, without interrupting a command. A refused steer stays queued; if delivery is uncertain,
   it comes back with a warning to check history before sending again.
-- **Muse Code:** queued messages go one at a time. **Send Now** (**Ctrl+Enter** on its row), **Edit
-  Queued Message** and **Remove Queued Message** (**Delete**) work as in a Codex chat. Send Now takes
-  only text: a message with an image stays queued.
+- **Muse Code:** queued messages go one at a time. **Send Now** (**Ctrl+Enter** on its row),
+  **Edit Queued Message** and **Remove Queued Message** (**Delete**) work as in a Codex chat.
+  Send Now takes only text: a message with an image stays queued.
 - **Copilot:** queued messages go after the reply. Stop returns them for editing.
 
 To change what the AI is doing without stopping it, **steer** instead: type your message and
