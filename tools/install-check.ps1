@@ -53,55 +53,55 @@ function Uninstall {
   Write-Host "uninstall exit $($p.ExitCode)"
 }
 $new = (Get-ChildItem new -Filter '*Setup.exe' -Recurse).FullName
-$pkg = (Get-ChildItem new -Filter '*bld03*-full.nupkg' -Recurse).FullName
+$pkg = (Get-ChildItem new -Filter '*bld04*-full.nupkg' -Recurse).FullName
 $old = (Resolve-Path old\TheChatPlace-windows-Setup.exe).Path
 Write-Host "new: $new`npackage: $pkg"
-$is7 = '0.7.0*bld03*exit 0'
+$is7 = '0.7.0*bld04*exit 0'
 
 $first = (Get-ChildItem first -Filter '*Setup.exe' -Recurse).FullName
-Write-Host '== 0. bld02 installed, with Muse Code on, then bld03 over it'
+Write-Host '== 0. bld03 installed, with Muse Code on, then bld04 over it'
 Seed
 Setup $first
-$v = Version; Check 'bld02 is installed' ($v -like '0.7.0*bld02*exit 0') $v
+$v = Version; Check 'bld03 is installed' ($v -like '0.7.0*bld03*exit 0') $v
 $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
 $s | Add-Member -Force muse_enabled $true; $s | Add-Member -Force codex_remember_model $true
 $s | ConvertTo-Json -Depth 9 | Set-Content "$data\speech.json" -Encoding utf8NoBOM
-$r = Run-App; Check 'bld02 opens' ($r -like 'True*') $r
-Setup $new
-$v = Version; Check 'bld03 replaced bld02' ($v -like $is7) $v
 $r = Run-App; Check 'bld03 opens' ($r -like 'True*') $r
-Kept 'From bld02 to bld03'
+Setup $new
+$v = Version; Check 'bld04 replaced bld03' ($v -like $is7) $v
+$r = Run-App; Check 'bld04 opens' ($r -like 'True*') $r
+Kept 'From bld03 to bld04'
 $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
 Check 'Muse Code is still on, and the Codex choice kept' ($s.muse_enabled -eq $true -and $s.codex_remember_model -eq $true)
 Uninstall
 Remove-Item $data -Recurse -Force
 
-Write-Host '== A. 0.6.9 installed, then bld03 over it, then 0.6.9 again, then bld03 again'
+Write-Host '== A. 0.6.9 installed, then bld04 over it, then 0.6.9 again, then bld04 again'
 Seed
 Setup $old
 $v = Version; Check '0.6.9 is installed' ($v -like '0.6.9*') $v
 $r = Run-App; Check '0.6.9 opens' ($r -like 'True*') $r
 Kept 'After 0.6.9 ran'
 Setup $new
-$v = Version; Check 'bld03 replaced it' ($v -like $is7) $v
-$r = Run-App; Check 'bld03 opens' ($r -like 'True*') $r
+$v = Version; Check 'bld04 replaced it' ($v -like $is7) $v
+$r = Run-App; Check 'bld04 opens' ($r -like 'True*') $r
 Kept 'After the upgrade'
 $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
 $s | Add-Member -Force muse_enabled $true; $s | Add-Member -Force codex_remember_model $true
 $s | ConvertTo-Json -Depth 9 | Set-Content "$data\speech.json" -Encoding utf8NoBOM
-$r = Run-App; Check 'bld03 opens with Muse Code turned on and not installed' ($r -like 'True*') $r
+$r = Run-App; Check 'bld04 opens with Muse Code turned on and not installed' ($r -like 'True*') $r
 Kept 'With Muse Code on'
 $e = Uninstall-Entries; Check 'one entry in Installed apps' ($e.Count -eq 1) (($e | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" }) -join '; ')
 $went = $true; try { Setup $old } catch { $went = $false; Write-Host "$_"; Get-Process *ChatPlace*Setup* -ErrorAction SilentlyContinue | Stop-Process -Force }
-$v = Version; Check "0.6.9's installer over bld03 puts 0.6.9 back" ($v -like '0.6.9*') $v
-if ($v -notlike '0.6.9*') { Uninstall; Setup $old; $v = Version; Check 'uninstalling bld03 first, then 0.6.9 is back' ($v -like '0.6.9*') $v }
-$r = Run-App; Check '0.6.9 opens on what bld03 saved' ($r -like 'True*') $r
+$v = Version; Check "0.6.9's installer over bld04 puts 0.6.9 back" ($v -like '0.6.9*') $v
+if ($v -notlike '0.6.9*') { Uninstall; Setup $old; $v = Version; Check 'uninstalling bld04 first, then 0.6.9 is back' ($v -like '0.6.9*') $v }
+$r = Run-App; Check '0.6.9 opens on what bld04 saved' ($r -like 'True*') $r
 Kept 'Back in 0.6.9'
 Get-Content "$data\speech.json" -Raw | Write-Host
 Setup $new
-$v = Version; Check 'bld03 goes in once more' ($v -like $is7) $v
+$v = Version; Check 'bld04 goes in once more' ($v -like $is7) $v
 $r = Run-App; Check 'and opens' ($r -like 'True*') $r
-Kept 'Back in bld03'
+Kept 'Back in bld04'
 Uninstall
 Check 'uninstalled: the app is gone' (-not (Test-Path "$root\current\TheChatPlace.exe"))
 Kept 'After uninstalling'
@@ -113,15 +113,15 @@ New-Item -ItemType Directory -Force "$root\packages" | Out-Null
 Copy-Item $pkg "$root\packages"
 $p = Start-Process "$root\Update.exe" -ArgumentList 'apply', '--silent', '--norestart', '--package', "`"$root\packages\$(Split-Path $pkg -Leaf)`"" -PassThru
 [void]$p.WaitForExit(180000); Start-Sleep 3
-$v = Version; Check 'its updater put bld03 in' ($v -like $is7) $v
-$r = Run-App; Check 'bld03 opens after the update' ($r -like 'True*') $r
+$v = Version; Check 'its updater put bld04 in' ($v -like $is7) $v
+$r = Run-App; Check 'bld04 opens after the update' ($r -like 'True*') $r
 Kept 'After the update'
 Uninstall
 
-Write-Host '== C. bld03 on a PC that never had it'
+Write-Host '== C. bld04 on a PC that never had it'
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 Setup $new
-$v = Version; Check 'bld03 is installed' ($v -like $is7) $v
+$v = Version; Check 'bld04 is installed' ($v -like $is7) $v
 $r = Run-App; Check 'it opens with nothing saved before' ($r -like 'True*') $r
 Uninstall
 Get-Content "$env:LOCALAPPDATA\TheChatPlace\velopack.log", "$env:TEMP\velopack*.log" -Tail 25 -ErrorAction SilentlyContinue
