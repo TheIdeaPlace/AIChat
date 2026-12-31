@@ -274,7 +274,7 @@ jobs:
     # Apple Silicon. build_macos.sh refuses anything else.
     # vpk below must match the velopack library in requirements.txt, as on Windows.
     runs-on: macos-latest
-    timeout-minutes: 75   # two notarizations (the app through vpk, then the .dmg)
+    timeout-minutes: 120   # two notarizations (the app through vpk, then the .dmg); 0.7.0 took 74
     # As on Windows: the Mac signing secrets belong in azure-signing, which only a signing run
     # enters and which requires Kelly's approval.
     environment: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.sign) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'sign-build'))) && 'azure-signing' || '' }}
