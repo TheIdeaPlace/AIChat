@@ -1,31 +1,17 @@
-# On this throwaway branch only (#701): the tests and JAWS on its screens, and their pictures. Never merged.
 name: The Chat Place tests
-on:
-  workflow_dispatch:
-permissions:
-  contents: read
+on: workflow_dispatch
+permissions: {contents: read, actions: read}
 jobs:
-  rollback:
-    name: 0.6.9, the build, and 0.6.9 again
+  installer:
+    name: 0.6.9, bld01, and back
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: new
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: v0.6.9
-          path: old
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -q -r new/requirements-dev.txt
+      - uses: actions/checkout@v4
       - shell: pwsh
+        env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          $s = "$PWD\new\tools\rollback_trial.py"; $r = "$PWD\results"; $bad = 0
-          foreach ($x in @('old seed', 'new try', 'old back', 'new again')) {
-            $tree, $stage = $x -split ' '
-            Push-Location $tree; python $s $stage $r; if ($LASTEXITCODE) { $bad++ }; Pop-Location
-          }
-          exit $bad
+          gh run download 52899071752 -n thechatplace-windows-0.7.0-bld01-unsigned -D new
+          gh release download v0.6.9 -p 'TheChatPlace-windows-Setup.exe' -D old
+          Get-ChildItem new, old -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length) $((Get-FileHash $_.FullName).Hash)" }
+          ./tools/install-check.ps1
