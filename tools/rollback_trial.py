@@ -79,7 +79,14 @@ folder = str(Path.home())
 if stage == "seed":
     store = own_store.OwnSessionStore()
     for p in ("claude", "codex", "copilot", "codex-api"):
-        store.add(own_store.OwnSession(IDS[p], f"My {p} chat", folder, provider=p, started=True, model="m-1"))
+        more = {"claude": {"model": "claude-opus-4-8"}, "codex-api": {"billing": "api"},
+                "codex": {"provider_options": {"model": "gpt-5", "sandbox": "workspace-write", "extra_roots": [folder]}}}
+        made = own_store.OwnSession(IDS[p], f"My {p} chat", folder, provider=p, started=True, **more.get(p, {}))
+        try:
+            store.add(made)
+        except ValueError as error:
+            read_as = own_store._session_from_dict(dataclasses.asdict(made))
+            raise SystemExit(f"{p}: {error} {made} read as {read_as}")
     store.start_topic(IDS["claude"], "00000000-0000-4000-8000-0000000000aa", "Second topic")
     current = "00000000-0000-4000-8000-0000000000aa"
     talk = agents.AgentConversationStore()
