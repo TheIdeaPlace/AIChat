@@ -1114,6 +1114,10 @@ class NewSessionDialog(wx.Dialog):
         if load_claude_models is not None and "claude" in self._providers:
             wx.CallAfter(self._request_claude_models, "subscription")
         # Continuing, the folder is fixed: start at the first thing to type.
+        # Before showing too: moved only after, JAWS read Folder first and
+        # never said the dialog's title.
+        if self.continuing:
+            self.message.SetFocus()
         wx.CallAfter(self._focus_first)
 
     def _on_message_paste(self, event):
