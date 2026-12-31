@@ -312,3 +312,8 @@ OLD_CONTEXT = sf.Context(OLD, ["Work", "Home"])
 ])
 def test_old_views_become_filters(view, expected):
     assert shown(sf.from_old_view(view, OLD_CONTEXT), OLD) == expected
+
+
+def test_muse_code_is_named_as_its_app_names_it():
+    """Listed once a chat has it, as "Muse Code", not "Muse" (#701)."""
+    assert sf.ai_name("muse") == "Muse Code"

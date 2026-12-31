@@ -201,6 +201,11 @@ class RelayChats:
             state = self._codex_states.get(info.key)
             if state is not None:
                 return state.outcome == "inProgress" or state.state == WORKING
+        elif info.provider == "muse" and info.is_own:
+            # Its monitor's state (#701), work left running in the background too.
+            runtime = getattr(self, "_muse_runtime", {}).get(info.cli_session_id, {})
+            return (runtime.get("state") in ("running", "waiting", "submitting", "cancelling")
+                    or bool(runtime.get("background")))
         if info.is_own:
             return False
         return info.state == WORKING
@@ -249,8 +254,8 @@ class RelayChats:
             self.reply_text.SetFocus()
 
     def _typed_elsewhere(self, info, text, where=None, ready=True):
-        """A message for one of The Chat Place's own Codex, Codex API or
-        Copilot chats typed somewhere other than its reply box: Express's
+        """A message for one of The Chat Place's own Codex, Codex API,
+        Copilot or Muse Code chats typed somewhere other than its reply box: Express's
         reply dialog (``where``: its ``box``, ``over`` and ``skills``) or Send
         Reply to Another Chat (``where`` None: the chat has just been opened,
         and its reply box takes what's left). It's handled as the reply box
@@ -265,6 +270,8 @@ class RelayChats:
         nothing was done; and ``.problem``, why it can't go (too long, a
         skill's file gone). Either of those leaves ``text`` as it was."""
         result = SimpleNamespace(message=None, problem='', not_ready=False)
+        if info.provider == 'muse':
+            return self._typed_elsewhere_muse(info, text, where, ready, result)
         if info.provider not in ('codex', 'codex-api'):
             result.message = text  # Copilot's commands go as typed, as from its reply box
             return result
@@ -291,6 +298,28 @@ class RelayChats:
                                                  paths=())
         except (ValueError, OSError) as error:
             result.problem = str(error)  # too long, too many, or a skill's file gone
+        return result
+
+    def _typed_elsewhere_muse(self, info, text, where, ready, result):
+        """A Muse Code chat's: /compact on the first line is done instead of
+        sent, as its reply box does it (_handle_muse_command), never sent to
+        the model as a message (Kelly's December 30 review, #701). What
+        follows it stays in Express's box, or, sent on from another chat,
+        goes in front of what was already in this chat's reply box."""
+        from .codex_chats import MUSE_CONTROL_LINES
+        command, _separator, rest = text.partition('\n')
+        if command.strip() not in MUSE_CONTROL_LINES:
+            result.message = text
+            return result
+        if not ready:
+            result.not_ready = True
+            return result
+        if where is None:
+            kept = self.reply_text.GetValue().strip()
+            self.reply_text.SetValue('\n\n'.join(p for p in (rest.strip(), kept) if p))
+        else:
+            where.box.SetValue(rest.strip())
+        self._muse_compact(info)
         return result
 
     def _relay_waiting_text(self) -> str:

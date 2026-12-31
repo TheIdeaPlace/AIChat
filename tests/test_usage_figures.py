@@ -699,6 +699,292 @@ def test_copilot_figures_come_from_its_last_read():
     assert rows[2].startswith("Premium requests: 62% used (186 of 300); 38% remaining")
 
 
+MUSE_REPORT = {"tierName": "Synthetic Tier", "subscriptionActive": True, "usage": {
+    "window": {"usedPercent": 40, "windowDurationMins": 300, "resetsAtMs": int((NOW + 3600) * 1000)},
+    "weekly": {"usedPercent": 10, "resetsAtMs": int((NOW + 3 * 86400) * 1000)}}}
+
+
+def test_muse_figures_come_from_its_last_read_with_their_age():
+    """Muse Code's plan (#701), as Codex's: its last read, with its age. The
+    group says whose plan it is, so its first row is "Plan"."""
+    uf.save_report("muse", MUSE_REPORT, NOW - 300)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    rows = uf.rows([group], NOW)
+    origin = "From the last Muse Code usage read, 5 minutes ago."
+    assert rows[:3] == [
+        "Muse Code plan",
+        f"Plan: Synthetic Tier, active. {origin}",
+        f"5-hour limit: 40% used, 60% remaining, resets at 4:00 PM. {origin}"]
+    assert rows[3].startswith("Weekly limit: 10% used, 90% remaining, resets on ")
+    assert rows[3].endswith(origin) and len(rows) == 4
+
+
+def test_muse_figure_whose_reset_has_passed():
+    uf.save_report("muse", MUSE_REPORT, NOW - 300)
+    group = next(g for g in uf.gather(NOW + 7200) if g.source_id == "muse-plan")
+    by_label = {f.label: f.value for f in group.figures}
+    assert by_label["5-hour limit"] == usage_sources.RESET_SINCE
+    assert by_label["Weekly limit"].startswith("10% used")
+
+
+def test_a_muse_figure_older_than_its_window_is_not_given_as_current():
+    """A 5-hour limit read 16 hours ago with no reset time, as usage/read can
+    give it: the usage has rolled out of the window, so it's given as it was
+    then, never as "remaining" (as Codex's, #976; #701)."""
+    report = {"usage": {"window": {"usedPercent": 55, "windowDurationMins": 300}}}
+    uf.save_report("muse", report, NOW - 16 * 3600)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    by_label = {f.label: f.value for f in group.figures}
+    assert by_label["5-hour limit"] == "55% used when read, may have changed since."
+    # Read within the window, it's given as current.
+    uf.save_report("muse", report, NOW - 4 * 3600)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    assert {f.label: f.value for f in group.figures}["5-hour limit"] == "55% used, 45% remaining."
+
+
+def test_an_old_muse_weekly_figure_keeps_its_reset():
+    """A week is the weekly limit's window when Muse Code doesn't give one: read
+    eight days ago it's stale, with its reset still said after a semicolon;
+    read two days ago it's current."""
+    report = {"usage": {"weekly": {"usedPercent": 10,
+                                   "resetsAtMs": int((NOW + 3 * 86400) * 1000)}}}
+    uf.save_report("muse", report, NOW - 8 * 86400)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    value = {f.label: f.value for f in group.figures}["Weekly limit"]
+    assert value.startswith("10% used when read, may have changed since; resets on ")
+    uf.save_report("muse", report, NOW - 2 * 86400)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    value = {f.label: f.value for f in group.figures}["Weekly limit"]
+    assert value.startswith("10% used, 90% remaining, resets on ")
+    # Old, and its reset gone by too: it says it has reset.
+    group = next(g for g in uf.gather(NOW + 4 * 86400) if g.source_id == "muse-plan")
+    assert {f.label: f.value for f in group.figures}["Weekly limit"] == usage_sources.RESET_SINCE
+
+
+def test_the_live_muse_lines_never_say_stale():
+    """Usage and Context reads the plan live: no read time, nothing stale."""
+    from thechatplace.providers import muse_usage
+    report = {"usage": {"window": {"usedPercent": 55, "windowDurationMins": 300}}}
+    assert muse_usage.plan_lines(report, now=NOW) == ["5-hour limit: 55% used, 45% remaining."]
+
+
+def test_a_corrupt_muse_report_is_no_group():
+    uf.save_report("muse", ["not", "a", "plan"], NOW)
+    assert "muse-plan" not in {g.source_id for g in uf.gather(NOW)}
+
+
+def _muse_chats(plan):
+    from test_muse_execution import Execution
+    from thechatplace.providers.muse import MuseOwnedChats
+    execution = Execution()
+    execution.plan = plan
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    return execution, chats
+
+
+def test_muse_plan_read_keeps_its_report():
+    """Reading the plan for Usage and Context keeps it for Usage and Spending
+    (#701)."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == MUSE_REPORT
+
+
+def _muse_clock(monkeypatch, still_monotonic=False):
+    """The wall clock, which a test moves on. The monotonic one moves with it,
+    or, with ``still_monotonic``, stays put, as it does while a Mac or Linux
+    computer sleeps."""
+    from thechatplace.providers import muse as muse_module
+    clock = [NOW]
+    monkeypatch.setattr(muse_module.time, "time", lambda: clock[0])
+    monkeypatch.setattr(muse_module.time, "monotonic",
+                        (lambda: 1000.0) if still_monotonic else (lambda: clock[0] - NOW + 1000.0))
+    return clock
+
+
+def test_a_tier_read_before_a_sleep_is_not_moments_ago(monkeypatch):
+    """Usage and Context opened, then the lid closed for 8 hours: the
+    monotonic clock hasn't moved, but the tier is 8 hours old, so a refused
+    refresh's read is kept without it."""
+    clock = _muse_clock(monkeypatch, still_monotonic=True)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 8 * 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_tier_read_before_the_clock_went_back_is_not_moments_ago(monkeypatch):
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] -= 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_tier_with_no_limits_keeps_limits_kept_without_a_tier(monkeypatch):
+    """Limits kept without a tier (a refused refresh, the app's tier too old)
+    are the plan's as far as anyone knows: a later answer with a tier and no
+    limits isn't a changed plan, so it doesn't replace them."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    kept = {"usage": execution.plan["usage"]}
+    assert uf.load_report("muse")[1] == kept
+    clock[0] += 120
+    execution.refresh_refused = False
+    execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": True}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == kept
+
+
+def test_a_lapsed_plan_replaces_limits_kept_without_a_tier(monkeypatch):
+    """Limits kept without a tier, then the plan lapses with no limits: a
+    lapsed plan's limits don't apply, whatever was kept, so it's kept."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert "tierName" not in uf.load_report("muse")[1]
+    clock[0] += 120
+    execution.refresh_refused = False
+    execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": False}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_lapsed_plan_replaces_limits_kept_with_a_tier_but_no_state():
+    """A kept tier with no state said: "not active" isn't the same plan."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "usage": MUSE_REPORT["usage"]}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": False})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_renewed_plan_replaces_a_lapsed_one():
+    """Renewed on the same tier, before Muse Code has limits for it: the plan
+    is active again, so "not active" doesn't stay."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_renewed_plan_replaces_a_lapsed_one_kept_without_a_tier():
+    uf.save_report("muse", {"subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_renewal_without_a_tier_keeps_the_kept_tier():
+    """A renewal or lapse answered without a tier is of the same plan as far
+    as anyone knows, so the kept tier stays with it and the Plan line isn't
+    lost."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": True}
+
+
+def test_a_lapse_without_a_tier_keeps_the_kept_tier():
+    uf.save_report("muse", MUSE_REPORT, NOW)
+    execution, chats = _muse_chats({"subscriptionActive": False})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": False}
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    assert uf.rows([group], NOW)[1].startswith("Plan: Synthetic Tier, not active.")
+
+
+def test_a_first_muse_answer_with_a_tier_and_no_limits_is_kept():
+    """Nothing kept yet: the plan alone is kept, so Usage and Spending can
+    say which plan it is."""
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_muse_usage_read_keeps_a_tier_read_moments_ago(monkeypatch):
+    """Usage and Context opened twice within a minute: Muse Code refuses the
+    second refresh, and usage/read has no tier. The tier read moments ago is
+    still current, so Usage and Spending keeps its Plan line."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 30
+    execution.refresh_refused = True  # asked again within a minute
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": True,
+                                         "usage": execution.plan["usage"]}
+
+
+def test_a_muse_usage_read_is_kept_without_an_older_tier(monkeypatch):
+    """A refresh refused when this app's last one was long ago (another
+    program asked within the minute): Usage and Context still shows the old
+    tier, but the kept report doesn't, as it would be given as being as new
+    as the read, and the plan may have changed."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    live = chats.plan_usage()
+    assert live["tierName"] == "Synthetic Tier"
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_changed_muse_plan_with_no_limits_is_kept():
+    """A plan that lapses, or changes tier, before Muse Code has any limits for
+    it: the new plan is kept, with no limits (the old ones were the old
+    plan's), rather than the old plan staying as if current."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": False}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    rows = uf.rows([group], NOW)
+    assert rows[1].startswith("Plan: Synthetic Tier, not active.")
+    assert not any("remaining" in row for row in rows)
+    execution.plan = {"tierName": "Other Synthetic Tier", "subscriptionActive": True}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_muse_answer_with_no_limits_keeps_the_last_good_report():
+    """An answer giving no limit it can read (none observed yet, or an
+    unreadable one) leaves the last good report, rather than replacing its
+    figures with "not reported"."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    for usage in (None, {}, {"window": {"usedPercent": "lots"}}):
+        execution.refresh_refused = False
+        execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": True}
+        if usage is not None:
+            execution.plan["usage"] = usage
+        chats.plan_usage()
+        assert uf.load_report("muse")[1] == MUSE_REPORT, usage
+    execution.refresh_refused = True
+    execution.plan = {"tierName": "Synthetic Tier"}  # usage/read gives {}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == MUSE_REPORT
+
+
 def test_codex_read_keeps_its_report():
     from thechatplace.providers import codex_usage
 

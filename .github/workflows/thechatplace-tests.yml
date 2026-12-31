@@ -43,7 +43,7 @@ jobs:
     # window test than main. Most likely: a chat opening now waits 150 ms for
     # its rows (ui/arrival.py's SETTLE_MS), and a Mac's window tests run the
     # timers. With Topics and Favorites (0.6.9) it took 56 on 2026-12-26.
-    timeout-minutes: 80
+    timeout-minutes: 85
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -94,7 +94,7 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 42
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -111,9 +111,9 @@ jobs:
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
         # About 17 minutes for some 570 steps (about 2 seconds each). Inside
-        # the job's 42, so a run that sticks still shows its log. Orca's
+        # the job's 48, so a run that sticks still shows its log. Orca's
         # debug log and the app's output are kept.
-        run: timeout 24m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        run: timeout 28m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up

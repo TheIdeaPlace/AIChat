@@ -225,6 +225,19 @@ def test_enter_in_continue_heres_about_continuing_says_where_to_go(frame, env, m
         dialog.Destroy()
 
 
+def test_continue_here_starts_in_first_message_before_it_shows(frame, env, monkeypatch):
+    """Moved there only once it was up, JAWS read Folder first and never said
+    the dialog's title."""
+    from thechatplace.ui import dialogs
+    focused = []
+    monkeypatch.setattr(dialogs.TypingBox, "SetFocus", lambda self: focused.append(self))
+    dialog = dialogs.NewSessionDialog(frame, str(env["tmp"]), continue_from="Desk")
+    try:
+        assert focused == [dialog.message]  # the later move hasn't run yet
+    finally:
+        dialog.Destroy()
+
+
 def test_enter_presses_only_a_default_button_that_can_be_pressed(frame):
     dialog = wx.Dialog(frame)
     try:

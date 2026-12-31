@@ -575,6 +575,115 @@ STEPS = [
     Step("keyboard shortcuts", ["F1"], expect=["Keyboard Shortcuts"]),
     Step("shortcuts closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # Missing Muse uses the same native OK warning as missing Copilot.
+    Step("Muse Code sign-in", ["alt+t", "n", "m"], trigger="muse-real-notice",
+         after_trigger=True, expect=["Muse Code", "wasn't found", "muse --version"]),
+    Step("Muse guidance acknowledged, back in the messages", ["Return"],
+         expect=["Messages in Visual probe"]),
+    Step("Muse device sign-in", [], trigger="muse-device",
+         expect=["Muse Code Sign-in", "Browser address"], refuse=["unlabeled", "unlabelled"]),
+    Step("Muse device code", ["Tab"], expect=["Device code", "ABCD-EFGH"]),
+    Step("Muse Open Browser", ["Tab"], expect=["Open Browser", "push button"]),
+    Step("Muse Cancel", ["Tab"], expect=["Cancel", "push button"]),
+    Step("Muse back to Open Browser", ["shift+Tab"], expect=["Open Browser"]),
+    Step("Muse device sign-in closed", ["Escape"], expect=["Messages in Visual probe"]),
+    # The focus stays in the messages while they change to Muse's, so Orca
+    # says the window's new title and the row, not the list's name again.
+    Step("Muse Code history", [], trigger="muse-history",
+         expect=["Muse Code history preview", "The upload waits for the server"]),
+    # Said as an announcement, which Orca 49 and later take through D-Bus;
+    # Orca 46 has nothing new to read, since the focus doesn't move.
+    Step("Muse Code history outage", [], trigger="muse-outage",
+         expect_dbus=["Muse Code", "history is unavailable"]),
+    # Filter Sessions (#548) changes the list without a word, its OK says
+    # what it shows; the list keeps its name and says it's empty, and Enter
+    # in it says why (the next step, #701).
+    Step("Empty Muse Code filter", [], trigger="muse-empty",
+         expect=["Session list", "0 of"]),
+    Step("Enter in empty Muse Code filter", ["Return"],
+         expect_dbus=["No Muse Code conversations were found"], refuse=["No session selected"]),
+    Step("Muse Code history restored", [], trigger="muse-restore",
+         expect=["Messages in Visual probe", "What changed"]),
+    # New Session with Muse Code selected: Model, Effort and Permission mode
+    # list what Muse Code offers (#701). Escape closes it unchanged.
+    Step("Muse New Session", [], trigger="muse-new",
+         expect=["New Chat Place Session", "Muse Code"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse New Session closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    # New Agent Conversation with a new Muse Code chat as the second agent
+    # (#701): named, with its permission profiles. Escape closes it unchanged.
+    Step("Muse agent conversation", [], trigger="agent-new-muse",
+         expect=["New Agent Conversation"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse agent conversation closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    # Continue Here from a chat started in Muse Code (#701): named, focus in
+    # First message. Escape closes it and makes no copy.
+    Step("Muse Continue Here", [], trigger="muse-continue",
+         expect=["Continue Here: Muse Code still working"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse Continue Here closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    # Review the request before its decisions; Escape leaves it unanswered.
+    Step("Muse asks permission", [], trigger="muse-approval",
+         expect=["Permission: Muse probe chat", "Muse Code wants to run"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse permission details", ["Tab"], expect=["Details"]),
+    Step("Muse Allow Once", ["Tab"], expect=["Allow Once"]),
+    Step("Muse Deny", ["Tab"], expect=["Deny"]),
+    Step("Muse Not Yet", ["Tab"], expect=["Not Yet"]),
+    Step("Muse permission dialog closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    Step("Muse asks a question", [], trigger="muse-question",
+         expect=["Question: Muse probe chat", "Muse Code asks"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse question text", ["Tab"], expect=["Question"]),
+    # Each is named by the short label shown before it, not by the question
+    # again, which has its own box (#701).
+    Step("Muse question choices", ["Tab"], expect=["Choices"],
+         refuse=["Which synthetic checks?"]),
+    Step("Muse typed answer", ["Tab"], expect=["Your own answer"],
+         refuse=["Which synthetic checks?"], expect_nvda=["Your own answer", "edit"]),
+    Step("Muse Send Answers", ["Tab"], expect=["Send Answers"]),
+    Step("Muse Cancel Question", ["Tab"], expect=["Cancel Question"]),
+    Step("Muse question Not Yet", ["Tab"], expect=["Not Yet"]),
+    Step("Muse question closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    # One that takes several answers: a checked list, whose rows say they can
+    # be checked and that Space checked one (#701).
+    Step("Muse asks a question with several answers", [], trigger="muse-question-several",
+         expect=["Question: Muse probe chat", "Muse Code asks"],
+         refuse=["unlabeled", "unlabelled"]),
+    # The Filter dialog's list, so NVDA can say its first row twice here too (#938).
+    Step("Muse checked choices", ["Tab", "Tab"], expect=["Choices", "Focused tests", "not checked"],
+         doubles_ok="#938"),
+    Step("Muse checked choices, Space", ["space"], expect=["checked"], refuse=["not checked"]),
+    Step("Muse checked choices, the next one", ["Down"], expect=["All tests", "not checked"]),
+    Step("Muse checked choices closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    Step("Muse Chat Permissions", [], trigger="muse-permissions",
+         expect=["Chat Permissions", "Allowed for this chat"],
+         refuse=["unlabeled", "unlabelled"]),
+    # The mode is first in Tab order, before Change and the list.
+    Step("Muse Chat Permissions mode", ["shift+Tab", "shift+Tab"],
+         expect=["Permission mode", "Muse Code: Ask me"]),
+    Step("Muse Chat Permissions closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
+    # Change Permission Mode warns before a Muse profile you don't review
+    # yourself: the warning is read with No focused, and Enter (No) keeps
+    # the chat's profile, said, then focus is back in the messages.
+    Step("Muse warns before Auto-review", [], trigger="muse-mode-auto-review",
+         expect=["AI reviewer", "without asking you", "Use Auto-review?", "No"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse Auto-review declined, back in the messages", ["Return"],
+         expect=["Messages in Visual probe"], expect_dbus=["keeps Ask me"]),
+    Step("Muse warns before Unrestricted", [], trigger="muse-mode-unrestricted",
+         expect=["nothing asks you", "no approval prompts", "your computer has saved",
+                 "Use Unrestricted?", "No"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse Unrestricted declined, back in the messages", ["Return"],
+         expect=["Messages in Visual probe"], expect_dbus=["keeps Ask me"]),
     # Help, Sound Tutorial (#250): it opens on the first event, arrows move
     # through them by name, and Escape comes back.
     Step("sound tutorial", ["alt+h", "t"], expect=["Sound Tutorial", "Tool ran"],
@@ -1539,6 +1648,22 @@ STEPS = [
     Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
          expect=["Codex history preview"], expect_dbus=["Couldn't delete Codex history preview"],
          refuse_nvda=["not selected"]),
+    # Messages queued behind a Muse Code chat's turn (#701), as Codex's are
+    # above. Last, as it swaps Muse Code for the probe's stand-in.
+    Step("a queued Muse Code message", ["Down"], trigger="muse-queue", after_trigger=True,
+         expect=["Run the unit tests next."]),
+    Step("Turn Status counts what's queued", ["ctrl+shift+t"],
+         expect=["Muse Code is working.", "2 messages queued."]),
+    Step("Applications key on a queued Muse Code message", ["Menu"], expect=["menu"]),
+    Step("Edit Queued Message in a Muse Code chat", ["Down"] * 5,
+         expect=["Send Now", "Steer", "Edit Queued Message"]),
+    Step("it's back in the Muse Code chat's reply box", ["Return"],
+         expect=["Queued message back in the message box"],
+         reply_is="Run the unit tests next."),
+    Step("back to the messages, on the other queued one", ["shift+Tab"],
+         expect=["Then update the notes."]),
+    Step("Delete removes the other queued one", ["Delete"], refuse=["Then update the notes."],
+         expect=["Queued message removed. Nothing is queued now."]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1922,6 +2047,18 @@ def codex_queue(frame, env) -> None:
     frame.chat_list.SetFocus()
 
 
+def muse_queue(frame, env) -> None:
+    """A Muse Code chat of the app's own at work, with two messages queued
+    behind its turn (#701), on the reply before them."""
+    import ui_probe
+    ui_probe.s_main_muse_owned(frame, env, ("Run the unit tests next.", "Then update the notes."))
+    frame.reply_text.SetValue("")
+    before = len(frame._visible_messages()) - 3
+    if frame.chat_list.GetSelection() != before:
+        frame.chat_list.SetSelection(before)
+    frame.chat_list.SetFocus()
+
+
 def codex_turn_moves_on(frame, env, *replies, progress=(), outcome="inProgress") -> None:
     """The queued-message chat's turn goes on: what Codex has written."""
     from dataclasses import replace
@@ -2047,6 +2184,148 @@ def own_names(frame) -> None:
         if info.key in frame.titles:
             frame.titles.set(info.key, "")
     refresh(frame)
+
+
+def muse_device(frame, env) -> None:
+    """Review a synthetic device code without starting Muse or a browser."""
+    import ui_probe
+    ui_probe.d_muse_login(frame, env)()
+
+
+def muse_history(frame, env) -> None:
+    """Switch to the in-memory Muse history probe without starting a host."""
+    import ui_probe
+    frame.focus_sessions()
+    ui_probe.s_main_muse(frame, env)
+
+
+def muse_outage(frame, env) -> None:
+    """Keep the loaded Muse history and announce a safe history-read failure."""
+    import ui_probe
+    ui_probe.s_main_muse_unavailable(frame, env)
+
+
+def muse_restore(frame, env) -> None:
+    """Return to the original synthetic chat before the next Orca step."""
+    import ui_probe
+    frame.focus_sessions()
+    ui_probe.s_main_muse_restore(frame, env)
+
+
+def muse_empty(frame, env) -> None:
+    """Explain a synthetic empty Muse catalog without starting a host."""
+    import ui_probe
+    ui_probe.s_main_muse_empty(frame, env)
+
+
+def muse_new(frame, env) -> None:
+    """New Session with Muse Code selected, its models, efforts and
+    permission profiles listed from synthetic choices, as the visual probe
+    shows it (#701)."""
+    import wx
+    import ui_probe
+    wx.CallAfter(ui_probe.d_muse_new(frame, env))
+
+
+def _agent_new_muse(frame, env) -> None:
+    """New Agent Conversation with a new Muse Code chat, as the visual
+    probe shows it (#701)."""
+    import wx
+    import ui_probe
+    wx.CallAfter(ui_probe.d_agent_new_muse(frame, env))
+
+
+def _muse_continue(frame, env) -> None:
+    """Continue Here from a chat started in Muse Code, as the visual probe
+    shows it (#701)."""
+    import wx
+    import ui_probe
+    wx.CallAfter(ui_probe.d_muse_continue(frame, env))
+
+
+def muse_approval(frame, env) -> None:
+    """A Muse Code permission request in a chat started here: Allow Once,
+    Deny or Not Yet, with the request read-only for review."""
+    import wx
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    # As the window builds it from a 1.5.0 request (and as ui_probe's
+    # surface is): the heading says what it would do and the tool, the box
+    # holds the command (#701).
+    dialog = MuseApprovalDialog(frame, "Muse probe chat",
+                                "pytest -q tests/test_muse_execution.py",
+                                '{"command": "pytest -q tests/test_muse_execution.py"}', "approval",
+                                heading="Muse Code wants to run a command, using powershell")
+    wx.CallAfter(frame._modal, dialog)
+
+
+def muse_permissions(frame, env) -> None:
+    """Chat Permissions for an owned Muse Code chat: its own mode, no kept
+    rules, and how answering works."""
+    import wx
+    from thechatplace.own_store import OwnSession
+    from thechatplace.ui.dialogs import ChatPermissionsDialog
+    from thechatplace.ui.permission_hosts import MusePermissions
+    record = OwnSession("orca-muse", "Muse probe chat",
+                        str(env["folders"]["Scratch"]), provider="muse", started=True)
+    host = MusePermissions(frame, record.to_info(), record)
+    wx.CallAfter(frame._modal, ChatPermissionsDialog(frame, record.title, host))
+
+
+def muse_mode_warning(profile):
+    """Change Permission Mode's warning before ``profile``, exactly as the
+    app shows it (CodexChats._confirm_muse_mode), for a Muse probe chat."""
+    def open_warning(frame, env) -> None:
+        import wx
+        import wx._core
+
+        def show():
+            # The real message box while it's open: the probe's stand-in
+            # answers Yes at once, so the warning would never be shown or
+            # read, and Return couldn't take its default, No.
+            stand_in = wx.MessageBox
+            wx.MessageBox = wx._core.MessageBox
+            try:
+                frame._confirm_muse_mode("Muse probe chat", profile, "Ask me")
+            finally:
+                wx.MessageBox = stand_in
+        wx.CallAfter(show)
+    return open_warning
+
+
+def muse_real_notice(frame, env) -> None:
+    """Muse Code's sign-in notices in the real message box. The check answers
+    from the background, so the box opens after the keys, not inside a
+    trigger: the probe's stand-in would only record it, and Orca would hear
+    nothing but "Checking Muse Code's sign-in"."""
+    import wx
+    import wx._core
+    notice = frame._muse_notice
+
+    def real(text, icon=wx.ICON_INFORMATION):
+        stand_in = wx.MessageBox
+        wx.MessageBox = wx._core.MessageBox
+        try:
+            return notice(text, icon)
+        finally:
+            wx.MessageBox = stand_in
+    frame._muse_notice = real
+
+
+def muse_question(frame, env, mode="single") -> None:
+    """Actual question controls, not permission buttons posing as an answer."""
+    import wx
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    questions = ({"id": "scope", "header": "Scope", "question": "Which synthetic checks?",
+                  "selection": {"mode": mode},
+                  "options": [{"label": "Focused tests"}, {"label": "All tests"}]},)
+    dialog = MuseApprovalDialog(frame, "Muse probe chat", "Choose the checks", "",
+                                "question", questions=questions)
+    wx.CallAfter(frame._modal, dialog)
+
+
+def muse_question_several(frame, env) -> None:
+    """The same question, taking several answers."""
+    muse_question(frame, env, mode="multiple")
 
 
 def turn(frame, running: bool) -> None:
@@ -2258,6 +2537,21 @@ def filter_needs(frame, on: bool) -> None:
 
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
+    "muse-real-notice": muse_real_notice,
+    "muse-device": muse_device,
+    "muse-history": muse_history,
+    "muse-outage": muse_outage,
+    "muse-restore": muse_restore,
+    "muse-empty": muse_empty,
+    "muse-new": muse_new,
+    "agent-new-muse": lambda frame, env: _agent_new_muse(frame, env),
+    "muse-continue": lambda frame, env: _muse_continue(frame, env),
+    "muse-approval": muse_approval,
+    "muse-question": muse_question,
+    "muse-question-several": muse_question_several,
+    "muse-permissions": muse_permissions,
+    "muse-mode-auto-review": muse_mode_warning(":auto-review"),
+    "muse-mode-unrestricted": muse_mode_warning(":unrestricted"),
     "reply-text": lambda frame, env: reply_text(frame),
     "filter-needs": lambda frame, env: filter_needs(frame, True),
     "filter-clear": lambda frame, env: filter_needs(frame, False),
@@ -2291,6 +2585,7 @@ TRIGGERS = {
     "codex-tools-sign-in": codex_tools_sign_in,
     "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
     "codex-queue": lambda frame, env: codex_queue(frame, env),
+    "muse-queue": lambda frame, env: muse_queue(frame, env),
     "codex-writes": lambda frame, env: codex_turn_moves_on(
         frame, env, CODEX_WRITES[0], progress=("first",)),
     "codex-answers": lambda frame, env: codex_turn_moves_on(
