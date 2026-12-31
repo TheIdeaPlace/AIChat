@@ -284,6 +284,76 @@ def test_a_long_raw_log_read_further_each_time_isnt_given_up_on(monkeypatch):
     assert not reader._raw_refused and host.calls == 12
 
 
+class RefusesFrom(Host):
+    """Serves log/page until call ``refuse_on``, then answers -32603 (#701)."""
+
+    def __init__(self, *args, refuse_on=2, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.calls, self.refuse_on = 0, refuse_on
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page":
+            self.calls += 1
+            if self.calls >= self.refuse_on:
+                raise MuseRequestError(-32603)
+        return super().request(method, params, limit=limit)
+
+
+def test_a_refusal_after_the_log_was_read_keeps_what_was_rebuilt():
+    """-32603 is also Muse Code's internal error: said after the log was read,
+    it stops the asking, but what was rebuilt stays shown (#701)."""
+    host = RefusesFrom(COMPACTED, after_compaction(), refuse_on=2)
+    reader = MuseReader(host, NATIVE)
+    for _ in range(3):
+        reader.refresh()
+    assert reader._raw_refused and host.calls == 2
+    assert len(reader.transcript.edits) == 3
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+
+
+def test_a_refusal_part_way_through_keeps_the_pages_read_and_says_only_some(monkeypatch):
+    """Refused after six pages, one a record: the write they hold stays
+    listed, and the note says only some are (#701)."""
+    from thechatplace.providers import muse as muse_provider
+    from thechatplace.providers import muse_rawlog
+    monkeypatch.setattr(muse_rawlog, "PAGE", 1)
+    host = RefusesFrom(COMPACTED, after_compaction(), refuse_on=7)
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert reader._raw_refused
+    assert [os.path.basename(e.path) for e in reader.transcript.edits] == ["notes.txt", "b.txt"]
+    texts = [m.text for m in reader.transcript.messages]
+    assert muse_provider.EARLIER_TOOLS_PARTIAL in texts
+
+
+def test_a_raw_log_never_read_says_the_earlier_tool_calls_werent_kept():
+    """Given up on with nothing read, the note doesn't claim a list (#701)."""
+    host = AlwaysFails(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    for _ in range(6):
+        reader.refresh()
+    texts = [m.text for m in reader.transcript.messages]
+    assert EARLIER_TOOLS_NOTE in texts and EARLIER_TOOLS_REBUILT not in texts
+
+
+def test_a_raw_log_read_part_way_says_only_some_are_listed(monkeypatch):
+    """Still being read a page a refresh: only some are listed, and the note
+    says so until the log's end is reached (#701)."""
+    from thechatplace.providers import muse as muse_provider
+    from thechatplace.providers import muse_rawlog
+    monkeypatch.setattr(muse_rawlog, "PAGE", 1)
+    host = OnePagePerRefresh(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    for _ in range(6):
+        reader.refresh()
+    texts = [m.text for m in reader.transcript.messages]
+    assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
+    for _ in range(40):
+        reader.refresh()
+    texts = [m.text for m in reader.transcript.messages]
+    assert EARLIER_TOOLS_REBUILT in texts and len(reader.transcript.edits) == 3
+
+
 def test_a_chat_never_compacted_never_reads_the_raw_log():
     host = Host(COMPACTED[2:], after_compaction())
     MuseReader(host, NATIVE).refresh()

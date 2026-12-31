@@ -72,6 +72,9 @@ class RawLogRebuild:
 
     def __init__(self) -> None:
         self.position = None  # log/page's "from": after the last record read
+        #: Once a read has got to the log's end: everything up to then is rebuilt,
+        #: so all from before a compaction is (#701).
+        self.reached_end = False
         self.turn = 0
         self._calls: Dict[str, dict] = {}
         self._order: List[str] = []
@@ -238,11 +241,14 @@ class RawLogRebuild:
             page = connection.request("log/page", params)
             records = page.get("records") if isinstance(page, dict) else None
             if not isinstance(records, list) or not records:
+                self.reached_end = True
                 return
             self.feed(records)
             cursor = page.get("nextCursor")
             if not isinstance(cursor, dict) or cursor.get("after") is None:
+                self.reached_end = True
                 return
             self.position = cursor["after"]
             if len(records) < PAGE:
+                self.reached_end = True
                 return

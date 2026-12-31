@@ -49,6 +49,31 @@ def _identity(value):
             and not any(ord(char) < 32 for char in value))
 
 
+#: Items with no turn that a copy can do without: Muse Code puts notices and
+#: reminders before a chat's first message, and a skill read is the model's
+#: own reading (#701).
+_HARMLESS_TURNLESS = ("systemNotice", "reminderChild", "skillRead")
+
+
+def _lost_before(items):
+    """What a copy stopping at turns would lose from ``items``, the history
+    before a message: "compacted" for what a compaction left (earlier
+    history, or a compaction that didn't fail: one running may yet fold what
+    came before), "turnless" for anything else with no turn of its own, or
+    None. Retracted items aren't shown, so they aren't lost (#701)."""
+    lost = None
+    for item in items:
+        if item.get("retracted") is True:
+            continue
+        kind = item.get("kind")
+        if kind == "earlierHistory" or (kind == "compaction" and item.get("status") != "failed"):
+            return "compacted"
+        if kind != "compaction" and kind not in _HARMLESS_TURNLESS \
+                and not _identity(item.get("turnId")):
+            lost = "turnless"
+    return lost
+
+
 def _milliseconds(value):
     if not isinstance(value, str):
         return 0
@@ -150,6 +175,11 @@ EARLIER_TOOLS_NOTE = ("Muse Code compacted this chat here. The messages above ar
 EARLIER_TOOLS_REBUILT = ("Muse Code compacted this chat here. The messages above are what it kept "
                          "from before; their file changes and commands are listed from Muse Code's "
                          "own log.")
+#: The same while only part of Muse Code's log has been read: still being
+#: read, or it stopped answering part-way (#701).
+EARLIER_TOOLS_PARTIAL = ("Muse Code compacted this chat here. The messages above are what it kept "
+                         "from before; Muse Code's own log hasn't been read to its end, so only "
+                         "some of their file changes and commands are listed.")
 
 WORKFLOW_STATUS = {"inProgress": " (running in the background)", "completed": " (finished)",
                    "failed": " (failed)", "cancelled": " (stopped)"}
@@ -348,12 +378,15 @@ def compacted(result) -> bool:
         return False
 
 
-def fill_earlier(transcript, result, calls, native_id) -> None:
+def fill_earlier(transcript, result, calls, native_id, whole: bool = True) -> None:
     """Add the file changes and commands from before a compaction, rebuilt
     from the raw log (``calls``, in the history's item shape), to
     ``transcript``: those the history no longer has, in their own turns. The
     note after the earlier messages then says where they came from, and the
-    Commands tab's rows go to it, as their tool calls have no message."""
+    Commands tab's rows go to it, as their tool calls have no message.
+    ``whole`` is False while only part of the log has been read: the note
+    then says only some are listed, or, with none rebuilt yet, stays as it
+    was (#701)."""
     have = {item.get("callId") for item in _history_items(result)
             if isinstance(item, dict) and item.get("kind") == "toolCall"}
     cwd = _text(result["session"].get("workspaceRoot"))
@@ -371,9 +404,10 @@ def fill_earlier(transcript, result, calls, native_id) -> None:
             commands.append(ran)
     transcript.edits[:0] = edits
     transcript.commands[:0] = commands
-    if note is not None:
+    if note is not None and (whole or calls):
         index = transcript.messages.index(note)
-        transcript.messages[index] = replace(note, text=EARLIER_TOOLS_REBUILT)
+        text = EARLIER_TOOLS_REBUILT if whole else EARLIER_TOOLS_PARTIAL
+        transcript.messages[index] = replace(note, text=text)
 
 
 #: Muse Code's answers to log/page that say it won't serve this chat's raw
@@ -424,8 +458,11 @@ class MuseReader:
             except Exception as error:  # noqa: BLE001 - a refusal, or a failure: see below
                 if isinstance(error, MuseRequestError) and error.code in RAW_LOG_REFUSALS:
                     # Not granted, or an older chat's log: what Muse Code
-                    # kept shows, and it isn't asked again.
-                    self._raw, self._raw_refused = None, True
+                    # kept shows, and it isn't asked again. -32603 is also
+                    # its internal error, so pages already read stay shown.
+                    self._raw_refused = True
+                    if self._raw.position is None:
+                        self._raw = None
                 elif self._raw.position != reached:
                     # Further than last time (a long log, read a page at a
                     # time): getting on, not failing the same way.
@@ -438,7 +475,8 @@ class MuseReader:
         if compacted(result) and self._raw is not None:
             # What's been rebuilt so far stays on show, even when this read
             # failed or the log has stopped being asked (#701).
-            fill_earlier(candidate, result, self._raw.items(), self.native_id)
+            fill_earlier(candidate, result, self._raw.items(), self.native_id,
+                         whole=self._raw.reached_end)
             rebuilt = tuple(self._raw.subagents())
         self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
         if self._closed.is_set():
@@ -2109,8 +2147,8 @@ class MuseOwnedChats:
 
     def _history_turns(self, record: OwnSession, message_key: str, kinds: tuple, refusal: str):
         """(the chosen history item, the chat's turn ids in order, whether a
-        turn was running as it was read, whether a compaction's items come
-        before the chosen one). The item is found by its key
+        turn was running as it was read, what a copy would lose from before
+        the chosen one: ``_lost_before``). The item is found by its key
         ("muse:<chat>:<item>") and must be one of ``kinds``; otherwise
         ``refusal`` is raised."""
         prefix = f"muse:{record.cli_session_id}:"
@@ -2142,18 +2180,8 @@ class MuseOwnedChats:
             turn = item.get("turnId")
             if _identity(turn) and turn not in turns:
                 turns.append(turn)
-        # Only what a copy stopping at the turns would lose: what a compaction
-        # left (earlier history, a summary that took), or a message with no
-        # turn of its own. A notice, a skill read or a compaction that failed
-        # is no reason to refuse Retry (#701).
         position = next(i for i, item in enumerate(items) if item is target)
-        earlier = any(
-            item.get("kind") == "earlierHistory"
-            or (item.get("kind") in ("userMessage", "agentMessage")
-                and not _identity(item.get("turnId")))
-            or (item.get("kind") == "compaction" and item.get("status") == "completed")
-            for item in items[:position])
-        return target, turns, running, earlier
+        return target, turns, running, _lost_before(items[:position])
 
     def _running_now(self, record: OwnSession) -> bool:
         """Whether a turn runs in the chat now, by a status read holding no
@@ -2279,13 +2307,17 @@ class MuseOwnedChats:
             "Choose one of your own messages in this chat to retry from.")
         index = turns.index(target["turnId"])
         if index == 0:
-            if earlier:
-                # The first turn there is, but not the chat's first message:
-                # a compaction with no turn ID leaves nothing to stop a copy
-                # at, and a new chat would drop all before it (#701).
+            # The first turn there is, but not the chat's first message: what
+            # comes before has no turn to stop a copy at, and a new chat
+            # would drop it (#701).
+            if earlier == "compacted":
                 raise MuseHistoryError("That's your first message since Muse Code compacted this "
                                        "chat, and the compaction left nothing a copy can stop at, "
                                        "so Retry from Here can't start just before it.")
+            if earlier:
+                raise MuseHistoryError("Muse Code's history has something before this message "
+                                       "that isn't part of any turn, so a copy can't keep it, and "
+                                       "Retry from Here can't start just before it.")
             return self._keep_profile(record, self.create(record.cwd, title))
         return self._fork_copy(record, turns[index - 1], title, running)
 

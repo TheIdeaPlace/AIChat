@@ -2247,6 +2247,8 @@ reads their tool calls from Muse Code's own log, so Changed Files and the Comman
 the earlier file changes and commands, and Tools, Subagents its earlier sub-agents; a line after
 the earlier messages says so. For some older
 chats Muse Code can't give its log, and that line says their tool calls weren't kept;
+while a long log is still being read, or if Muse Code stops answering part-way, it says
+only some are listed;
 their earlier sub-agents are still listed, with how each went, as Muse Code says.
 
 ### Ask Aside and attachments
@@ -2297,7 +2299,8 @@ your next message; the original is kept.
 Neither works on a message from before Muse Code compacted the chat, since the copy
 can't start inside the compacted part; you're told so, and can choose a message after it.
 Retry from Here on your first message after a compaction can be refused too, saying so, if
-the compaction left nothing for a copy to stop at.
+the compaction left nothing for a copy to stop at, or if something before it isn't part of
+any turn.
 
 ### Usage and Context
 

@@ -279,9 +279,55 @@ def test_retry_is_refused_when_a_message_with_no_turn_comes_before(host):
          "status": "completed", "text": "Synthetic message."}]
     own = record(host)
     host.execution.messages.clear()
+    with pytest.raises(MuseHistoryError) as refused:
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+    # Never compacted: the reason given doesn't say it was.
+    assert "compact" not in str(refused.value)
+
+
+def _first_after(host, before):
+    host.execution.items = [before, {
+        "kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+        "status": "completed", "text": "Synthetic first message."}]
+    own = record(host)
+    host.execution.messages.clear()
+    return own
+
+
+@pytest.mark.parametrize("status", ["inProgress", None, "somethingNew"])
+def test_retry_is_refused_after_a_compaction_that_didnt_fail(host, status):
+    """Only a failed compaction is known to have left everything: one still
+    running, or with a status not known, may have folded what came before
+    (#701)."""
+    before = {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
+              "fallbackText": "Synthetic compaction."}
+    if status is not None:
+        before["status"] = status
+    own = _first_after(host, before)
     with pytest.raises(MuseHistoryError):
         host.retry(own, key("u-b"), "Synthetic chat (retry)")
     assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
+def test_retry_is_refused_when_a_tool_call_with_no_turn_comes_before(host):
+    """A tool call with no turn would be lost from a new chat as a message
+    would (#701)."""
+    own = _first_after(host, {"kind": "toolCall", "itemId": "i-0", "callId": "c-0", "turnId": None,
+                              "revision": 1, "status": "completed", "tool": "read_file",
+                              "visibleOutput": "read"})
+    with pytest.raises(MuseHistoryError):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
+def test_retry_after_only_a_retracted_message_starts_a_new_chat(host):
+    """A retracted message isn't shown, so a new chat loses nothing (#701)."""
+    own = _first_after(host, {"kind": "agentMessage", "itemId": "a-0", "turnId": None,
+                              "revision": 1, "status": "completed", "retracted": True,
+                              "text": "Synthetic retracted reply."})
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
 
 
 def test_retry_after_only_a_failed_compaction_starts_a_new_chat(host):
