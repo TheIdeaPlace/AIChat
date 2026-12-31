@@ -72,9 +72,12 @@ class RawLogRebuild:
 
     def __init__(self) -> None:
         self.position = None  # log/page's "from": after the last record read
-        #: Once a read has got to the log's end: everything up to then is rebuilt,
-        #: so all from before a compaction is (#701).
+        #: Whether the last read got to the log's end, so all from before a
+        #: compaction is rebuilt: one that stops early may have missed a newer
+        #: compaction's (#701).
         self.reached_end = False
+        #: Whether any records have been read (a short log has no place kept).
+        self.fed = False
         self.turn = 0
         self._calls: Dict[str, dict] = {}
         self._order: List[str] = []
@@ -233,6 +236,7 @@ class RawLogRebuild:
     def read(self, connection, native_id: str) -> None:
         """Read the chat's new records. Raises what log/page raises: refused
         (rawLog not granted, or an older chat's log Muse Code can't serve)."""
+        self.reached_end = False
         for _ in range(MAX_PAGES):
             params = {"sessionId": native_id, "stream": {"kind": "session", "id": native_id},
                       "limit": PAGE}
@@ -244,6 +248,7 @@ class RawLogRebuild:
                 self.reached_end = True
                 return
             self.feed(records)
+            self.fed = True
             cursor = page.get("nextCursor")
             if not isinstance(cursor, dict) or cursor.get("after") is None:
                 self.reached_end = True

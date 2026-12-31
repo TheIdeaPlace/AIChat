@@ -295,16 +295,15 @@ def _first_after(host, before):
     return own
 
 
-@pytest.mark.parametrize("status", ["inProgress", None, "somethingNew"])
+@pytest.mark.parametrize("status", ["inProgress", "completed", "somethingNew"])
 def test_retry_is_refused_after_a_compaction_that_didnt_fail(host, status):
-    """Only a failed compaction is known to have left everything: one still
-    running, or with a status not known, may have folded what came before
-    (#701)."""
-    before = {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
-              "fallbackText": "Synthetic compaction."}
-    if status is not None:
-        before["status"] = status
-    own = _first_after(host, before)
+    """Only a failed or stopped compaction is known to have left everything:
+    one still running, or with a status not known, may have folded what came
+    before (#701). (One with no status at all isn't readable history: the
+    chat doesn't show it, so it's no reason either way.)"""
+    own = _first_after(host, {"kind": "compaction", "itemId": "c-0", "turnId": None,
+                              "revision": 1, "status": status,
+                              "fallbackText": "Synthetic compaction."})
     with pytest.raises(MuseHistoryError):
         host.retry(own, key("u-b"), "Synthetic chat (retry)")
     assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
@@ -326,6 +325,45 @@ def test_retry_after_only_a_retracted_message_starts_a_new_chat(host):
     own = _first_after(host, {"kind": "agentMessage", "itemId": "a-0", "turnId": None,
                               "revision": 1, "status": "completed", "retracted": True,
                               "text": "Synthetic retracted reply."})
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+
+
+def test_retry_after_only_a_stopped_compaction_starts_a_new_chat(host):
+    """A compaction you stopped folded nothing (#701)."""
+    own = _first_after(host, {"kind": "compaction", "itemId": "c-0", "turnId": None,
+                              "revision": 1, "status": "cancelled",
+                              "fallbackText": "Synthetic compaction."})
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+
+
+@pytest.mark.parametrize("kind", ["reasoning", "toolCallArguments"])
+def test_retry_after_only_the_models_own_working_starts_a_new_chat(host, kind):
+    """Reasoning, or a tool call's arguments as they stream, isn't part of the
+    conversation a copy keeps: no reason to refuse (#701)."""
+    own = _first_after(host, {"kind": kind, "itemId": "x-0", "turnId": None, "revision": 1,
+                              "status": "completed", "text": "Synthetic working."})
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+
+
+def test_retry_reads_each_item_at_its_newest_revision(host):
+    """As the chat shows them: a compaction that went on to fail, and a reply
+    later retracted, are no reason to refuse (#701)."""
+    host.execution.items = [
+        {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
+         "status": "inProgress", "fallbackText": "Synthetic compaction."},
+        {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 2,
+         "status": "failed", "fallbackText": "Synthetic compaction."},
+        {"kind": "agentMessage", "itemId": "a-0", "turnId": None, "revision": 1,
+         "status": "completed", "text": "Synthetic reply."},
+        {"kind": "agentMessage", "itemId": "a-0", "turnId": None, "revision": 2,
+         "status": "completed", "retracted": True, "text": "Synthetic reply."},
+        {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+         "status": "completed", "text": "Synthetic first message."}]
+    own = record(host)
+    host.execution.messages.clear()
     host.retry(own, key("u-b"), "Synthetic chat (retry)")
     assert any(m == "session/start" for m, _ in host.execution.messages)
 

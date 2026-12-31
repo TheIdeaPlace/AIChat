@@ -49,27 +49,30 @@ def _identity(value):
             and not any(ord(char) < 32 for char in value))
 
 
-#: Items with no turn that a copy can do without: Muse Code puts notices and
-#: reminders before a chat's first message, and a skill read is the model's
-#: own reading (#701).
-_HARMLESS_TURNLESS = ("systemNotice", "reminderChild", "skillRead")
+#: Items that are the conversation: with no turn, a copy has nowhere to keep
+#: them. Others (notices, reminders, skill reads, reasoning, a tool call's
+#: arguments as they stream) a new chat can do without (#701).
+_CONVERSATION = ("userMessage", "agentMessage", "toolCall", "userShell", "workflow", "subagent")
+#: A compaction in these folded nothing.
+_FOLDED_NOTHING = ("failed", "cancelled")
 
 
 def _lost_before(items):
     """What a copy stopping at turns would lose from ``items``, the history
     before a message: "compacted" for what a compaction left (earlier
     history, or a compaction that didn't fail: one running may yet fold what
-    came before), "turnless" for anything else with no turn of its own, or
-    None. Retracted items aren't shown, so they aren't lost (#701)."""
+    came before), "turnless" for a part of the conversation with no turn of
+    its own, or None. ``items`` are folded, as the chat shows them; retracted
+    ones aren't shown, so they aren't lost (#701)."""
     lost = None
     for item in items:
         if item.get("retracted") is True:
             continue
         kind = item.get("kind")
-        if kind == "earlierHistory" or (kind == "compaction" and item.get("status") != "failed"):
+        if kind == "earlierHistory" or (kind == "compaction"
+                                        and item.get("status") not in _FOLDED_NOTHING):
             return "compacted"
-        if kind != "compaction" and kind not in _HARMLESS_TURNLESS \
-                and not _identity(item.get("turnId")):
+        if kind in _CONVERSATION and not _identity(item.get("turnId")):
             lost = "turnless"
     return lost
 
@@ -175,11 +178,11 @@ EARLIER_TOOLS_NOTE = ("Muse Code compacted this chat here. The messages above ar
 EARLIER_TOOLS_REBUILT = ("Muse Code compacted this chat here. The messages above are what it kept "
                          "from before; their file changes and commands are listed from Muse Code's "
                          "own log.")
-#: The same while only part of Muse Code's log has been read: still being
+#: The same while Muse Code's log hasn't been read to its end: still being
 #: read, or it stopped answering part-way (#701).
 EARLIER_TOOLS_PARTIAL = ("Muse Code compacted this chat here. The messages above are what it kept "
-                         "from before; Muse Code's own log hasn't been read to its end, so only "
-                         "some of their file changes and commands are listed.")
+                         "from before; Muse Code's own log hasn't been read to its end, so their "
+                         "file changes and commands may not all be listed.")
 
 WORKFLOW_STATUS = {"inProgress": " (running in the background)", "completed": " (finished)",
                    "failed": " (failed)", "cancelled": " (stopped)"}
@@ -378,15 +381,16 @@ def compacted(result) -> bool:
         return False
 
 
-def fill_earlier(transcript, result, calls, native_id, whole: bool = True) -> None:
+def fill_earlier(transcript, result, calls, native_id, whole: bool = True,
+                 asking: bool = True) -> None:
     """Add the file changes and commands from before a compaction, rebuilt
     from the raw log (``calls``, in the history's item shape), to
     ``transcript``: those the history no longer has, in their own turns. The
     note after the earlier messages then says where they came from, and the
     Commands tab's rows go to it, as their tool calls have no message.
-    ``whole`` is False while only part of the log has been read: the note
-    then says only some are listed, or, with none rebuilt yet, stays as it
-    was (#701)."""
+    ``whole`` is False when the last read didn't get to the log's end: the
+    note then says they may not all be listed, unless none were rebuilt and
+    the log is no longer ``asking``, when it says they weren't kept (#701)."""
     have = {item.get("callId") for item in _history_items(result)
             if isinstance(item, dict) and item.get("kind") == "toolCall"}
     cwd = _text(result["session"].get("workspaceRoot"))
@@ -404,7 +408,7 @@ def fill_earlier(transcript, result, calls, native_id, whole: bool = True) -> No
             commands.append(ran)
     transcript.edits[:0] = edits
     transcript.commands[:0] = commands
-    if note is not None and (whole or calls):
+    if note is not None and (whole or calls or asking):
         index = transcript.messages.index(note)
         text = EARLIER_TOOLS_REBUILT if whole else EARLIER_TOOLS_PARTIAL
         transcript.messages[index] = replace(note, text=text)
@@ -461,7 +465,7 @@ class MuseReader:
                     # kept shows, and it isn't asked again. -32603 is also
                     # its internal error, so pages already read stay shown.
                     self._raw_refused = True
-                    if self._raw.position is None:
+                    if not self._raw.fed:
                         self._raw = None
                 elif self._raw.position != reached:
                     # Further than last time (a long log, read a page at a
@@ -476,7 +480,7 @@ class MuseReader:
             # What's been rebuilt so far stays on show, even when this read
             # failed or the log has stopped being asked (#701).
             fill_earlier(candidate, result, self._raw.items(), self.native_id,
-                         whole=self._raw.reached_end)
+                         whole=self._raw.reached_end, asking=not self._raw_refused)
             rebuilt = tuple(self._raw.subagents())
         self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
         if self._closed.is_set():
@@ -2160,7 +2164,8 @@ class MuseOwnedChats:
         # Anything but plainly idle counts as running: a refused copy then
         # gives both causes rather than one it can't be sure of (#701).
         running = not (session.get("status") == "idle" and not session.get("activeTurnId"))
-        items = [item for item in _history_items(result) if isinstance(item, dict)]
+        # Each item at its newest revision, as the chat shows it (#701).
+        items = list(_fold_items(_history_items(result))[0].values())
         target = next((item for item in items if item.get("itemId") == message_key[len(prefix):]
                        and item.get("kind") in kinds), None)
         if target is None or not _identity(target.get("turnId")):

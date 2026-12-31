@@ -263,12 +263,12 @@ class OnePagePerRefresh(Host):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.calls = 0
+        self.calls, self.failing = 0, True
 
     def request(self, method, params, *, limit=None):
         if method == "log/page":
             self.calls += 1
-            if self.calls % 2 == 0:
+            if self.failing and self.calls % 2 == 0:
                 raise MuseHistoryError("Muse Code took too long to answer.")
         return super().request(method, params, limit=limit)
 
@@ -308,7 +308,9 @@ def test_a_refusal_after_the_log_was_read_keeps_what_was_rebuilt():
         reader.refresh()
     assert reader._raw_refused and host.calls == 2
     assert len(reader.transcript.edits) == 3
-    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+    # The refused read may have had more to give: they may not all be listed.
+    from thechatplace.providers import muse as muse_provider
+    assert any(m.text == muse_provider.EARLIER_TOOLS_PARTIAL for m in reader.transcript.messages)
 
 
 def test_a_refusal_part_way_through_keeps_the_pages_read_and_says_only_some(monkeypatch):
@@ -348,10 +350,70 @@ def test_a_raw_log_read_part_way_says_only_some_are_listed(monkeypatch):
         reader.refresh()
     texts = [m.text for m in reader.transcript.messages]
     assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
-    for _ in range(40):
-        reader.refresh()
+    host.failing = False  # Muse Code answers again: the next read gets to the end
+    reader.refresh()
     texts = [m.text for m in reader.transcript.messages]
     assert EARLIER_TOOLS_REBUILT in texts and len(reader.transcript.edits) == 3
+
+
+class NoCursor(RefusesFrom):
+    """A short log: one page, with no cursor after it."""
+
+    def request(self, method, params, *, limit=None):
+        page = super().request(method, params, limit=limit)
+        if method == "log/page":
+            page = dict(page, nextCursor=None)
+        return page
+
+
+def test_a_refusal_after_a_short_log_was_read_whole_keeps_it():
+    """A log read in one page, with no cursor, has no place kept, but was
+    read: a refusal after it doesn't drop what was rebuilt (#701)."""
+    host = NoCursor(COMPACTED, after_compaction(), refuse_on=2)
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    reader.refresh()
+    assert reader._raw_refused and len(reader.transcript.edits) == 3
+    assert not any(m.text == EARLIER_TOOLS_NOTE for m in reader.transcript.messages)
+
+
+class FailsFromNow(Host):
+    """Serves log/page until ``failing`` is set, then times out."""
+
+    failing = False
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page" and self.failing:
+            raise MuseHistoryError("Muse Code took too long to answer.")
+        return super().request(method, params, limit=limit)
+
+
+def test_a_read_that_fails_after_the_log_went_on_says_only_some_are_listed():
+    """Read to its end once, then the chat goes on and compacts again: until
+    a read gets to the end again, the calls from before the newer compaction
+    may be missing, so the note says only some are listed (#701)."""
+    from thechatplace.providers import muse as muse_provider
+    host = FailsFromNow(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+    host.records += [turn(), calls(("c7", "write_file", {"path": "c.txt", "content": "z\n"})),
+                     effect("c7", "started"), effect("c7", "terminal", DONE),
+                     results(("c7", "wrote 2 bytes to c.txt")), compaction_installed()]
+    host.failing = True
+    reader.refresh()
+    texts = [m.text for m in reader.transcript.messages]
+    assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
+
+
+def test_a_first_read_that_fails_says_only_some_are_listed_while_still_asked():
+    """The log is still being asked: its calls aren't gone for good, so the
+    note doesn't say they weren't kept (#701)."""
+    from thechatplace.providers import muse as muse_provider
+    reader = MuseReader(Flaky(COMPACTED, after_compaction(), fail_on=1), NATIVE)
+    reader.refresh()
+    texts = [m.text for m in reader.transcript.messages]
+    assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_NOTE not in texts
 
 
 def test_a_chat_never_compacted_never_reads_the_raw_log():
