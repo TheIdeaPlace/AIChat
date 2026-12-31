@@ -1,0 +1,8 @@
+The Chat Place 0.7 is out, still a pre-release. It now works with a fourth AI, Meta's Muse Code, as a preview you turn on in Settings. Thanks to Doug Lawlor, who built it.
+
+Codex gets its own Settings tab, a check of your plan's limits, and queued messages you can edit or remove.
+
+The announcement to my projects list:
+[archive link, after the email is sent]
+
+#TheChatPlace #ScreenReader #Accessibility #AI
