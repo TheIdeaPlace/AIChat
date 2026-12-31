@@ -245,6 +245,18 @@ EXPECTED = {
     # Continue on API Credits is Claude's (#658). Muse Code would bill a
     # stored key ahead of the sign-in, so it isn't said it can't (#701).
     "continue_on_api_credits": every(said("Continue on API Credits is for Claude chats")),
+    # Its way back (#707) is for a Claude chat charged to your key.
+    "continue_on_subscription": every(said("isn't on API credits, so there's nothing to change")),
+    # Topics (#780) are for Claude chats started here. A Muse Code chat has the
+    # one, as a Codex chat does.
+    "new_topic": every(said("Topics are only for Claude chats")),
+    "reply_in_topic": every(said("Topics are only for Claude chats")),
+    "delete_topic": every(said("Topics are only for Claude chats")),
+    "next_topic": every(said("This chat has only one topic.")),
+    "previous_topic": every(said("This chat has only one topic.")),
+    "go_to_topic": every(said("This chat has only one topic.")),
+    "rename_topic": every(said("This chat has only one topic.")),
+    "export_topic": every(said("This chat has only one topic.")),
 }
 
 #: The same commands with text in the reply box, where it changes the outcome.
