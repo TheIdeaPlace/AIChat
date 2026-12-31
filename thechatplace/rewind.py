@@ -297,7 +297,10 @@ def unstarted_line(own) -> str:
     if not own.fork_source:
         return (f"No messages yet. This chat goes back to before your first message in "
                 f"{own.forked_from}, so it starts with no history. Send a message to start it.")
-    return ""
+    # Continue on Subscription or on API Credits, or a Continue Here whose
+    # first message didn't go, which was said, and is back in the reply box.
+    return (f"No messages yet. This is a new chat that carries on from {own.forked_from}. "
+            "Send a message to start it.")
 
 
 #: What the transcript reader writes for a picture in your message.

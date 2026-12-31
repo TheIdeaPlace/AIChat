@@ -142,6 +142,13 @@ def _head_and_reply(head: str, reply: str, level: str, whole: str = ". ") -> str
     return f"{head}{whole}{words}" if words else f"{head}."
 
 
+def progress_text(text: str, level: str) -> Optional[str]:
+    """What an AI wrote as it works in the open chat, as it comes (#1013):
+    at Full, whole. At Summary you hear only the answer, so None, as at
+    Silent; it's on the status bar."""
+    return reply_words(text) or None if level == ANNOUNCE_FULL else None
+
+
 def reply_words(reply: str) -> str:
     """A reply whole, in the words the messages list reads it in
     (``spoken_markdown``): no marks, a list item's "-" gone and its line a

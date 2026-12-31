@@ -38,11 +38,19 @@ import re
 import secrets
 import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Iterable, List, Optional
 
 # Finding and running claude and codex, shared with Image Description Toolkit (#910).
 from theideaplace_appkit import cli_agents, codex_app_server
+
+# On Windows, tempfile takes "you may not write here" for a name in use and
+# tries another, up to 2,147,483,647 times. Every save makes its file with
+# tempfile, so in a folder that can't be written to, renaming a session never
+# came back and the window hung. After this many, the save fails and says why.
+if sys.platform == "win32":
+    tempfile.TMP_MAX = min(tempfile.TMP_MAX, 100)
 
 APP_DIR_NAME = "TheChatPlace"
 
@@ -2011,6 +2019,14 @@ def unwatch_menu_mode(callback) -> None:
         # still be delivered, and must not call into freed memory.
 
 
+def warning_sound() -> None:
+    """The sound Windows plays with its own warning boxes, from your sound
+    scheme in Windows. Nothing elsewhere, as for theirs."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBeep(0x30)  # MB_ICONWARNING
+
+
 def window_enabled(hwnd: int) -> bool:
     """Whether Windows has ``hwnd`` enabled. Windows' own dialogs (the file
     picker) disable their owner without wx knowing, so wx's IsEnabled can say
@@ -2639,7 +2655,7 @@ def _attached(tree, process, owned: CodexServerProcess) -> CodexServerProcess:
     return owned
 
 
-def start_codex_server(executable: Optional[str] = None) -> CodexServerProcess:
+def start_codex_server(executable: Optional[str] = None, *, cwd=None) -> CodexServerProcess:
     """Start stdio without a shell, in the existing kill-on-close tree.
 
     app-kit's ``codex_app_server.start_app_server``, built here from this
@@ -2652,7 +2668,7 @@ def start_codex_server(executable: Optional[str] = None) -> CodexServerProcess:
         raise OSError("Install the Codex app or CLI, then restart.")
     tree = ProcessTree()
     process = subprocess.Popen([executable, *codex_app_server.APP_SERVER_ARGUMENTS],
-                               env=codex_child_environment(),
+                               env=codex_child_environment(), cwd=cwd,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, **tree.popen_kwargs())
     owned = CodexServerProcess(process, tree)

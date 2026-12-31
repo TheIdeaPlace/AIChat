@@ -253,7 +253,8 @@ def test_older_columns_gain_cost_once_and_a_removal_is_kept(tmp_path):
     path.write_text(json.dumps({"session_fields": ["title", "provider", "charged", "status"],
                                 "provider_column_added": True, "charged_column_added": True}))
     settings = SpeechSettings.load(path)
-    assert settings.session_fields == ["title", "provider", "charged", "cost", "status"]
+    assert settings.session_fields == ["title", "favorite", "provider", "charged", "cost",
+                                       "status"]
     settings.session_fields.remove("cost")
     settings.save(path)
     assert json.loads(path.read_text())["cost_column_added"] is True
@@ -261,7 +262,8 @@ def test_older_columns_gain_cost_once_and_a_removal_is_kept(tmp_path):
     # Without Charged to, it goes where Charged to would.
     path.write_text(json.dumps({"session_fields": ["title", "provider", "status"],
                                 "provider_column_added": True, "charged_column_added": True}))
-    assert SpeechSettings.load(path).session_fields == ["title", "provider", "cost", "status"]
+    assert SpeechSettings.load(path).session_fields == ["title", "favorite", "provider",
+                                                        "cost", "status"]
 
 
 def _ledgers(tmp_path):

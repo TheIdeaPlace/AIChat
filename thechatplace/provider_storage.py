@@ -5,6 +5,7 @@ rewriting a legacy file another running release may have updated.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
@@ -77,6 +78,25 @@ class PartitionedFile:
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
+
+
+def why(exc) -> str:
+    """Why a save failed, in the system's words alone ("Access is denied").
+    str(exc) adds an error number and the paths of the temporary file and the
+    real one, all of it read out."""
+    if isinstance(exc, FileExistsError) and exc.filename is None:
+        # tempfile, on Windows, in a folder that can't be written to: it takes
+        # each refusal for a name in use, and gives up with "No usable
+        # temporary file name found" (platform_paths limits how many it tries).
+        return os.strerror(errno.EACCES)
+    return getattr(exc, "strerror", None) or str(exc)
+
+
+def not_kept(exc, several: bool = False) -> str:
+    """What follows a choice that's in use but couldn't be saved, without the
+    full stop before it: "Sessions sorted by title" + this."""
+    return (f", but couldn't be saved, so {'they last' if several else 'it lasts'} until you "
+            f"close The Chat Place: {why(exc)}")
 
 
 def atomic_write_json(path, payload):

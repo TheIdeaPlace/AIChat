@@ -214,11 +214,11 @@ on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait fo
   the app after its keys. Both readers run those steps.
 - **A step passes** only if NVDA says everything expected and nothing refused, the reply box
   holds `reply_is`, the app is still running and still in front, and speech went quiet.
-- **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
-  three times, a fresh app each time, and fails any step that passed in one run and failed in
-  another. One pass of the steps takes about 10 minutes, so the job takes about 32. Five passes
-  would take nearly an hour on every pull request, and three were enough to find the one unstable
-  result in the spike.
+- **The whole list runs three times**, each on a machine of its own (`NVDA (Windows, pass 1)` to
+  `pass 3`), and a step that fails in any of them fails the check, so an unstable one is found.
+  A pass takes about 16 minutes. Three on one machine took 49, longer than every other check.
+  `--repeat 3` does the same on one machine, with a fresh app each time, and says which results
+  changed.
 - Something said twice in a row fails a step, unless its `doubles_ok` names the issue or the
   probe setup that explains it (Filter Sessions' lists, #938). Those are listed as warnings.
 - A self-test step gives a step an expectation the app never says. The job fails unless the
@@ -546,6 +546,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/ui/clipboard.py` | The one way text is put on the clipboard, so it's still there after the app quits: `wx.TheClipboard.Flush()` with each copy on Windows, once as the app quits on Linux (GTK waits on the clipboard manager), and not at all on a Mac, which needs none |
 | `thechatplace/ui/message_rows.py` | The rows of the messages list and of a subagent's conversation (#799): each message in words, its first line if Settings says so, and the row you're on held while its message grows |
 | `thechatplace/list_model.py`, `thechatplace/list_target.py`, `thechatplace/ui/list_control.py`, `thechatplace/ui/list_accessible.py` | The one list control (#876, `dev-notes/list-control.md`): rows by key and the plan from what a list shows to what it should (no wx), the chat a menu command acts on (#826), the list box that keeps the accessibility contract, and its MSAA accessible on Windows, rows answered as objects. The app's lists move to it one at a time in 0.6.8 |
+| `thechatplace/favorites.py`, `thechatplace/ui/favorites_host.py`, `thechatplace/ui/favorites_dialog.py` | Favorites (#312): the chats and messages you've marked and the copies kept of the messages, marking them and what their rows say, and the Favorite Messages list |
 | `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |
 | `thechatplace/announce.py` | What gets announced |

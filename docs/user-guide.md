@@ -32,7 +32,7 @@ You need:
   new as Ubuntu 24.04, Debian 13 or Fedora 40, with Orca for speech.
 - For Codex chats: a native Codex CLI and either a ChatGPT sign-in or an OpenAI API key
   for chats on API credits. Codex chats are listed once Codex is
-  found; Settings, Include Codex chats turns them off or on. Claude Code is not required.
+  found; Settings, Codex, Include Codex chats turns them off or on. Claude Code is not required.
 - For GitHub Copilot CLI chats (a preview): the native GitHub Copilot CLI, signed in with
   `copilot login` to a GitHub account that has Copilot, and **Include GitHub Copilot CLI chats**
   turned on in Settings. On Windows, install it with `winget install GitHub.Copilot`; on a Mac,
@@ -91,6 +91,12 @@ sign-in. Tools, Sign In, Claude Code says whether it is signed in, and offers to
 The sign-in opens in its own window (Terminal, on a Mac; your terminal, on Linux), and The Chat Place checks again when
 you've finished. If it can't tell, it says why, for example that Claude Code is too old to ask:
 running `claude update` in a terminal fixes that.
+
+A Claude subscription's sign-in runs out after a while, however much you use it. When Claude Code
+says when (2.1.318 and later), The Chat Place tells you once a day from 5 days before, and Tools,
+Sign In, Claude Code says when too, and offers to sign you in again. If it runs out while chats are
+working, the first one that stops says what to do, and any others only that they stopped too. Once
+you've signed in, you hear which chats those were. Nothing is sent again by itself.
 
 For Codex, choose Tools, Sign In, **Codex**. It says whether Codex is signed in to ChatGPT. If it
 isn't, or is using another kind of credential, it offers to open `codex login` in its own window.
@@ -495,6 +501,9 @@ about, also ask Claude to commit to git as it goes, as that's a history you can 
   chat as one page, to move through by heading.
 - **Which chat it was in:** **Ctrl+Shift+S** (View, Find in All Sessions) searches the chats the list is
   showing. You can also ask Claude, such as "find the chat where we fixed the upload test".
+- **Something you'll want again:** **Ctrl+D** on a message makes it a favorite, and
+  **Ctrl+B** (Tools, Favorite Messages) lists your favorites from every chat (see
+  "Favorites").
 
 ### A chat has grown long
 
@@ -508,6 +517,8 @@ lost along the way.
   such as `/compact keep the test results`.
 - **To keep it from filling up:** start a new chat for a new job, and ask a subagent to do very large
   searches and reports.
+- **To ask about something else in the same chat:** Chat, Topics, New Topic (**Ctrl+Shift+M**). What
+  came before stays in the messages for you and isn't sent to Claude. See "Topics".
 
 ### You want better answers, or to use less of your plan
 
@@ -600,7 +611,10 @@ your Claude subscription.
 2. In **New Session** (Ctrl+N) choose **API credits** under **Charge to**. Fable is offered for
    these chats. To carry on a chat you already have, use **Chat, Continue on API Credits**: it
    makes a new chat that picks up from the old one, whose first message costs more because the
-   whole conversation goes again.
+   whole conversation goes again. **Chat, Continue on Subscription** is the way back once your
+   plan has room again: another new chat, on your subscription, that picks up from the one on
+   API credits. The first chat always stays as it was. If your plan hasn't reset and usage
+   credits are on in your Claude account, they pay for it, and the question before it says so.
 
 You always know when a message is on API credits: the chat's row says "Claude API credits" in
 its Charged to column, the window's title says "API credits", each message you send is said to have gone on API credits once Claude Code has
@@ -668,8 +682,9 @@ stays about the loaded chat.
   isn't kept, and doesn't appear in the session list.
 - **Claude API credits** and **OpenAI API credits:** what The Chat Place has recorded spending
   today, in the last 7 days and since the total was reset, and what's left of your limit.
-- **Codex plan** and **GitHub Copilot:** the figures from the last time Usage and Context read them
-  in a Codex or Copilot chat, with how long ago that was. A Codex limit read longer ago than it
+- **Check Codex now** (Alt+X) reads your ChatGPT limits without sending a message or opening
+  a chat. It's available when Codex is enabled. If the check fails, earlier figures stay listed.
+- **Codex plan** and **GitHub Copilot:** the latest figures read, with how long ago that was. A Codex limit read longer ago than it
   lasts, such as a 5-hour limit read yesterday, gives the figure as it was then and says it may
   have changed since.
 - **Muse Code plan:** your plan and its limits, from the last time Usage and Context read them in
@@ -702,6 +717,11 @@ not a bill.
   - A Codex cost is worked out by The Chat Place from OpenAI's prices, checked November 19, 2026,
     and the usage Codex reports. That's why Codex costs are always said as "estimated".
   - A Codex model with no known price shows the tokens it used instead of a cost.
+- **Input read from the cache costs much less.** Each message sends the whole conversation again,
+  and the provider keeps a copy of it for a while, called a cache, so it needn't work through it
+  all each time. Claude charges a little more to write to its cache. That happens on a chat's first
+  message, for what each message adds, after a change of model or effort, and once the copy has
+  expired. Usage and Context has a chat's figures.
 - **Your actual charge can differ.** Price changes, discounts, taxes, credits, OpenAI's Priority
   processing, and usage that couldn't be counted (a message stopped partway, say) all make the bill
   differ from The Chat Place's figures.
@@ -747,7 +767,7 @@ how to check the work, and use one chat for one job. These sections are what's d
 chat started here. See also OpenAI's [Codex documentation](https://developers.openai.com/codex).
 
 Some of the Claude part doesn't apply: Claude's Run as agent and Output style choices, Claude Code's own commands such
-as `/init` and `/code-review`, restoring files, editing a queued message and Remote Control.
+as `/init` and `/code-review`, restoring files and Remote Control.
 
 ### Codex: agree on the approach first
 
@@ -914,15 +934,15 @@ any command.
 
 - **File** (Alt+F): new chats and agent conversations, Continue Here, exporting, Backup, and Exit.
 - **Session** (Alt+S): the chat selected in the session list: load it, open it in Claude,
-  Properties, copy its link, rename it, Remote Control, groups, hiding and deleting, and an agent
-  conversation's members and hand-offs.
+  Properties, Favorite, copy its link, rename it, Remote Control, groups, hiding and deleting, and
+  an agent conversation's members and hand-offs.
 - **Chat** (Alt+C): the chat you've loaded, and replying to it: Answer, Ask Aside, stopping a
   turn, Turn Status, commands, attachments, prompts, Steer, sending a reply to another chat,
   Retry and Branch from Here, and Chat Settings.
 - **View** (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.
-- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, Usage and
+- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Favorite Messages, Changed Files, Usage and Context, Usage and
   Spending, What AI
   Knows About You, Connected Tools, signing in to Claude Code, Codex and Copilot, Sounds, Mute All
   Sounds, Customize Keyboard Shortcuts and Settings.
@@ -1214,7 +1234,7 @@ To mute every sound for a while, use **Mute All Sounds** (Ctrl+Shift+X), below.
 
 ### What you'll hear
 
-Every event has a sound of its own, and events that belong together sound alike: work going on is a soft tick, your messages leap up an octave (and drop one when you take one back), answers rise, something wrong falls or wavers, and a chat needing you repeats one note fast and then leaps up.
+Every event has a sound of its own, and events that belong together sound alike: work going on is a soft tick, your messages leap up an octave (and drop one when you take one back), answers rise, something wrong falls or wavers, and a chat needing you repeats one note fast and then leaps up. Arrowing through a chat's topics, you hear one short, soft sound at most for a key.
 
 | Event | Sound |
 | --- | --- |
@@ -1243,6 +1263,9 @@ Every event has a sound of its own, and events that belong together sound alike:
 | Message from another session | Knock: two knocks, then a lower note answering, when another Claude Code session sends a message into this chat (shown as "From another session") |
 | Prompt suggested | Taps: two light high taps, when Claude's suggested next prompt is put in your message box (see "Suggested messages") |
 | Reached the end of a list | Edge: one soft, short note, when Up or Home on the first row of the session list or the messages list, or Down or End on the last, has nowhere to go. The same sound as QuickMail's |
+| Moved into another topic | Open: one low note opening into a bright chord, when you arrow onto the title of a different topic from the one you were in (see "Topics: many questions in one chat") |
+| Top of a topic | Ceiling: the end of a list's note, then up, resting high, when you arrow up onto the title of the topic you're in |
+| Bottom of a topic | Floor: the end of a list's note, then down, resting low, when you arrow onto a topic's last message |
 
 When a lot happens at once, some sounds are left out so it never turns into noise. A tick is skipped if another sound is playing, and there's at most one every fifth of a second. The same sound doesn't repeat within a second. **Needs you** and **Turn failed** go first.
 
@@ -1326,6 +1349,48 @@ window, or another app), the list doesn't jump in front of you. You hear how man
 "Press Ctrl+Shift+S to see them", and Ctrl+Shift+S then opens them. They wait for ten minutes,
 until you change the list's filter, or until you start a new search. With no match, you
 hear "No messages contain …" and no list opens.
+
+### Favorites: chats and messages to come back to
+
+Some messages are worth keeping to hand: a short list of commands, say, that you go back to and
+copy from. **Ctrl+D** (Session, Favorite: Alt+S, V) makes what you're on a favorite:
+
+- **On a message** in a chat's messages, that message. You hear "Message added to favorites."
+- **On a chat** in the session list or Express, that chat. Anywhere else, such as the reply box,
+  it's the chat you have open.
+
+Ctrl+D again takes it back. Favorite is also on the menu of a chat and of a message (the
+Applications key or Shift+F10), checked when it's one. Any chat you can open can have favorites,
+from any AI, including read-only ones from desktop apps and terminals.
+
+A favorite message's line starts with "Favorite", so F goes to the next one in the list. A
+favorite chat's line says "favorite" after its title. The line you're on isn't read again when you
+mark it; you hear it there when you come back to it. Favorite chats stay where they are in the
+list. To see only them, clear Not favorites under Favorites in Filter Sessions (Ctrl+Shift+V).
+
+**Ctrl+B** (Tools, Favorite Messages: Alt+T, F) lists your favorite messages from every
+chat, the one you marked last first. Each line gives how the message starts, its chat, who wrote
+it and when. The **Message** box below it (Alt+M) has the whole message, to read by line.
+
+- **Enter** (or Go to Message) opens its chat on that message. An archived or hidden chat opens
+  too, and stays out of the session list.
+- **Ctrl+C** (or Copy Message) copies the whole message as it was written.
+- **Copy Code Block** (Alt+B) copies one of its code blocks, exactly as written. With more than
+  one, you choose which.
+- **Delete** (or Remove from Favorites, Alt+R) takes it out of your favorites. The message stays
+  in its chat.
+
+The same commands are on the list's menu.
+
+**If a chat goes, its favorite messages stay.** The Chat Place keeps a copy of a message when you
+make it a favorite. If you delete the chat, the message is still in the list to read and copy, and
+Enter says the chat is gone. When Claude Code removes an old chat's transcript, Enter still opens
+The Chat Place's kept copy of the chat (see "Chats Claude has deleted"), if there is one. The
+question before a chat is deleted says how many favorite messages stay. Removing one whose chat can't be opened asks
+first, since that copy may be the only one.
+
+Favorites are kept on this computer and aren't shared with your others. Back Up Now saves them, and
+Restore from Backup brings them back.
 
 ### Lists: code blocks, links, files, commands, decisions, tasks, subagents and auto approvals
 
@@ -1731,7 +1796,7 @@ whether the chat was started here:
 | Feature | Claude | Codex | GitHub Copilot CLI |
 |---|---|---|---|
 | Start chats here and reply | yes | yes | yes |
-| Send Now, edit or remove a queued message | yes | no: Stop returns it | no: Stop returns it |
+| Send Now, edit or remove a queued message | yes | yes: Send Now steers into the turn | no: Stop returns it |
 | Steer a running turn (Ctrl+Alt+Enter) | yes | yes | no: queue it instead |
 | Answer requests (Ctrl+Shift+A) | permissions, questions and plans | permissions and questions | permissions |
 | Change Model or Change Effort later | yes | yes, when idle | Change Model only |
@@ -1768,9 +1833,9 @@ The parts of this guide that describe each feature say the same.
 Codex chats are listed once The Chat Place finds a native Codex CLI: the Codex app's copy on
 Windows, the copy bundled with the ChatGPT app on a Mac, or the copy Codex's own installer keeps
 in your `.codex` folder. Existing chats are listed even when Codex isn't signed in; starting
-chats, sending and usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key. Settings offers
+chats, sending and usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key. Settings, Codex offers
 **Include Codex chats (restart required)** to turn them off or on, and your choice is kept. If
-Codex isn't found, that option says to install the Codex app or CLI, then restart. Turning the
+Codex isn't found, that tab says to install the Codex app or CLI, then restart. Turning the
 option off and restarting hides Codex chats without deleting anything.
 
 Press **Enter** on a Codex chat to load its history. Reading, formatted reading, Find and export
@@ -1786,6 +1851,9 @@ Ctrl+Shift+A. **Continue Here** copies a Codex chat started elsewhere into a new
   New Session. **Change Model** and **Change Effort** (Chat, Chat Settings) also change an idle
   chat started here, from its next turn. The choice must be checked with Codex and saved before you can send.
 - **Turn Status** (Ctrl+Shift+T) says how long Codex has been working and what it did last.
+- In the open chat, what Codex writes as it works is announced as it comes, if announcements are
+  set to Full. Its answer is announced at the end of the turn. At Summary, only the answer's first
+  sentence is. In any other chat, it's all said at the end.
 - Your messages are read back as in Claude chats, following the same setting.
 - Loading another chat and coming back doesn't stop a turn that's running.
 - Quitting The Chat Place asks Codex to stop the turns it's running in chats started here.
@@ -2682,8 +2750,15 @@ can do with a queued message depends on the provider:
 - **Claude:** on a queued message, Ctrl+Enter sends it now, and Claude answers it straight away,
   in the same turn. Its menu can also edit or remove it, and Delete removes it (on a Mac,
   Fn+Delete).
-- **Codex and Copilot:** queued messages go after the reply. They can't be sent early, edited or
-  removed while they wait: Stop the turn to get them back.
+- **Codex:** **Edit Queued Message** brings the selected message back to the message box,
+  keeping its images, skills and full text. The text box shows what you typed; restored files
+  and skills appear in Attachments, where Delete removes one. A skill token you typed stays
+  in your text. **Remove Queued Message** or **Delete** removes
+  just that message. Sending an edited message again puts it after any others still queued.
+  **Send Now** (**Ctrl+Enter** on its row) steers it into the running turn, as **Ctrl+Alt+Enter**
+  does, without interrupting a command. A refused steer stays queued; if delivery is uncertain,
+  it comes back with a warning to check history before sending again.
+- **Copilot:** queued messages go after the reply. Stop returns them for editing.
 
 To change what the AI is doing without stopping it, **steer** instead: type your message and
 press **Ctrl+Alt+Enter** (Cmd+Option+Return on a Mac), or choose Chat, Steer: Send into the
@@ -2779,7 +2854,8 @@ your phone over Remote Control, applies to that turn only:
 
 **Ctrl+Shift+T** (Turn Status) says how long the AI has been working on this turn and what it last
 did, or what is still running in the background, whether Claude is retrying, and how far along
-the task list is. There's no time limit on a turn.
+the task list is. There's no time limit on a turn. When nothing is running in the open chat, it says
+how long the last turn took, "The last turn took 2 hours 15 minutes.", unless that isn't known.
 
 ### Commands, skills and attachments
 
@@ -2801,8 +2877,8 @@ These are for Claude and Codex chats started here:
   copied. The attachments are
   listed under the reply box, and Delete there removes one (on a Mac, Delete or Fn+Delete).
   The provider sees pictures as pictures, and reads other files from where they are. Queued
-  Codex messages keep their image and skill inputs. If a failed send returns a Codex message
-  as a draft, its files are named there; attach images again to resend them as images.
+  Codex messages keep their image and skill inputs. Editing, Stop and recovery after a failed
+  send keep images in the attachment list and selected skills with the draft.
 
 ### Saved prompts
 
@@ -2819,6 +2895,71 @@ need it:
 - **Ctrl+Shift+Enter** in the reply box saves what you've typed as a prompt and sends it. It asks
   for the prompt's name first, starting with the message's first few words. Press Escape there
   and nothing is saved or sent: your message stays in the reply box.
+
+### Topics: many questions in one chat
+
+A chat can hold several **topics**. You see all of them, one after another, but only the one you're
+writing in is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
+one for support mail: the chat keeps its folder, its settings and its history, and an earlier
+question doesn't fill the context or get into the next answer.
+
+Topics work in Claude chats started in The Chat Place, on your subscription or on API credits.
+Codex and Copilot chats don't have them yet.
+
+- **Chat, Topics, New Topic** (Ctrl+Shift+M) asks for the topic's name, with "Topic 2" (or the next
+  number) offered: type over it, or press Enter to have the topic named from your first message.
+  Escape changes nothing. Then you're in the reply box, which is called "Your message to new topic
+  2: Billing", and your next message starts the topic. Until you send it, the topic isn't in the
+  chat. Anything you had typed or attached is still there. The model, effort, permission mode, Chat
+  Options and what you allowed with Allow for This Chat stay as they were.
+- Changed your mind? Press Escape in the empty reply box, and you hear "Topic 2 wasn't started." If
+  you've written something, it's kept, still for that topic, for when you come back to the chat.
+  It isn't kept once you close The Chat Place.
+- It isn't available while Claude is working in the chat, before the current topic has a message,
+  or while the chat is in an agent conversation. A chat that's only staying online for Remote
+  Control goes offline when you send to another topic.
+- It also works in a chat that has become read-only because Claude Code cleaned up its original.
+  The new topic starts from nothing, so the chat can go on.
+- Each topic starts with a row of its own in the messages, its title, such as "Topic 3: New mail
+  sound. Started November 27." **Rename Topic** gives the one you're in another name. A topic keeps
+  its number, whatever happens to the others.
+- **To send to an earlier topic**, go to its title and press Tab, as you'd go from a chat in the
+  session list to its reply box. The reply box says which topic it's for: "Your message to topic 1:
+  Where is the log?" Going to the reply box any other way from a title does the same (Ctrl+3, F6,
+  Alt+Y, a click), and **Reply in This Topic**, in the Topics menu, works from any message in the
+  topic. Claude gets that topic's messages and yours, and none of the other topics'.
+- Once you send, that topic moves to the end of the messages, with its number, as a chat moves in
+  the session list when something happens in it. So the newest message is always the last one.
+- From a message, Tab goes to the reply box and changes nothing about where your message goes: the
+  current topic, the last one in the list, or the one you chose until you send, choose another or
+  leave the chat. The messages' description says which, such as "topic 3" or "your message goes to
+  topic 1".
+- Claude Code deletes old transcripts after a while. When it no longer has a topic, you can still
+  read it here, but nothing more can be sent to it, and you hear so when you press Tab on its title.
+  In a new topic, Claude can look it up if you ask.
+- **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. From a message, Shift+F8 goes
+  to the start of its topic first, then to the topic before. **Go to Topic** lists them,
+  on the one you're in, and Enter goes to the title of the one you choose.
+- With sounds on, arrowing through the messages plays a sound as you move into another topic, reach
+  the top of the one you're in, or land on its last message.
+- **Delete Topic** (Shift+Delete on its title, or in the Topics menu) deletes the one you're in, for
+  good, after a question that names it. The other topics and the chat stay, with what the chat has
+  spent, and favorites from it stay in Favorite Messages. If it was the current one, your next
+  message goes to the last topic that's left. A chat's only topic can't be deleted: delete the chat.
+- Claude can look back when you ask it to, for example "like the reply we wrote last week". It
+  searches the chat's other topics with The Chat Place's session tools.
+- **Usage and Context** (Ctrl+Shift+U) names the topic it's about: the one you're in, from the
+  messages, or the one your message goes to. Each topic has a context of its own. A new one doesn't
+  start at nothing, as Claude Code sends its own instructions and tools with every chat.
+- **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic.
+  **Export Topic** saves only the one you're in. The task list, subagents, putting files back,
+  Continue on API Credits and Continue on Subscription are for the current topic only. What a chat
+  on API credits has spent covers every topic.
+- A message in any topic can be a favorite (Ctrl+D). It stays one when you start a new topic, and
+  Enter in Favorite Messages goes to it in the topic it's in. The row a topic starts with isn't a
+  message, so it can't be a favorite.
+- Deleting the chat permanently deletes every topic. An older version of The Chat Place shows only
+  the current topic, outside the chat's groups. All of it is back when you return to this version.
 
 ### Going back: Retry from Here and Branch from Here
 
@@ -3125,7 +3266,8 @@ text field, has no new line to start: Enter sends there, and Shift+Enter does no
 What each provider offers:
 
 - **Claude, a permission:** **Allow** (this request only), **Allow for This Chat** (keep a rule so
-  it doesn't ask again in this chat; shown when Claude Code suggests one, and named in full) or
+  it doesn't ask again in this chat; shown when Claude Code suggests one; a screen reader
+  reads what it would keep after the button's name) or
   **Deny**, the default, with a reason Claude reads if you like.
 - **Claude, a question:** it opens on the Question box, to read by line: what Claude wrote just
   before asking (often the thing it's asking about, such as a draft to approve), then each
@@ -3182,8 +3324,8 @@ What each provider offers:
   the turn waiting until you come back and decline, or stop the turn. Enter in its boxes says
   "Tab to Decline". When the
   tool asks you to open a web page instead,
-  Answer opens on the **Address** box, above the tool's message: its first line says where the
-  page really is ("Opens example.com"), then the whole address. **Open in Browser** opens it;
+  Answer opens on the **Address** box, above the tool's message: its line says where the page
+  really is, then gives the whole address ("Opens example.com: https://example.com/…"). **Open in Browser** opens it;
   finish there and the tool carries on. Enter in either box says "Tab to Open in Browser, or to
   Decline", so it never opens a page by itself. The Chat Place opens only plain web addresses: https, or http to this computer, with
   no name or password before the host and no hidden characters, and a host in plain letters.
@@ -3206,9 +3348,9 @@ Several things together decide whether a Claude chat asks you before it acts:
 
     - **Allow** lets this one request run. Nothing is kept; the same request asks again next time.
     - **Allow for This Chat** lets it run and keeps a rule with this chat, so later requests the
-      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and its
-      name says what it keeps, such as "Allow, and don't ask again in this chat for
-      `Bash(git push:*)`". For a command that writes, such as `mkdir`, it also keeps the folder
+      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and what
+      it keeps is its description, such as "Allow, and don't ask again in this chat for
+      `Bash(git push:*)`". NVDA reads that after the button's name; JAWS says only the name. For a command that writes, such as `mkdir`, it also keeps the folder
       the command works in ("…, and let Claude work in the folder …"), because Claude Code asks
       again without it; Claude can then use that folder as it uses the chat's own. When Claude
       Code suggests only accepting file edits, it switches the chat to Accept edits instead.
@@ -3289,8 +3431,9 @@ approval.
   chat. Allowed requests, which can be dozens in a turn, are said and shown in the chat only
   with **Show Tool Activity** on (Ctrl+T), like tool calls. Either way, Lists, **Auto Approvals**
   (Ctrl+Shift+I, then Ctrl+8 on Windows, or the Kinds list) lists them all, and Turn Status (Ctrl+Shift+T) counts this turn's.
-  These are the chat's own requests: what the automatic review decides for a Codex subagent
-  isn't shown yet, though a subagent's requests that need you still come to the chat.
+  A subagent's automatic review decisions are included too, with "Codex subagent" in the
+  details. A subagent's tool calls and successful file changes also use the parent chat's
+  sound settings.
 - The latest 128 decisions for each chat, including those Allow for This Chat made, are kept on
   this computer, so Lists and Chat Permissions show them after a restart, even if Codex isn't
   running. Both list them newest first: Chat Permissions under "Recent decisions made for you, by
@@ -3409,8 +3552,10 @@ in again is quietly left out until it is, so The Chat Place shows them.
 ### See a chat's connected tools
 
 Select or load a Claude chat and choose **Tools, Connected Tools (MCP)** (Alt+T,
-C). While Claude Code is asked, the list says "Reading this chat's
-connected tools...". Then each tool is one row, read in full:
+C). While Claude Code is asked, you're on the Close button (on a Mac, in the list), and if it
+takes a moment you hear "Reading this chat's connected tools...". Then you're taken to the list, unless you've
+moved. Each tool is one row, read
+in full:
 
 - "claude.ai Microsoft Learn: connected, claude.ai connector, 3 tools"
 - "claude.ai Morningstar: needs sign-in, claude.ai connector"
@@ -3441,7 +3586,12 @@ long as the dialog is open; a tool turned off for the chat isn't started.
 - **Turn Off for This Chat** (Alt+O), or Delete in the list, keeps the tool out of this chat's
   turns from the next one; the row then says "off for this chat", and the button becomes
   **Turn On for This Chat**. Other chats, the desktop app and Claude Code's own settings are left alone.
-  Only chats started here can do this; The Chat Place's session tools can't be turned off.
+  Only chats started here have this button; in a chat started elsewhere it isn't there, and
+  Delete in the list says why. The Chat Place's session tools can't be turned off. While
+  another tool's sign-in is still waiting for your browser, a tool can't be turned on, as that
+  would lose the sign-in; a message says so.
+- A message these buttons show is titled for what it answers, such as "Sign In: notion" or
+  "Reconnect: github".
 - **Turn Off for New Chats** (Alt+N), in a Claude chat, is for a tool you don't plan to use. Every
   new chat from then on has it off, and The Chat Place stops telling you Claude can't use it.
   Chats you already have, and Retry and Branch copies of them, keep their own setting. The row says "off for new chats", and the
@@ -3490,6 +3640,49 @@ Each new Codex chat starts with its tools off again, so a new chat needs its own
 
 ### Codex's connected tools
 
+Connected tools add access to services beyond Codex's normal file and command tools. For
+example, a notes service could let you ask "Find my notes about the conference" or "Create a
+note titled Packing list". What you can ask depends on the tools that service supplies;
+enabling a connection does not give Codex every feature of the service.
+
+Signing into Codex does not itself configure an external server. Add the service using its
+Codex setup instructions, or install/connect an account app available to you. Servers set up
+for Claude are not automatically configured for Codex. This dialog uses the connections Codex
+reports; it does not currently offer a service directory or an Add Server form.
+
+To use an available connection in a ChatGPT-subscription Codex chat:
+
+1. Open **Tools, Connected Tools (MCP)**, select the service, and read **Details**.
+2. If it needs account access, choose **Sign In** and complete the service's steps in your
+   browser. Being signed in and being on for this chat are separate states.
+3. If it is off for this chat, choose **Copy with Tool On** and confirm the copy. Continue in
+   that new chat. **Reconnect** refreshes an enabled server; it does not turn an off tool on.
+4. Ask for a specific task in your message, naming the service if helpful. If Codex asks for
+   approval, open **Answer** (Ctrl+Shift+A), read the arguments, and Send or Decline. A request
+   to create a note needs a tool that can create notes; a search-only connection cannot do it.
+5. Check the service's actual result. To remove the connection from the conversation, use
+   **Copy with Tool Off** and continue in that copy.
+
+Apps that are on for the chat come first, including one that needs you to sign in again, then
+other apps your account can use. The thousands of ChatGPT apps not connected to your account
+are one entry at the end, **More ChatGPT apps**, which says how many there are: connect one in
+ChatGPT's settings, under Apps, then press **Refresh**. Like **Apps unavailable**, it's information, not a
+tool: it isn't counted, and Sign In, Reconnect and Change Tool only say its message. Apps start
+off for a chat until you use **Copy with Tool On**. The first time Connected Tools opens after
+The Chat Place starts, listing apps can take up to a minute while Codex fetches ChatGPT's app
+catalog; after that the list opens in seconds, from what Codex fetched, and **Refresh** fetches
+it again. The lookup runs in the background: opening other chats doesn't wait for it, and you
+can close the dialog while it is waiting. Opening Connected Tools again for the same chat waits
+for that lookup rather than starting another.
+
+An empty list can mean no services have been configured. **Apps unavailable** means the app
+inventory could not be retrieved; it does not establish that your account has no apps. That
+entry is information, not a server to sign into: with it selected, the button after Reconnect
+reads **Change Tool**, and it, Sign In and Reconnect only say the message again. Its message
+distinguishes a timeout or an unsupported Codex method when known. **Refresh** retries the
+lookup, and any configured servers listed alongside it remain usable. Codex's ordinary file and
+command tools are separate from this list.
+
 Select or load a Codex chat started here, then choose **Tools, Connected Tools (MCP)**. It lists
 the servers set up in Codex for the chat's folder, with how each is doing. **Details** (Alt+D)
 says more about the selected one. The dialog's note starts by saying that a tool can't be turned
@@ -3508,25 +3701,40 @@ on or off in the chat itself.
   you trust. The question before a copy with a tool on says so.
 - The list also has the apps from ChatGPT you can use, and **The Chat Place's session tools**,
   which stay on while The Chat Place is running. An app is turned on in a copy the same way as a
-  server. Codex can take most of a minute to list ChatGPT's apps, longer than The Chat Place
-  waits, and then the list ends with **Apps unavailable** instead. Your configured servers still
-  work.
-- **Sign In** (Alt+S) reads you the sign-in page's real address and opens it only if you agree;
-  finish in your browser, and you hear when it's done, or press **Refresh**. For an app, it
-  opens the app's page instead. Codex signs in to a server only in a chat that has it on, so for
-  a server that's off, Sign In says so: press **Copy with Tool On** (Alt+O) to make a copy with
-  it on, then sign in from Connected Tools in that copy. **Reconnect** (Alt+R) tries a server
-  again. The Chat Place leaves your Codex settings alone.
+  server.
+- **Sign In** (Alt+S) asks first, in **Sign In to** and the tool's name. It opens on the Address
+  box, whose one line says where the page is and gives its whole address, for example "Opens
+  mcp.notion.com: https://...". If JAWS says "Contains text", press Home and then
+  Insert+Up Arrow to hear the line. **Open in Browser** (Alt+O) opens the address. Finish in your browser and
+  keep Connected Tools open to hear the result. **Decline** (Alt+D) or Escape opens nothing:
+  you hear "Sign-in page was not opened." and are back on Sign In. It works with a
+  server off and in chats started elsewhere, without making a chat or turning the tool on.
+  Sign-in waits up to three minutes and needs a recent Codex. An app asks in **Connect** and the
+  app's name, and opens its app page instead; declining says "App page was not opened."
+  A server Codex starts on this computer, or one set up with a token, has nothing to sign in
+  to, and Sign In says so. Some services, GitHub's among them, don't let Codex sign in for you:
+  Sign In says to give Codex a token instead (`codex mcp add` with `--bearer-token-env-var`) or
+  to follow the service's own instructions for Codex. When Codex gives no reason, Sign In says
+  to run `codex mcp login` with the tool's name in a terminal, which shows Codex's own reason.
+  **Reconnect** (Alt+R) tries a server again and lets an enabled tool use its new sign-in. If it
+  can't, it says why and what to do next, such as checking the server with `codex mcp list` in
+  a terminal. The Chat Place leaves your Codex settings alone.
 - If a server the chat uses is later removed from Codex's settings, the chat can't send and says
   why. The server is first in this list, and **Copy with Tool Off** makes a copy without it. Or
   add it back to Codex's `config.toml`.
+- When Codex asks permission to run a connected tool, **Answer** shows the tool's request and
+  arguments. Long arguments show a preview and the number of characters not shown. Accept covers this call only. Whether a tool asks depends on Codex's configuration;
+  enabling a tool does not guarantee that every call asks. Its file and service access can extend
+  beyond the chat folder.
 - When a connected tool asks for something, **Answer** (Ctrl+Shift+A) shows its form or the web
   page it wants opened, as for Claude. A request The Chat Place can't show at all is declined
   for you, with a notice.
 
 For a Codex chat started elsewhere, the list shows the servers set up in Codex for its folder,
-without how each is doing, and tools can't be changed for it here. To sign in to one, use Codex
-in a terminal: Sign In says the command, such as `codex mcp login notes`.
+without how each is doing, and tools can't be changed for it here, so there's no Copy with Tool
+On or Off button. Sign In still works for its configured servers; it leaves the chat's tools as
+they are. Reconnect says there's nothing to reconnect there, since the chat's tools aren't
+connected in The Chat Place.
 
 ## Organizing your chats
 
@@ -3545,6 +3753,7 @@ order:
 - **Status** (Alt+S): Needs you, Working and Idle.
 - **New reply** (Alt+P): With a new reply, Without a new reply.
 - **Remote Control** (Alt+M): On Remote Control, Not on Remote Control.
+- **Favorites** (Alt+F): Favorites, Not favorites.
 - **Group** (Alt+G): Ungrouped, then each group, yours and the desktop app's.
 - **Show** (Alt+W): Current chats (not archived or hidden), Archived and Hidden.
 
@@ -3600,7 +3809,7 @@ listed.
 what order. Move Status to the top, for example, and each line starts with "needs you", "working"
 or "idle", so you can stop on the one you want before hearing its title.
 
-The parts are called columns: Title, Provider (Claude, Codex, Copilot or Muse Code), Charged to, Cost, Folder,
+The parts are called columns: Title, Favorite, Provider (Claude, Codex, Copilot or Muse Code), Charged to, Cost, Folder,
 Status, New reply, Last activity, Kind (desktop app, Cowork, terminal, The Chat Place and the
 others in "The kinds side by side"), Remote Control, Archived, Hidden and Groups, all read at
 first. Started and Last message are read only once you add them. Charged to says how each of
@@ -3609,8 +3818,8 @@ subscription", "OpenAI API credits" or "Copilot plan". It's the one place a chat
 it's on API credits. It's left out for chats started outside The Chat Place and for agent
 conversations. Cost says what a chat on API credits has spent in all ("$1.42", or "an estimated
 3 cents" for Codex), and is left out when it hasn't spent anything. Older saved choices gain
-Provider once, just after Title (or first if Title is hidden), Charged to once, just after
-Provider, and Cost once, just after Charged to, without changing their other columns. If you
+Favorite and Provider once, just after Title (or first if Title is hidden), Charged to once, just
+after Provider, and Cost once, just after Charged to, without changing their other columns. If you
 remove one afterward, it stays removed. A column with nothing to say for a chat, such as New reply
 when there isn't one, is simply left out of that line.
 
@@ -3653,10 +3862,9 @@ whichever columns you show.
 ### Choosing what each message says
 
 **View, Message List Columns** (Alt+V, U) does the same for the messages list, with the same
-dialog and keys. Its columns are **Who** (You, the provider's name, or a tool), **Message**,
+dialog and keys. Its columns are **Favorite** (on a message you've made one), **Who** (You, the provider's name, or a tool), **Message**,
 **Cost** (what a reply on API credits cost) and **Time** (when it was sent: "3:42 PM" today,
-"Dec 2, 3:42 PM" before). Who, Message and Cost are read at first, which is how each message has
-always read; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
+"Dec 2, 3:42 PM" before). All but Time are read at first; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
 the top to hear each reply's cost first. Message can be moved but not removed. In a Codex chat a
 message's time is when its turn started, the only time Codex gives, so a prompt and its reply
 show the same time. Your choice is remembered, and a subagent's conversation and Find (F3) read
@@ -3698,14 +3906,15 @@ makes a Chat Place group of the same name, which is shown together with the desk
   again, which finishes the job. The Chat Place can only see a Codex chat working here, not in
   the Codex app or a terminal. Copilot chats and chats started elsewhere can
   only be hidden; delete those where they were started. A restored or kept chat can be deleted:
-  that deletes only The Chat Place's copy.
+  that deletes only The Chat Place's copy. Favorite messages from a deleted chat are kept (see
+  "Favorites").
 - **Shift+Delete on an agent conversation's row** deletes the conversation, not its chats: they
   come back to the list with everything said in them. A chat that's in a conversation can't be
   deleted until the conversation is.
 
 The chat's menu (the Applications key or Shift+F10 in the session list) has all of these, and
 the other commands for the selected chat. In Express, the same menu key opens a shorter menu
-with Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
+with Favorite, Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
 supported chats.
 
 ## Announcements and notifications
@@ -3713,7 +3922,7 @@ supported chats.
 When the open chat gets a reply, when one of the chats started here finishes a turn, or when
 any listed chat stops working, it's announced through your screen reader (or a system voice
 when no screen reader is running) and put on the status bar. **Ctrl+Shift+R** repeats the last
-announcement.
+announcement; before there's been one, it says "No announcement to repeat yet."
 
 **Settings** (Ctrl+Comma) chooses how much is said:
 
@@ -3752,17 +3961,17 @@ Each setting applies to every chat, unless it says otherwise below. **OK** saves
 hear "Settings saved."; they count straight away unless it says otherwise. **Cancel** or Escape
 leaves everything as it was, except Clear Recent Folders.
 
-Settings is in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. It opens on
+Settings is in seven tabs: Speech, Reading, Chats, Claude, API Credits, Updates and Codex. It opens on
 the Speech tab, on Announcements.
 
 - **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next or previous tab from anywhere in Settings,
-  and so do **Ctrl+Page Down** and **Ctrl+Page Up**. **Ctrl+1** to **Ctrl+6** go straight to one.
+  and so do **Ctrl+Page Down** and **Ctrl+Page Up**. **Ctrl+1** to **Ctrl+7** go straight to one.
 - From a setting, each takes you to the new tab's first setting, as in a Windows property sheet.
   On Windows, from the tab itself, you stay on the tab, and Tab goes on into it.
 - On a Mac, **Command+Shift+]** and **Command+Shift+[** (or Command+Page Down and Command+Page
   Up) change tab and leave you on its first setting.
 - On Windows and Linux, each tab has an Alt key too: **Alt+S** Speech, **Alt+R** Reading,
-  **Alt+H** Chats, **Alt+L** Claude, **Alt+A** API Credits and **Alt+U** Updates. It works from
+  **Alt+H** Chats, **Alt+L** Claude, **Alt+A** API Credits, **Alt+U** Updates and **Alt+X** Codex. It works from
   any tab, as Ctrl+Tab does.
 - The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
   letter can belong to one setting on one tab and another setting on another, and only the tab
@@ -3816,8 +4025,6 @@ the Speech tab, on Announcements.
 - **Clear Recent Folders** (Alt+E) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.
-- **Include Codex chats (restart required)** (Alt+X): on once Codex is found. Restart The Chat
-  Place for a change to count; you hear that when you press OK.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
@@ -3839,6 +4046,7 @@ the Speech tab, on Announcements.
 - **Turn on Remote Control for The Chat Place's sessions** (Alt+T): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").
+- **About Remote Control** (read-only; Tab to it from the check box): what turning it on means.
 - **Claude chats kept open at once** (no access key; Tab to it): how many Claude chats can stay
   open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
   none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat
@@ -3872,11 +4080,30 @@ the Speech tab, on Announcements.
   checks only when you choose Help, Check for Updates (see "Updates").
 - **Tell me when an update has been installed, with a link to what's new** (Alt+T). On at first.
 
+### Settings: Codex tab
+
+- **Include Codex chats (restart required)** is on when Codex is found. Restart The Chat Place
+  after changing this setting. Turning it off keeps the chats and your choices.
+- **Start new Codex chats read-only** (Alt+Y) starts New Session on Read-only. Off at first,
+  so Codex can edit files in the folder you choose. You can change the choice in New Session.
+- **Remember the model and effort for new Codex chats on my ChatGPT subscription** (Alt+M)
+  starts New Session with your last choices there. Off at first. Turn it off to forget them.
+  You can press Start with the remembered model and effort while the list loads or if it
+  can't be read. Codex still checks that choice before creating the chat. If the new list
+  leaves out that model, choose another before starting.
+  Choosing Codex's default follows Codex when its default changes. Chats on API credits
+  keep their own model choices.
+
+These defaults leave existing chats and Continue Here alone.
+
 ## Usage and context
 
 **Ctrl+Shift+U** (Tools, Usage and Context) opens a list to read with the arrow keys. Ctrl+C
 copies the selected line, Copy All (Alt+A) copies every line, and Escape closes the list. The
-status bar's context button opens it too.
+status bar's context button opens it too. In Express it's for the chat you're on, without opening
+it, and so are **Ctrl+Shift+T** (Turn Status), **Ctrl+Shift+A** (Answer) and **Ctrl+Period**
+(Stop). Commands that need the chat's messages or its reply box, such as Find in Messages, say to
+open it first.
 
 - **In a Claude chat:** how full the chat's context is ("Context 62% full: 124,000 of 200,000
   tokens"), then each of your plan's usage limits on its own line. Once a Fable turn has run, that
@@ -3886,11 +4113,14 @@ status bar's context button opens it too.
   has run since The Chat Place started, lines after the context say what fills it, as Claude Code
   reported at the end of that turn: "System prompt: 2,362 tokens", "Memory files: 1,279 tokens",
   "Skills: 9,056 tokens", "Messages: …", "Free space: …". Tools Claude loads only when it needs
-  them say "(loaded when needed)".
+  them say "(loaded when needed)". A line after those says how much of the chat's input came from
+  the cache: "Cache: 95% of this chat's input was read from the cache, 5% written to it."
+  "Understanding model costs" says what that means.
 - **In a Codex chat:** your Codex account's limits: how much of each is used and left, and when
   it resets. They're shared by all your Codex chats, and anything Codex doesn't report says "not
   reported". A Codex chat started here also shows how many tokens its latest request used, and
-  how full its context is when Codex reports it; the status bar shows that too. Until Codex
+  how full its context is when Codex reports it; the status bar shows that too. It says how much
+  of the chat's input was read from the cache as well. Until Codex
   reports them, that line says "not reported on this connection yet". The Chat Place never fills
   them in with Claude's figures.
 - **In a Copilot chat:** how full its context is, once Copilot has answered in it since The
@@ -4057,7 +4287,10 @@ same computer or a new one.
 
 Chats come back in the groups they were in on the computer they came from, and ones that were
 hidden there are hidden here. A group with the same name is used, or made; your other groups
-aren't changed.
+aren't changed. Favorite chats are favorites here, and favorite messages come back with the chats
+they're in: Enter on one of those opens the restored, read-only chat, even if the original is here
+too. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored here
+before keeps the favorites it has now.
 
 Restored chats are **read-only**. You can read them, find in them (Find in All Sessions too),
 export them and list their changes, but not reply to them or continue them. Each row says
@@ -4442,8 +4675,8 @@ was sent. Remove that key from the environment or settings that set it, then try
 
 **Codex chats don't appear.** They're listed once The Chat Place finds a native Codex CLI: the
 Codex app's copy, the copy in the ChatGPT app on a Mac, or a Codex CLI you installed. In
-Settings (Ctrl+Comma), check **Include Codex chats (restart required)** (Alt+X, on its Chats tab), save and
-restart. If Codex isn't found, that option says to install the Codex app or CLI, then restart.
+Settings (Ctrl+Comma), check **Include Codex chats (restart required)** (on its Codex tab, Alt+X), save and
+restart. If Codex isn't found, that tab says to install the Codex app or CLI, then restart.
 Existing chats are listed even when Codex isn't signed in; only starting chats, sending and
 usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key.
 

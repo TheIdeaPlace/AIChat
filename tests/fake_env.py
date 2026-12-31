@@ -16,6 +16,7 @@ import wx
 
 from thechatplace import platform_paths, speech
 
+import yes_no_stand_in
 from records import lines
 
 FAKE_COMMANDS = [
@@ -127,6 +128,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     from thechatplace import codex_signin, copilot_signin, muse_signin, signin
     patch(signin, "check", lambda *a, **k: signin.SignIn(
         True, signed_in=True, method="claude.ai", plan="max", email="k@example.com"))
+    patch(signin, "check_with_ending", lambda *a, **k: signin.check())
     patch(codex_signin, "check", lambda *a, **k: codex_signin.SignIn(
         True, signed_in=True, method="ChatGPT"))
     patch(copilot_signin, "check", lambda *a, **k: copilot_signin.SignIn(
@@ -219,6 +221,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(platform_paths, "open_local_folder", lambda path: opened.append(("folder", path)))
     boxes = []
     patch(wx, "MessageBox", lambda *a, **k: boxes.append(a[0]) or wx.YES)
+    yes_no_stand_in.install(patch)  # the app's Yes or No questions, answered there too
     # No real Windows notifications (#20): they're recorded. The hidden test
     # window is never the active one, so every notification would show.
     notified = []

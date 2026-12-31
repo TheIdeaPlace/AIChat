@@ -90,6 +90,11 @@ class CodexChatState:
     #: The model Codex reports this chat on now, for Properties to name when
     #: the chat follows Codex's default (#596, decision 19).
     model: str = ''
+    #: Only the first recovered item could have reached Codex. The
+    #: remaining items were waiting in the queue and never dispatched.
+    uncertain_first: bool = False
+    #: Which of ``replies`` Codex wrote as it worked, before its answer (#1013).
+    progress: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -842,9 +847,15 @@ class CodexChatRuntime:
             raise ValueError('Enter a message of at most 32000 characters')
         if len(text) > MAX_MESSAGE_CHARS:
             raise CodexMessageTooLong(len(text))
-        from .codex_input import input_items
+        from .codex_input import CodexInput
         try:
-            input_items(text)
+            # A separate object per occurrence, even for identical text.
+            # Validate files before taking the lock shared by all chats.
+            parts = text.items()[1:] if isinstance(text, CodexInput) else ()
+            occurrence = CodexInput(str(text), parts,
+                                    original=getattr(text, "original_text", None),
+                                    draft=getattr(text, "draft_text", None),
+                                    attachments=getattr(text, "attachment_paths", ()))
         except (ValueError, OSError):
             raise CodexTurnRejected('input_unavailable') from None
         proof, executor = self._context(record)
@@ -868,7 +879,7 @@ class CodexChatRuntime:
                 queue = self._queues.setdefault(native_id, [])
                 if len(queue) >= 20 or sum(map(len, queue)) + len(text) > 128000:
                     raise ValueError('This Codex chat has too many queued messages')
-                queue.append(text)
+                queue.append(occurrence)
                 queued = True
             else:
                 self._sending.add(native_id)
@@ -1002,8 +1013,32 @@ class CodexChatRuntime:
                 # An automatic queued dispatch has no send-result UI callback
                 # to recover its text. Return it for deliberate reconciliation,
                 # including uncertain sends, without ever replaying it.
-                self._notify(native_id, unsent=(text,))
+                self._notify(native_id, unsent=(text,), uncertain_first=True)
         self._launch_queued(send_next)
+
+    def take_queued(self, record, index, expected):
+        """Remove exactly the occurrence the UI selected (#526), without an RPC.
+
+        The queue belongs to this runtime. Dispatch, Stop and steering share
+        its lock; a stale row or a steer in flight leaves the queue untouched.
+        Native images and skills travel back with the text for editing.
+        """
+        proof, executor = self._context(record)
+        native_id = proof.native_id
+        with self._lock:
+            queue = self._queues.get(native_id, [])
+            if (self._stop.is_set() or self._proofs.get(native_id) is not proof
+                    or self._executor is not executor or native_id in self._reopening
+                    or native_id in self._stopping or native_id in self._steering
+                    or self._problems.get(native_id)
+                    or type(index) is not int or not 0 <= index < len(queue)
+                    or queue[index] is not expected):
+                raise ValueError('The queued messages changed. Select the message again.')
+            text = queue.pop(index)
+            if not queue:
+                del self._queues[native_id]
+        self._notify(native_id)
+        return text
 
     def steer(self, record, text, *, index=None):
         """Steer (#239): ``text``, or the queued message at ``index`` (which
@@ -1033,7 +1068,7 @@ class CodexChatRuntime:
                 raise CodexSteerRefused('busy')
             if index is not None:
                 queue = self._queues.get(native_id, [])
-                if type(index) is not int or not 0 <= index < len(queue) or queue[index] != text:
+                if type(index) is not int or not 0 <= index < len(queue) or queue[index] is not text:
                     raise CodexSteerRefused('changed')
                 del queue[index]
                 if not queue:
@@ -1071,7 +1106,7 @@ class CodexChatRuntime:
                     else:
                         queue = self._queues.setdefault(native_id, [])
                         queue.insert(min(index, len(queue)), text)
-            self._notify(native_id, unsent=unsent)
+            self._notify(native_id, unsent=unsent, uncertain_first=bool(unsent and not refused))
             # The turn may have ended while Codex answered: the queue goes on.
             self._advance(proof, executor)
 
@@ -1079,6 +1114,8 @@ class CodexChatRuntime:
         threading.Thread(target=target, name='codex-queued-send', daemon=True).start()
 
     def stop(self, record):
+        """Interrupt its turn: the messages that were waiting, unsent, or None
+        when nothing was running, on its way or waiting (Stop says so)."""
         # A recorded send problem forbids more sends/answers, but must not
         # prevent interrupting a turn whose identity is already verified.
         proof, executor = self._context(record, allow_problem=True)
@@ -1098,7 +1135,9 @@ class CodexChatRuntime:
             unsent = ((pending[1],) if pending is not None else ()) + tuple(self._queues.pop(proof.native_id, ()))
             if pending is not None:
                 self._sending.discard(proof.native_id)
-            if proof.native_id in self._sending or executor.snapshot(proof).status == 'inProgress':
+            running = (proof.native_id in self._sending
+                       or executor.snapshot(proof).status == 'inProgress')
+            if running:
                 self._stopping.add(proof.native_id)
         try:
             if repeated:
@@ -1113,7 +1152,7 @@ class CodexChatRuntime:
                     self._stopping.discard(proof.native_id)
             # Queue recovery does not depend on the interrupt acknowledgement.
             self._notify(proof.native_id, unsent=unsent)
-        return unsent
+        return unsent if running or repeated or pending is not None or unsent else None
 
     def answer(self, record, request, result):
         proof, executor = self._context(record)
@@ -1346,9 +1385,10 @@ class CodexChatRuntime:
                               state.started_at, state.activity, state.notice, state.token_usage, state.context_epoch, state.tasks, state.plan_received,
                               permission_notices, getattr(state, 'changed_paths', ()), steering,
                               getattr(state, 'compaction', False), proof.unavailable_mode == 'plan', getattr(state, 'retry', ''), getattr(state, 'reasoning', ()),
-                              tools_started=state.tools_started, edits_made=state.edits_made, model=proof.model)
+                              tools_started=state.tools_started, edits_made=state.edits_made,
+                              progress=getattr(state, 'progress', ()), model=proof.model)
 
-    def _notify(self, native_id, *, unsent=(), notice=''):
+    def _notify(self, native_id, *, unsent=(), notice='', uncertain_first=False):
         if not self._stop.is_set():
             state = self.snapshot(native_id)
             with self._lock:
@@ -1376,6 +1416,8 @@ class CodexChatRuntime:
                     record_failure(error)
             if unsent:
                 state = self.snapshot(native_id, unsent=unsent)
+                if uncertain_first:
+                    state = replace(state, uncertain_first=True)
             if notice:
                 state = replace(state, notice=notice)
             try:

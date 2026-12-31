@@ -23,11 +23,12 @@ from .. import agents, announce, sound_events
 from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member, Pending
 from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, model_label,
                           model_spoken, new_session_id)
+from ..provider_storage import why as save_problem
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
 from .codex_chats import muse_working
-from .dialogs import AgentConversationDialog, RelayDialog
+from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog, ask_yes_no
 
 
 #: The first of Codex's account usage lines (codex_usage.usage_lines).
@@ -179,10 +180,10 @@ class AgentChats:
 
     # -- sounds ---------------------------------------------------------------------------
 
-    @staticmethod
-    def _agent_sound_key(provider, native_id) -> str:
+    def _agent_sound_key(self, provider, native_id) -> str:
         """A member chat's key for sounds, so Other sounds play for applies to it."""
-        return f"own:{native_id}" if provider == "claude" else f"{provider}:{native_id}"
+        return (self._own_key(native_id) if provider == "claude"
+                else f"{provider}:{native_id}")
 
     def _agent_owe_reply_sound(self, provider, native_id) -> bool:
         """A member's turn that the conversation started ended with a reply. Whether that's
@@ -339,7 +340,7 @@ class AgentChats:
             self.agents.put(conversation)
             return True
         except Exception as exc:  # noqa: BLE001
-            self._feedback(f"Couldn't save the agent conversation: {exc}")
+            self._feedback(f"Couldn't save the agent conversation: {save_problem(exc)}")
             return False
 
     def _agent_note(self, conversation, text):
@@ -1144,7 +1145,7 @@ class AgentChats:
     def on_agent_hand_off(self):
         """Ctrl+Shift+E in a conversation: hand the waiting reply on, after
         reading and changing it if you like. It restarts a stopped relay."""
-        conversation = self._agent_conversation()
+        conversation = self._agent_conversation(self._command_chat())
         if conversation is None:
             return
         pending = conversation.pending
@@ -1264,6 +1265,8 @@ class AgentChats:
         self._agent_after_change(conversation, touch=False)
         said = (f"Stopping {agents.join_names(stopped)}. The relay is stopped." if stopped
                 else "The relay is stopped. Nothing was running.")
+        if not self._agent_is_open(conversation):
+            said = f"{conversation.title}: {said}"
         if dropped:
             said += " The waiting reply wasn't passed on."
         if taken_back and self._agent_is_open(conversation):
@@ -1271,6 +1274,9 @@ class AgentChats:
             self.reply_text.SetValue("\n\n".join(taken_back)
                                      + ("\n\n" + current if current.strip() else ""))
             said += " A message that hadn't gone yet is back in the reply box."
+        elif taken_back:  # stopped from Express: kept for when it's opened
+            self._restore_codex_text(info.key, taken_back)
+            said += " A message that hadn't gone yet is back in its reply box."
         self._feedback(said)
 
     def _agent_take_back(self, conversation_id, index, texts):
@@ -1421,6 +1427,20 @@ class AgentChats:
             return
         self.open_session(info)
 
+    def _ask_hand_offs(self, conversation):
+        """How ``conversation``'s hand-offs go and its turn limit, asked in
+        one dialog (#909): (choice, limit), as ``HandOffsDialog``'s, or None."""
+        current = ("approve" if conversation.mode != MODE_AUTO
+                   else "each" if conversation.announce_each else "stops")
+        dialog = HandOffsDialog(self, conversation.title, current, conversation.turn_limit,
+                                self.speech.agent_auto_mode)
+        try:
+            if dialog.ShowModal() != wx.ID_OK:
+                return None
+            return dialog.choice, dialog.turn_limit
+        finally:
+            dialog.Destroy()
+
     def on_agent_mode(self):
         """Session, Agent Conversation Hand-offs: approve each, or automatic up
         to a limit (automatic only once Settings allows it)."""
@@ -1431,34 +1451,17 @@ class AgentChats:
         if conversation is None:
             self._feedback("Load an agent conversation first.")
             return
-        choices = [f"Approve each hand-off ({key_name(your_key('Ctrl+Shift+E'))} passes each reply on)"]
-        if self.speech.agent_auto_mode:
-            choices += ["Automatic, saying every reply",
-                        "Automatic, saying only when it stops or needs you"]
-        else:
-            choices.append("Automatic is off in Settings (Agent conversations, on the "
-                           "Chats tab); choose to open Settings there")
-        current = (0 if conversation.mode != MODE_AUTO
-                   else 1 if conversation.announce_each or not self.speech.agent_auto_mode else 2)
-        index = self._choose(f"Hand-offs: {conversation.title}", "How replies go across:",
-                             choices, selection=current)
-        if index is None:
+        chosen = self._ask_hand_offs(conversation)
+        if chosen is None:
             return
-        if index == 1 and not self.speech.agent_auto_mode:
+        choice, limit = chosen
+        if choice == "settings":
             self.on_settings(focus="agent_auto")  # on Agent conversations itself
             return
-        mode = MODE_AUTO if index in (1, 2) else MODE_APPROVE
-        announce_each = index != 2
-        limit = conversation.turn_limit
-        if mode == MODE_AUTO:
-            limits = [str(n) for n in range(1, agents.MAX_TURN_LIMIT + 1)]
-            chosen = self._choose(f"Turn limit: {conversation.title}",
-                                  "Stop after how many exchanges? (Each reply passed from one "
-                                  "agent to the next is one exchange.)", limits,
-                                  selection=conversation.turn_limit - 1)
-            if chosen is None:
-                return
-            limit = chosen + 1
+        mode = MODE_APPROVE if choice == "approve" else MODE_AUTO
+        announce_each = choice != "stops"
+        if mode == MODE_APPROVE:
+            limit = conversation.turn_limit
         cid = conversation.conversation_id
 
         def apply():
@@ -1483,11 +1486,13 @@ class AgentChats:
 
     # -- usage (Ctrl+Shift+U) ---------------------------------------------------------
 
-    def on_agent_usage(self):
+    def on_agent_usage(self, info=None):
         """Ctrl+Shift+U in a conversation: each member's context, and each
         provider's plan limits, in one list. Read on a worker (a Claude
-        member's transcript, Codex's usage report, Copilot's log)."""
-        conversation = self._agent_conversation()
+        member's transcript, Codex's usage report, Copilot's log). ``info``:
+        the conversation you're on in Express."""
+        info = self._open if info is None else info
+        conversation = self._agent_conversation(info)
         if conversation is None:
             return
         if getattr(self, "_agent_usage_busy", False):
@@ -1546,7 +1551,7 @@ class AgentChats:
 
         def done(lines, error):
             self._agent_usage_busy = False
-            if not self._agent_is_open(conversation):
+            if not self._usage_still_for(info):
                 return  # you've moved on; it's not this chat's usage
             if error or not lines:
                 self._feedback("Couldn't read the conversation's usage.")
@@ -1601,11 +1606,10 @@ class AgentChats:
                     self._feedback("Automatic hand-offs weren't turned on: a provider is near a "
                                    "usage limit. Choose them again to be asked.")
                     return
-                answer = wx.MessageBox(
+                answer = ask_yes_no(
                     "\n".join(warnings) + "\n\nAutomatic hand-offs use each agent's subscription "
-                    "for every exchange. Turn them on anyway?", "Automatic Hand-offs",
-                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-                if answer != wx.YES:
+                    "for every exchange. Turn them on anyway?", "Automatic Hand-offs", self)
+                if not answer:
                     if declined is not None:
                         declined()
                     else:
@@ -1614,13 +1618,24 @@ class AgentChats:
             then()
         self._codex_work(read, done)
 
-    def _agent_rename(self, info, title):
+    def _agent_rename(self, info, title) -> str:
+        """"" once it has its new name, or why it hasn't, for the caller to
+        say: Rename Session's box is still up as this runs (#1003)."""
         conversation = self._agent_conversation(info)
         if conversation is None:
-            return False
-        conversation.title = agents.clean_title(title) or conversation.title
-        self._agent_after_change(conversation, touch=False)
-        return True
+            return "This agent conversation is gone."
+        old = conversation.title
+        conversation.title = agents.clean_title(title) or old
+        try:
+            self.agents.put(conversation)
+        except Exception as exc:  # noqa: BLE001
+            conversation.title = old
+            return f"Couldn't save the agent conversation: {save_problem(exc)}"
+        if self._agent_is_open(conversation):
+            self._refresh_chat()
+            self._update_send_state()
+        self.refresh_sessions()
+        return ""
 
     def _agent_delete(self, info):
         """Delete the conversation record. Its member chats stay, with their
@@ -1630,12 +1645,13 @@ class AgentChats:
             return
         refocus = not self._express_command_target()
         names = agents.join_names(m.name for m in conversation.members)
-        answer = wx.MessageBox(
+        self._ask_then(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
-            "stay, with everything said in them, and come back to the session list.",
-            "Delete Agent Conversation", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
-            return
+            "stay, with everything said in them, and come back to the session list."
+            + self._favorites_kept_note(info), "Delete Agent Conversation",
+            lambda: self._agent_delete_now(info, conversation, refocus))
+
+    def _agent_delete_now(self, info, conversation, refocus: bool):
         for member in conversation.members:
             for table in (self._agent_awaiting, self._agent_last_reply, self._agent_last_sent,
                       self._agent_sent_texts):
@@ -1653,11 +1669,12 @@ class AgentChats:
         try:
             self.agents.remove(conversation.conversation_id)
         except Exception as exc:  # noqa: BLE001
-            self._feedback(f"Couldn't delete the agent conversation: {exc}")
+            self._feedback(f"Couldn't delete the agent conversation: {save_problem(exc)}")
             return
         # Its row out and its members' in, in order, in one update; then the
         # focus: the row that takes its place is read, once, never another.
         self._agent_members_back(info)
+        self._favorites_to_members(info, conversation)  # #312
         self._leave_list(info, refocus=refocus, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")

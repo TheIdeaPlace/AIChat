@@ -232,9 +232,7 @@ This uses the same 820 by 620 frame as the other formatted pages, titled "Full c
 
 ## settings: Settings, Speech tab
 
-**Since #939 (2026-12-18):** Settings is no longer one long scrolling page. It's a 680 by 434 dialog (light-100) holding six tabs: Speech, Reading, Chats, Claude, API Credits and Updates, in that order along a strip at the top left, with OK and Cancel below the tabs at the bottom right (OK at 494, 364, each 75 by 23). Every page is the same size, 640 by 320, sized for the tallest (Chats), so the dialog doesn't scroll in any variant and no page has a scroll bar. Each tab opens with the focus on its first setting, drawn as a dotted rectangle round its label. The pages are a slightly lighter grey (#F9F9F9) than the dialog around them (#F0F0F0). The selected tab is drawn as Windows draws it: 2 pixels taller than the others, filled like the page and open into it, while unselected tabs are #F3F3F3 with a line under them. The difference is faint in light (the fills are 1.05:1 and the outlines #E5E5E5, 1.1 to 1.2:1). The Chats tab is as wide as the Claude tab, so it has more empty space after its label than the others (12 pixels at 100%, 21 at 175%). Tab labels are black, 19.95:1 selected and 18.93:1 unselected. Every variant (light-100, 150, 175, dark-100, hc-aquatic-100, hc-desert-100) of all nine Settings surfaces was run and reviewed, with no layout problems flagged. This section and the five that follow replace the descriptions of the single page.
-
-**Since #939's access keys (2026-12-19):** each tab's label has an underlined letter: S in Speech, R in Reading, h in Chats, l in Claude, A in API Credits and U in Updates. Six settings' underlines moved: Announce when any (W), Speaking rate (T), Mark changed lines (M), Clear Recent Folders (E), Turn on Remote Control (T) and, when it shows, On API credits, say each send by (N). Nothing moved or changed size; light-100 and hc-aquatic-100 of all nine Settings surfaces were run and accepted, with no layout problems flagged. Only underlines changed, so contrast is as before.
+The 680 by 394 dialog has seven tabs across the top. Speech, Reading, Chats, Claude, API Credits and Updates keep their positions. Codex is last, with the X underlined. The pages are 640 by 280. OK and Cancel sit at the bottom right. Moving the Codex checkbox out of Chats saved 40 pixels of height on a computer without Codex. The selected tab is slightly taller and opens into the page. This update covers light and High Contrast Aquatic at 100%. Other scales and themes below describe earlier runs.
 
 The Speech tab, selected, is the one Settings opens on. From the top: an "Announcements" group, framed, the full width of the page (620 by 91), with three choices, "Full: read the whole reply" (chosen, with the focus), "Summary: the session's name and the reply's first sentence" and "Silent: status bar only". Below the group are two checked boxes, "Announce when any listed session finishes a turn, not just the open one" (W underlined) and "Read your own messages back when they're sent" (M underlined). Then a form of three rows, labels at the left and controls lined up at x=152: "Speech engine:" with a dropdown reaching the right edge of the page (490 wide), "Automatic (your screen reader, or a system voice when none is running)"; "Speaking rate:" (T underlined) with a small greyed dropdown, "Default", and beside it "Voice and rate follow your screen reader's own settings."; and "Windows notifications:" with a dropdown, "When your sessions finish a turn, or any session needs you". About 50 pixels of empty page remain below. Text is black on #F9F9F9 (19.95:1); the focus rectangle's dots are #060606 (19.25:1); the greyed "Default" is #6D6D6D on #FAFAFA (4.96:1). At 150% (1020 by 609) and 175% (1190 by 695) everything scales up in place and fits. dark-100 is identical to light-100, pixel for pixel (#177). In High Contrast Aquatic the page is #202020 with white text (16.29:1), white outlines on the tabs, the group and the dropdowns, a solid #DFDFDF focus outline (12.23:1), the greyed "Default" #A6A6A6 (6.69:1), and OK filled light aqua (#202020 on #8EE3F0, 11.17:1). In Desert it's #202020 on cream #FFFAEF (15.65:1), the focus dots #000510 (19.6:1), and OK rust brown with cream text (7.27:1).
 
@@ -242,31 +240,31 @@ The Speech tab, selected, is the one Settings opens on. From the top: an "Announ
 
 ## settings-reading: Settings, Reading tab
 
-The same 680 by 434 dialog with Reading selected. A framed "Reading messages" group, the full width of the page (620 by 70), holds two checked boxes: "Open full messages as a formatted page (headings, lists and tables), not plain text" (P underlined, with the focus) and "Read the whole message on each item in the messages list (otherwise just its first line)" (W underlined). Below the group, "Mark changed lines with:" (M underlined) has a dropdown at its right showing "Words (Added, Removed, Unchanged)". The rest of the page, about 190 pixels, is empty. Contrast is as on the Speech tab: black on #F9F9F9, 19.95:1; white on #202020, 16.29:1, in Aquatic; #202020 on cream, 15.65:1, in Desert. At 175% both check boxes still fit on one line each.
+The same 680 by 394 dialog with Reading selected. A framed "Reading messages" group, the full width of the page (620 by 70), holds two checked boxes: "Open full messages as a formatted page (headings, lists and tables), not plain text" (P underlined, with the focus) and "Read the whole message on each item in the messages list (otherwise just its first line)" (W underlined). Below the group, "Mark changed lines with:" (M underlined) has a dropdown at its right showing "Words (Added, Removed, Unchanged)". The rest of the page, about 150 pixels, is empty. Contrast is as on the Speech tab: black on #F9F9F9, 19.95:1; white on #202020, 16.29:1, in Aquatic; #202020 on cream, 15.65:1, in Desert. At 175% both check boxes still fit on one line each.
 
 **What looks off:** A tall empty space below the dropdown, because every page is the height of the Chats page.
 
 ## settings-chats: Settings, Chats tab
 
-The same 680 by 434 dialog with Chats selected; this is the tallest page, and the dialog is sized for it. From the top: "Show Express at the top of the session list" (unchecked, with the focus), and on the same row "Chats Express shows at most:" with a number box showing 10; then "Recent folders New Session offers:" (F underlined) with a number box showing 20 and a "Clear Recent Folders" button (E underlined); then the check boxes, all unchecked: "Include Codex chats (restart required). Codex isn't installed on this computer; install the Codex app or CLI, then restart." (X underlined, wrapped onto two lines, 592 wide), and "Let agent conversations hand replies across automatically" (G underlined). Below them "History retention and kept copies:" (Y underlined) heads a read-only white box, 620 by 110 (it was 58 on the single page), showing about seven lines of the retention text with a scroll bar, and under it "Open Claude's retention settings" at the left. The button ends 10 pixels above the bottom of the page. Text is black on #F9F9F9 (19.95:1) and black on white in the box (21:1). In Aquatic the box is white on #202020 (16.29:1); in Desert, #3D3D3D on cream (10.43:1). At 175% (1190 by 695) everything fits; the box's last visible line is cut through at its bottom edge, as a scrolling box shows it.
+The same 680 by 394 dialog with Chats selected; this is the tallest page, and the dialog is sized for it. From the top: "Show Express at the top of the session list" (unchecked, with the focus), and on the same row "Chats Express shows at most:" with a number box showing 10; then "Recent folders New Session offers:" (F underlined) with a number box showing 20 and a "Clear Recent Folders" button (E underlined); then the unchecked box "Let agent conversations hand replies across automatically" (G underlined). Below them "History retention and kept copies:" (Y underlined) heads a read-only white box, 620 by 110 (it was 58 on the single page), showing about seven lines of the retention text with a scroll bar, and under it "Open Claude's retention settings" at the left. The button ends 10 pixels above the bottom of the page. Text is black on #F9F9F9 (19.95:1) and black on white in the box (21:1). In Aquatic the box is white on #202020 (16.29:1); in Desert, #3D3D3D on cream (10.43:1). At 175% (1190 by 695) everything fits; the box's last visible line is cut through at its bottom edge, as a scrolling box shows it.
 
 **What looks off:** Nothing.
 
 ## settings-claude: Settings, Claude tab
 
-The same 680 by 434 dialog with Claude selected. From the top: "Turn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)" (unchecked, T underlined, with the focus), wrapped onto three lines at 100%, the last only "session.)", with its box beside the middle line. Then one row: "Claude chats kept open at once:" with a number box showing 3, and "Hours a Remote Control chat stays online:" with a number box showing 3. Then "Let Claude keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows how far along it is (from the next turn)" (checked, K underlined) on two lines; "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the next turn)" (unchecked) on two lines; and "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" (unchecked) on one line. The long labels wrap to the page's width: at 100% they're 595 to 618 wide on a 640-wide page; at 150%, 908 to 937 of 974; at 175%, 1064 to 1103 of 1142, where Remote Control takes two lines. About 125 pixels of page remain empty below. Contrast is as on the Speech tab (19.95:1 light, 16.29:1 Aquatic, 15.65:1 Desert).
+The same 680 by 394 dialog with Claude selected. From the top: "Turn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)" (unchecked, T underlined, with the focus), wrapped onto three lines at 100%, the last only "session.)", with its box beside the middle line. Then one row: "Claude chats kept open at once:" with a number box showing 3, and "Hours a Remote Control chat stays online:" with a number box showing 3. Then "Let Claude keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows how far along it is (from the next turn)" (checked, K underlined) on two lines; "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the next turn)" (unchecked) on two lines; and "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" (unchecked) on one line. The long labels wrap to the page's width: at 100% they're 595 to 618 wide on a 640-wide page; at 150%, 908 to 937 of 974; at 175%, 1064 to 1103 of 1142, where Remote Control takes two lines. About 125 pixels of page remain empty below. Contrast is as on the Speech tab (19.95:1 light, 16.29:1 Aquatic, 15.65:1 Desert).
 
 **What looks off:** Nothing. Each check box sits centered beside its label's lines, so the Remote Control box is beside its middle line, as Windows draws a check box with more than one line.
 
 ## settings-api-credits: Settings, API Credits tab
 
-The same 680 by 434 dialog with API Credits selected. Two checked boxes at the top left: "Ask before the first API-credit message in each chat" (B underlined, with the focus) and "Give the cost of each API-credit reply" (V underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+The same 680 by 394 dialog with API Credits selected. Two checked boxes at the top left: "Ask before the first API-credit message in each chat" (B underlined, with the focus) and "Give the cost of each API-credit reply" (V underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
 
 **What looks off:** Mostly empty page, because every page is the height of the Chats page.
 
 ## settings-updates: Settings, Updates tab
 
-The same 680 by 434 dialog with Updates selected. Two checked boxes at the top left: "Check for updates when The Chat Place starts" (D underlined, with the focus) and "Tell me when an update has been installed, with a link to what's new" (T underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+The same 680 by 394 dialog with Updates selected. Two checked boxes at the top left: "Check for updates when The Chat Place starts" (D underlined, with the focus) and "Tell me when an update has been installed, with a link to what's new" (T underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
 
 **What looks off:** Mostly empty page, as on API Credits.
 
@@ -359,25 +357,25 @@ from that session); these pictures are retaken with the next run.
 
 ## sounds: Tools, Sounds
 
-A dialog titled "Sounds", 546 by 633 at 100%. At the top, two check boxes, "Play sounds" and "Disable Windows sound for The Chat Place's notifications" (Mute all sounds left the dialog in #596: Tools, Mute All Sounds is the place for it). Below them, four labeled drop-down lists in a column: Volume (80%), Sound scheme (Glass), Tool sounds play for (The open chat only) and Other sounds play for (The open chat and every chat in the list). Then three buttons side by side, "Scheme Actions...", "Browse Gallery..." and "Sound Tutorial..." (U underlined). Then "Sound events (25 of 25 events have a sound):" over a list filling the middle, its first row "Tool ran: Tick" selected. The list shows about 18 rows ("Tool ran: Tick", "File changed: Write", "Still working: Hum", "Message sent: Send", "Message queued: Hold", "Message steered into the turn: Bend", "Steered message taken: Taken", "Queued message sent: Release", "Queued message removed: Withdraw", "You stopped a turn: Stop", "Reply finished: Rise", "Another chat finished: Low rise", "Agent reply handed on: Pass", "Ask Aside answered: Aside", "Needs you: Call", "Answer sent: Answer", "Turn failed: Fall", "Message not sent: Bump", with "Ask Aside not answered: Aside fall" half shown at the bottom edge) and a vertical scroll bar for the rest ("Ask Aside not answered: Aside fall", "Service trouble: Waver", "Usage or context warning: Alert", "Conversation compacted: Settle", "Message from another session: Knock", "Prompt suggested: Taps", "Reached the end of a list: Edge"). Below it a row with "Sound:" and a drop-down (Tick), then Preview, Choose File... and Remove File..., the last greyed because Tick isn't a file of your own. OK and Cancel at the bottom right. (#250, sound schemes; the remade sounds, 2026-11-07, and Queued message deleted, #581, renamed Queued message removed in #599; Tool sounds play for, Write and Answer sent, #588; Agent reply handed on, #590; no mute check box and the Sound Tutorial button, #596; Prompt suggested, #474; Reached the end of a list, #714)
+A dialog titled "Sounds", 546 by 633 at 100%. At the top, two check boxes, "Play sounds" and "Disable Windows sound for The Chat Place's notifications" (Mute all sounds left the dialog in #596: Tools, Mute All Sounds is the place for it). Below them, four labeled drop-down lists in a column: Volume (80%), Sound scheme (Glass), Tool sounds play for (The open chat only) and Other sounds play for (The open chat and every chat in the list). Then three buttons side by side, "Scheme Actions...", "Browse Gallery..." and "Sound Tutorial..." (U underlined). Then "Sound events (28 of 28 events have a sound):" over a list filling the middle, its first row "Tool ran: Tick" selected. The list shows about 18 rows ("Tool ran: Tick", "File changed: Write", "Still working: Hum", "Message sent: Send", "Message queued: Hold", "Message steered into the turn: Bend", "Steered message taken: Taken", "Queued message sent: Release", "Queued message removed: Withdraw", "You stopped a turn: Stop", "Reply finished: Rise", "Another chat finished: Low rise", "Agent reply handed on: Pass", "Ask Aside answered: Aside", "Needs you: Call", "Answer sent: Answer", "Turn failed: Fall", "Message not sent: Bump", with "Ask Aside not answered: Aside fall" half shown at the bottom edge) and a vertical scroll bar for the rest ("Ask Aside not answered: Aside fall", "Service trouble: Waver", "Usage or context warning: Alert", "Conversation compacted: Settle", "Message from another session: Knock", "Prompt suggested: Taps", "Reached the end of a list: Edge", "Moved into another topic: Open", "Top of a topic: Ceiling", "Bottom of a topic: Floor"). Below it a row with "Sound:" and a drop-down (Tick), then Preview, Choose File... and Remove File..., the last greyed because Tick isn't a file of your own. OK and Cancel at the bottom right. (#250, sound schemes; the remade sounds, 2026-11-07, and Queued message deleted, #581, renamed Queued message removed in #599; Tool sounds play for, Write and Answer sent, #588; Agent reply handed on, #590; no mute check box and the Sound Tutorial button, #596; Prompt suggested, #474; Reached the end of a list, #714)
 
 **What looks off:** Nothing at 100%: every row fits its width and no text is cut off, and "Tool sounds play for:" fits its column; the half-shown last row is the list scrolling, not clipping. The three buttons fit in a row at 100% and 175%, and "Sound Tutorial..." measures black on #FDFDFD (20.6:1), white on #202020 in High Contrast Aquatic (16.3:1), on the #596 run. The labels are black on #F0F0F0 (18.4:1), the drop-downs black on #FDFDFD (20.7:1), the selected row white on #0078D4 (4.5:1) and the other rows black on white (21:1), measured on the #588 run. At 175% (960 by 946) nothing is cut off; the events list shows about 13 rows and scrolls for the rest. High Contrast Aquatic keeps every control visible, the list white on #202020 (16.3:1), the selected row #202020 on aqua #8EE3F0 (11.2:1), the scroll bar drawn with arrows, and Remove File visibly greyed.
 
 ## sounds-own-scheme: Tools, Sounds on a scheme of your own
 
-The same dialog on "Quiet evenings", a scheme of your own. The events label reads "Sound events (4 of 25 events have a sound):". Rows read "Tool ran: Tick (Soft bell)", "Reply finished: Rise (Wood)", "Needs you: Call (Glass)" and "Turn failed: Fall"; the other twenty-one, "Queued message removed", "Agent reply handed on" and "Answer sent" among them, say "None". The third drop-down is labeled "Tool sounds play for". The list scrolls as in sounds. The Sound drop-down shows "Tick (Soft bell)".
+The same dialog on "Quiet evenings", a scheme of your own. The events label reads "Sound events (4 of 28 events have a sound):". Rows read "Tool ran: Tick (Soft bell)", "Reply finished: Rise (Wood)", "Needs you: Call (Glass)" and "Turn failed: Fall"; the other twenty-four, "Queued message removed", "Agent reply handed on" and "Answer sent" among them, say "None". The third drop-down is labeled "Tool sounds play for". The list scrolls as in sounds. The Sound drop-down shows "Tick (Soft bell)".
 
 **What looks off:** Nothing. The longest row ("Message steered into the turn: None") and the drop-down's "Tick (Soft bell)" fit without cutting off. High Contrast Aquatic as in sounds.
 
 ## sound-gallery: Tools, Sounds, Browse Gallery
 
-A 546 by 433 dialog titled "Sound Scheme Gallery". At the top, a status line "2 schemes.". "Sound schemes:" labels a list with two rows: "Rain at Night, by Synthetic Author. 12 of 25 events have a sound." (selected) and "Bright Bells, by Another Author. 15 of 25 events have a sound. Added." "Details:" labels a read-only box below with the selected scheme's description, author and license on two lines. Add, Reload and Close sit at the bottom right.
+A 546 by 433 dialog titled "Sound Scheme Gallery". At the top, a status line "2 schemes.". "Sound schemes:" labels a list with two rows: "Rain at Night, by Synthetic Author. 12 of 28 events have a sound." (selected) and "Bright Bells, by Another Author. 15 of 28 events have a sound. Added." "Details:" labels a read-only box below with the selected scheme's description, author and license on two lines. Add, Reload and Close sit at the bottom right.
 
 **What looks off:** Nothing. Both rows and the details fit at 100% and at 175% (960 by 760). High Contrast Aquatic draws the list, the details box and the buttons in the theme's colors, the selected row in aqua with dark text.
 
 ## sound-tutorial: Help, Sound Tutorial
 
-A 440 by 560 dialog titled "Sound Tutorial", resizable. At the top, two lines of black text on the dialog's light grey: "Arrow to an event and press Space to hear it in the Glass scheme. Change sounds in Tools, Sounds." Below, "Sound events:" (E underlined) labels a white list filling most of the window, with the 25 event names one per row, from "Tool ran" (selected, white on blue, 4.5:1) through "Agent reply handed on" (after "Another chat finished") and "Answer sent" (after "Needs you") to "Message from another session", "Prompt suggested" and "Reached the end of a list". The list is full: the last row sits just above its bottom edge, whole, with no scroll bar (#474, #714; it had empty space below 23 rows). A single Close button sits at the bottom right. Text is black on #f0f0f0 (18.4:1) and on the list's white (21:1). (#250)
+A 440 by 560 dialog titled "Sound Tutorial", resizable. At the top, two lines of black text on the dialog's light grey: "Arrow to an event and press Space to hear it in the Glass scheme. Change sounds in Tools, Sounds." Below, "Sound events:" (E underlined) labels a white list filling most of the window, with the 28 event names one per row, from "Tool ran" (selected, white on blue, 4.5:1) through "Agent reply handed on" (after "Another chat finished") and "Answer sent" (after "Needs you") to "Message from another session", "Prompt suggested", "Reached the end of a list", "Moved into another topic", "Top of a topic" and "Bottom of a topic". 26 rows fit, with a scroll bar for the last two (#780; with 25 the list was just full, #474, #714). A single Close button sits at the bottom right. Text is black on #f0f0f0 (18.4:1) and on the list's white (21:1). (#250)
 
 ## sound-tutorial-from-sounds: Tools, Sounds, Sound Tutorial
 
@@ -387,11 +385,23 @@ The same dialog, opened by Tools, Sounds' Sound Tutorial button, on the Wood sch
 
 **What looks off:** Nothing. Every name fits without cutting off, at 175% too, where the window is 750 by 946 and all 23 rows still show, with no scroll bar. High Contrast Aquatic draws it white on #202020 (16.3:1), the selected row aqua with dark text (11.2:1).
 
-## settings-codex: Settings with Codex automatically included
+## settings-codex, Codex installed
 
-Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 by 419, 15 pixels shorter than settings, because "Include Codex chats (restart required)" is checked and fits one line (Codex is installed), so the Chats page, the tallest, is shorter. Everything below it moves up 15 pixels; the retention box is still 620 by 110 and the button ends 10 pixels above the page's bottom. High Contrast follows the theme as on the other tabs.
+The seventh tab has three checkboxes at the upper left. Include Codex chats is checked and has the focus rectangle. Start new Codex chats read-only and Remember the model and effort for new Codex chats on my ChatGPT subscription are unchecked. The rest of the page is clear. Text is black on #F9F9F9 (19.95:1) and the focus dots are #060606 (19.25:1). In Aquatic the text is white on #202020 (16.29:1) with a #DFDFDF outline (12.23:1). The native light tab frames and inactive button borders remain faint (1.20:1 and 1.35:1).
 
-**What looks off:** Nothing.
+At 150% the window is 1020 by 549. The longest checkbox, Remember the model and effort, fits on one line in 689 by 25 pixels. The three labels and the focus rectangle are fully visible. OK and Cancel are 114 by 36 at the lower right.
+
+## settings-codex-missing, Codex unavailable
+
+The first box is unchecked. A labeled, read-only field 72 pixels high shows the installation instructions. The page keeps the same size. The field has a faint grey Windows border (#ABADB3 on #F9F9F9, 2.13:1). In Aquatic the border is white.
+
+At 150% the installation message fits on one line in the 954 by 108 field. It ends well before the scroll bar.
+
+## new-session-codex-remembered, waiting for the model list
+
+The New Session form has Codex selected at the top. Below Title, Model shows “gpt-5.5 (remembered)”. About models sits below it, then Effort shows “High”. The permissions text and first message fill the lower part of the window. Start and Cancel are at the lower right.
+
+At 150% the window is 1020 by 968. The two choices are 639 by 33 and both values fit. The long test folder extends beyond its field. About permissions shows five complete lines and part of a sixth, with a vertical scroll bar. At 100% all of the permissions text is visible. Light uses black on white (21:1) and faint native field borders (#ABADB3 on #F0F0F0, 1.97:1). Aquatic uses white on #202020 (16.29:1).
 
 ## settings-copilot: Settings once Copilot CLI has a session
 
@@ -414,7 +424,7 @@ single-page Settings before #939, no longer applies.
 
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 
-Since #939, the Speech tab. The same 680 by 434 dialog, with a read-only box (490 by 44) under the Speaking rate row, lined up with the dropdowns, reading "Last announcement not spoken: JAWS is running but refused the text." "Windows notifications:" and its dropdown move down below it and end 12 pixels above the bottom of the page, so the page doesn't scroll (the single page scrolled here). The box is 2 pixels right of the dropdowns (154 against 152), as Windows draws a text box beside a dropdown. In High Contrast the box has a white (Aquatic) or dark (Desert) outline, with the theme's text colors. At 175% everything fits.
+Since #939, the Speech tab. The same 680 by 394 dialog, with a read-only box (490 by 44) under the Speaking rate row, lined up with the dropdowns, reading "Last announcement not spoken: JAWS is running but refused the text." "Windows notifications:" and its dropdown move down below it and end 12 pixels above the bottom of the page, so the page doesn't scroll (the single page scrolled here). The box is 2 pixels right of the dropdowns (154 against 152), as Windows draws a text box beside a dropdown. In High Contrast the box has a white (Aquatic) or dark (Desert) outline, with the theme's text colors. At 175% everything fits.
 
 **What looks off:** Nothing.
 
@@ -426,7 +436,7 @@ This is a 680 by 635 dialog laid out as a two-column form. The labels on the lef
 
 ## github-repos: New Session, From GitHub: your repositories
 
-This is a 720 by 520 dialog. "Search, or type owner/name:" heads a full-width search box with a blue underline (it has focus). "Repositories (3 of 3):" heads a white list 688 by 347 that takes about two thirds of the height. It shows "probe/AIChat: The Chat Place: a reader for Claude Code sessions" (selected), "probe/website: The Idea Place website" and "probe/notes, private: Private notes". Under the list, one line of text gives the folder the repository will be cloned into, a long path ending "...Projects\AIChat, if it isn't there yet." "Use" (default) and "Cancel" are at the bottom right.
+This is a 720 by 520 dialog. "Search your repositories:" heads a full-width search box with a blue underline (it has focus). "Repositories (3 of 3):" heads a white list 688 by 347 that takes about two thirds of the height. It shows "probe/AIChat: The Chat Place: a reader for Claude Code sessions" (selected), "probe/website: The Idea Place website" and "probe/notes, private: Private notes". Under the list, one line says "For any other repository, type owner/name in the search box.", and the next gives the folder the repository will be cloned into, a long path ending "...Projects\AIChat, if it isn't there yet." "Use" (default) and "Cancel" are at the bottom right.
 
 **What looks off:** The list is mostly empty with three rows, and private repositories are marked only by the word "private" in the row. Nothing else.
 
@@ -450,7 +460,7 @@ This is a 700 by 540 dialog. "Request:" heads a large read-only box (668 by 340,
 
 ## question: Claude asks questions (one choice and several choices)
 
-This is a 700 by 591 dialog. At the top, "Question:" labels a read-only box 671 pixels wide and 120 tall, with the focus (a caret at its start). It holds both questions in full, one per line: "Branch: Which name should the release branch use?" and "Checks: Which checks should run first?" (#415). Below it, the first framed group, titled "Branch: Which name should the release branch use?", holds three radio buttons, "release/0.2: Matches the last release", "v0.2-prep: Shorter" and "Other (type below)", with a full-width text box below them, 646 by 50: room for two or three lines, with a scroll bar, as Enter starts a new line in it (#591). The second framed group, "Checks: Which checks should run first?", holds four unchecked check boxes (Unit tests, Smoke test, Lint, Other (type below)) and its own box of the same size. The boxes look as the one-line boxes did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1). "Send Answers" (default), "Don't Answer" and "Answer Later" sit at the bottom right. Label contrast is measured at 18.43:1 in light (#000000/#F0F0F0), 16.29:1 in High Contrast Aquatic (#FFFFFF/#202020) and 15.65:1 in Desert (#202020/#FFFAEF).
+This is a 700 by 591 dialog. At the top, "Question:" labels a read-only box 671 pixels wide and 120 tall, with the focus (a caret at its start). It holds both questions in full, one per line: "Branch: Which name should the release branch use?" and "Checks: Which checks should run first?" (#415). Below it, the first framed group, titled "Branch" (only the short name since 0.6.9), holds three radio buttons, "release/0.2: Matches the last release", "v0.2-prep: Shorter" and "Other (type below)", with a full-width text box below them, 646 by 50: room for two or three lines, with a scroll bar, as Enter starts a new line in it (#591). The second framed group, "Checks", holds four unchecked check boxes (Unit tests, Smoke test, Lint, Other (type below)) and its own box of the same size. The boxes look as the one-line boxes did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1). "Send Answers" (default), "Don't Answer" and "Answer Later" sit at the bottom right. Label contrast is measured at 18.43:1 in light (#000000/#F0F0F0), 16.29:1 in High Contrast Aquatic (#FFFFFF/#202020) and 15.65:1 in Desert (#202020/#FFFAEF).
 
 **What looks off:** Nothing. The Question box has room to spare for two short questions; it's sized for the text a chat writes before asking. At 175% it stays inside the dialog, with the buttons in view.
 
@@ -870,6 +880,12 @@ A small dialog, 506 by 197 in the picture, titled "Reply to Fix the flaky upload
 
 **What looks off:** Nothing.
 
+## yes-no: A Yes or No question, Delete Session Permanently (#774)
+
+A small dialog, 466 by 122 in the picture, titled "Delete Session Permanently". Two lines ask 'Delete "Visual probe" permanently? Its conversation (Claude Code's transcript) is deleted from this computer and can't be brought back.' "Yes" and "No" are at the bottom right. No has the focus and is the default, outlined in blue. All the text shows whole, black on light gray. Every Yes or No question in the app is this dialog with other words. Seen in light at 100% on a GitHub Windows machine at commit 59e97a77; not yet in High Contrast.
+
+**What looks off:** Nothing.
+
 ## express-reply: Express, R: the reply box for one chat (#737)
 
 A 546 by 313 dialog titled "Reply to Visual probe (Claude)". The same words label a multi-line text box, with its caret at the start and a scroll bar, filling most of the dialog. Under the box, on a line of its own at the left, "Ctrl+Enter sends. Enter starts a new line." in the standard label font (#834; the box is 24 pixels shorter to make room). Send (default, S underlined) and Cancel are at the bottom right. Seen in light-100 and hc-aquatic-100 at commit 3483f7ee; in High Contrast Aquatic the box and buttons are white-outlined on near-black. Measured contrast of the line under the box: #000000 on #F0F0F0 18.4:1 in light, #FFFFFF on #202020 16.3:1 in High Contrast Aquatic.
@@ -887,6 +903,12 @@ This is a 700 by 560 dialog titled "Send Reply to Another Chat: Codex history pr
 This is a small 346 by 153 dialog. The line "New name for Visual probe:" sits above a text box 300 wide holding "Visual probe", which is selected in blue. A thin divider line runs below it, and then "OK" and "Cancel" sit at the bottom right.
 
 **What looks off:** It is the only dialog with a divider line above its buttons, and its text box is inset 17 pixels, while other dialogs use 10. These are minor differences from the app's own dialogs.
+
+## rename-other: Rename Session on a Claude desktop app session (#1003; probe run 2026-12-26, light-100 and hc-aquatic-100)
+
+The same dialog as rename, 683 by 169 to fit its longer text. Two lines are above the box: "It shows only in The Chat Place; the Claude desktop app keeps its own name for it. Leave it empty to go back to that name." and, under it, "New name for Fix the flaky upload test:". The box is as wide as the longer line and holds "Fix the flaky upload test", all of it selected. A thin line, then OK (the default) and Cancel at the bottom right. The colors are as in rename-topic.
+
+**What looks off:** Nothing.
 
 ## main-empty: Main window with no sessions at all (a first run)
 
@@ -1089,7 +1111,7 @@ problems in either picture. No new visual defect was found.
 
 ## restore-chooser: Restore from Backup, choosing chats (#450)
 
-The 666 by 513 Restore from Backup chooser. At the top, a read-only box with the backup's description: "Restore 4 chats from SURFACEPRO7, backed up on 31 October 2026 at 09:00? Claude 3, Codex 1.", a blank line, then what restored chats are, wrapped to four lines with a scroll bar. Below it, "Chat list (Space switches Restore and Skip):" over a list filling most of the dialog: four rows, the first selected, each starting "Restore:" or "Skip:" (the third is "Skip: Release notes for 0.3.3, Codex, AIChat, last active 28 October 2026"). Select All and Select None at the bottom left; "Restore 3 Chats" (the default) and Cancel at the bottom right. Nothing is cut off or overlapping.
+The 666 by 513 Restore from Backup chooser. At the top, "About this backup:" (its B underlined, since 0.6.9) labels a read-only box with the backup's description: "Restore 4 chats from SURFACEPRO7, backed up on 31 October 2026 at 09:00? Claude 3, Codex 1.", a blank line, then what restored chats are, wrapped to four lines with a scroll bar. Below it, "Chat list:" over a list filling most of the dialog, with "Space switches a chat between Restore and Skip." under it: four rows, the first selected, each starting "Restore:" or "Skip:" (the third is "Skip: Release notes for 0.3.3, Codex, AIChat, last active 28 October 2026"). Select All and Select None at the bottom left; "Restore 3 Chats" (the default) and Cancel at the bottom right. Nothing is cut off or overlapping.
 
 Text is black on white (21:1), the label black on #F0F0F0 (18.4:1), and the selected row white on #0078D4 (4.5:1). In High Contrast Desert, rows are #3D3D3D on cream (10.4:1), the selected row cream on rust brown (#FFFAEF on #903909, 7.3:1), and the default button #FFF5E3 on #903909 (7.0:1).
 
@@ -1138,11 +1160,9 @@ not mark that defect fixed.
 of the 668 by 211 list: The Chat Place session tools, then, selected, "Codex has no connected
 tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says
 how to add one." That row is wider than the list, which cuts it off after "says how to" at
-100% (inside "add" at 175%), with a horizontal scroll bar below. The buttons are as in
-codex-tools, every label whole. Details starts with the row's whole text, on two lines, then a
-blank line, four lines on where Codex's tools come from and what to do after adding one, a blank line
-and the note. The note's last line ("you.") is cut through by the box's bottom edge at 100%, and so is the
-line of it ending "...it's declined for you." at 175%; the box has a vertical scroll bar.
+100% (inside "add" at 175%), with a horizontal scroll bar below. Change Tool sits between Reconnect and Refresh. Details starts
+with the whole selected row. The last visible line of the note, ending in "it's declined
+for you.", sits partly below the edge of the scrolling box at 100%.
 In Light, text is black on white (21:1), the selected row white on #0078D4 (4.53:1) and button text
 black on #FDFDFD (20.65:1), the same at 175%. In High Contrast Aquatic, text and button labels are
 white on #202020 (16.29:1) and the selected row is #263B50 on #8EE3F0 (7.89:1). Its dotted focus
@@ -1224,7 +1244,7 @@ by the passing text-contrast measurements above.
 
 ## export-chats: Export Chats, choosing chats and a format (#461)
 
-The 666 by 513 Export Chats dialog, made from the same chooser as Restore from Backup. At the top, a read-only box: "5 chats in the session list's current view, newest first. Choose the ones to export and the format; the folder comes next. Each chat becomes its own file, and no file is ever replaced.", wrapped to two lines. Below it, "Chat list (Space switches Export and Skip):" over a list filling most of the dialog: five rows, the first selected, the first and third starting "Export:" and the rest "Skip:" (the fourth is "Skip: Try plan mode, GitHub Copilot CLI, AIChat, last active 28 October 2026"). Under the list, "Format:" and a Markdown choice box. Select All and Select None at the bottom left; "Export 2 Chats" (the default) and Cancel at the bottom right. Nothing is cut off or overlapping.
+The 666 by 513 Export Chats dialog, made from the same chooser as Restore from Backup. At the top, "About this export:" (its x underlined, since 0.6.9) labels a read-only box: "5 chats in the session list's current view, newest first. Choose the ones to export and the format; the folder comes next. Each chat becomes its own file, and no file is ever replaced.", wrapped to two lines. Below it, "Chat list:" over a list filling most of the dialog, with "Space switches a chat between Export and Skip." under it: five rows, the first selected, the first and third starting "Export:" and the rest "Skip:" (the fourth is "Skip: Try plan mode, GitHub Copilot CLI, AIChat, last active 28 October 2026"). Under the list, "Format:" and a Markdown choice box. Select All and Select None at the bottom left; "Export 2 Chats" (the default) and Cancel at the bottom right. Nothing is cut off or overlapping.
 
 Text is black on white (21:1), the labels black on #F0F0F0 (18.4:1), and the selected row white on #0078D4 (4.5:1). In High Contrast Desert, the heading, labels and Format box are #202020 on cream (15.7:1), rows #3D3D3D on cream (10.4:1), the selected row cream on rust brown (#FFFAEF on #903909, 7.3:1), and the default button #FFF5E3 on #903909 (7.0:1).
 
@@ -1270,7 +1290,7 @@ A 680 by 522 dialog titled "trip-planner asks: Visual probe". The probe's form h
 
 ## elicitation-url: A connected tool asks you to open a web page (#468)
 
-A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a read-only box, 648 by 60, with the text cursor in it and two lines: "Opens example.com" and "https://example.com/sign-in?session=probe". "Message:" heads a second read-only box, 648 by 178, with "Open this page to finish signing in." Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
+A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a read-only box, 648 by 44, with the host and address on one line, "Opens example.com: https://example.com/sign-in?session=probe". "Message:" heads a second read-only box, 648 by 194, with "Open this page to finish signing in." Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
 
 **What looks off:** The Message box is mostly empty for one line.
 
@@ -1524,8 +1544,159 @@ A small dialog, 464 by 266, titled "Set Starting Balance". Three labeled fields 
 
 Retaken at bb421183 with the access key moved from "&Start date" to "Start &date"; nothing else changed.
 
-## usage-spending: Usage and Spending (#970, #976; probe run 2026-12-22 at 7a0a6721, light-100 and hc-aquatic-100)
+## usage-spending: Usage and Spending (#970, #976; #996, light-100 and hc-aquatic-100)
 
-A dialog about 871 by 420, titled "Usage and Spending". A label, "Usage and spending:", sits above a list that fills most of the dialog (839 wide). The list has 14 rows, grouped under plain heading rows: "Claude plan" (selected, with its 5-hour and weekly limits), "Claude API credits" (spent today, in the last 7 days, since the total was reset, left of the $20.00 limit, and the starting balance), "Codex plan" (its 5-hour limit, read six hours ago, so longer ago than its window: "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.") and "GitHub Copilot" (chat messages and premium requests). Reset dates read month first ("resets on March 1 at 9:00 AM"). The longest row, "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.", is shown in full, ending about 20 pixels short of the list's right edge. Four buttons sit at the bottom right: "Check Claude now", "Set Starting Balance...", "Refresh" and "Close" (the default). Light is black on white rows (21:1), with the selected row white on blue (4.53:1) and buttons 20.7:1. High Contrast Aquatic is white on near-black (16.3:1), the selected row and Close dark on light aqua (7.9:1 and 11.2:1), and the yellow title bar 10.0:1. No layout problems were flagged.
+A dialog about 871 by 420, titled "Usage and Spending". A label, "Usage and spending:", sits above a list that fills most of the dialog (839 wide). The list has 14 rows, grouped under plain heading rows: "Claude plan" (selected, with its 5-hour and weekly limits), "Claude API credits" (spent today, in the last 7 days, since the total was reset, left of the $20.00 limit, and the starting balance), "Codex plan" (its 5-hour limit, read six hours ago, so longer ago than its window: "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.") and "GitHub Copilot" (chat messages and premium requests). Reset dates read month first ("resets on March 1 at 9:00 AM"). The longest row, "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.", is shown in full, ending about 20 pixels short of the list's right edge. Five buttons sit at the bottom right. They are "Check Claude now", "Check Codex now", "Set Starting Balance...", "Refresh" and "Close" (the default). Light is black on white rows (21:1), with the selected row white on blue (4.53:1) and buttons 20.7:1. High Contrast Aquatic is white on near-black (16.3:1), the selected row and Close dark on light aqua (7.9:1 and 11.2:1), and an inactive grey title bar in the new capture. No layout problems were flagged.
+
+At 150% the window is 1301 by 630 and the list is 1263 by 488. The Starting balance row leaves 39 pixels before the right border and the Codex row leaves 58. All five buttons fit. Check Codex now is 174 by 36. The selected row is white on #0078D4 (4.53:1). The native secondary button borders remain faint (#D0D0D0 against #F0F0F0, 1.35:1).
 
 **What looks off:** Nothing. The earlier run's cut-off Starting balance row (the list was 728 wide) is fixed. The stale Codex row (#976) is the second longest and ends well inside the list.
+
+## main-topics: A chat with two topics (#780; probe run 2026-12-26 at eb5d149 on GitHub's Windows, light-100)
+
+The main window with the usual layout: the session list on the left, the messages and the reply box on the right. The messages list has six rows. The first is "Topic 1: Where is the log kept? Started December 26.", followed by a question and its answer. The fourth is "Topic 2: Can the new mail sound be turned off? Started December 26.", followed by its own question and answer. The topic rows use the same font, size and indent as the messages around them. Under the list, the reply box's label says which topic it's for: "Your message to topic 2: Can the new mail sound be…", cut at a word, on one line about half as wide as the box.
+
+Text is black on white (21:1) and the selected row white on #0078D4 (4.5:1). In High Contrast Aquatic (run of 2026-12-25), text is white on #202020 (16.3:1) and the selected row is light aqua with near-black text (7.9:1 measured, with smoothed text).
+
+**What looks off:** Nothing is cut off or overlapping. A topic row is told from a message only by its words.
+
+## main-topic-reply: The reply box for an earlier topic (#780; probe run 2026-12-26 at eb5d149 on GitHub's Windows, light-100)
+
+As main-topics, with topic 1 renamed "Where the log is kept, and how to send it to support". Its row is selected, and says the whole name. The text cursor is in the empty reply box, whose label reads "Your message to topic 1: Where the log is kept, and how…". Send, Stop, Commands and Attach Files are under it, where they always are.
+
+**What looks off:** Nothing. The label has room for its longest name. In High Contrast (2026-12-26) the text is white on dark grey, the selected row dark on light blue, and nothing is cut off.
+
+## new-topic: Chat, Topics, New Topic (#780; probe run 2026-12-26 at eb5d149 on GitHub's Windows, light-100)
+
+A small dialog, 332 by 146, titled "New Topic". "Topic name:" is above a text box holding "Topic 2", all of it selected, white on blue, with a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right.
+
+**What looks off:** Nothing. In High Contrast (2026-12-26) the selected name is dark on light blue, and both buttons have a border.
+
+## go-to-topic: Chat, Topics, Go to Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
+
+A small dialog, 453 by 189, titled "Go to Topic". The label "Topics:" is above a list, 407 by 49, with one row for each topic, worded as in the messages list. The topic you're in, Topic 2, is selected, with a thin dotted focus outline. A thin line runs under the list, with OK (the default) and Cancel at the bottom right. The colors match the main window's, and High Contrast Aquatic fills OK with light aqua.
+
+**What looks off:** Nothing is cut off. The list is three rows tall and shows a grayed scroll bar when both topics already fit.
+
+## rename-topic: Chat, Topics, Rename Topic (#780, #1003; probe run 2026-12-26 at 34cf12e0, light-100 and hc-aquatic-100)
+
+A small dialog, 346 by 169, titled "Rename Topic". Two lines, "Leave it empty to use its first message." and under it "New name for topic 2:", are above a text box, 300 wide, holding "Can the new mail sound be turned off?", all of it selected. In light colors the box has a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right. The label is black on #F0F0F0 (18.4:1) and the selected text white on #0078D4 (4.5:1); in High Contrast Aquatic they are white on #202020 (16.3:1) and dark blue on light aqua (7.9:1).
+
+**What looks off:** Nothing.
+
+## Codex workflows (2026-11-25, #729)
+
+The light and High Contrast Aquatic pictures at 100% were captured in the Windows
+VM. All eight pictures have zero measured clipping, overlap or outside-window
+problems. The independent review opened every picture, changed baseline and diff.
+
+**main-codex-queue-edited:** The main window retains the session list on the left,
+messages at upper right and reply box below. The queued row has gone; its returned
+request appears above the previous draft in the 574 by 120 reply box, separated by a
+blank line. The caret is at the start of the request. The Messages heading gives the
+chat name. The selected reply shows formatted text without Markdown heading marks.
+The running status remains visible. The owned-chat picture has the same layout;
+compared with its baseline the menus include Session, Chat and Tools, session text
+mentions subscription and Attach Files has a different mnemonic.
+
+**codex-tool-approval:** Message fills most of the dialog above Send, Decline and
+Answer Later at lower right. It shows the server and tool name, the complete JSON
+arguments, and “Your answer covers this call only.” The Send button has the default
+blue outline in light and cyan in High Contrast. Nothing overlaps or is clipped.
+
+**codex-tools:** The existing list and lower Details box retain their positions.
+The note adds that an off tool can be signed in and an enabled tool should be
+reconnected afterward; its extra lines fit fully.
+
+Measured normal text is black on white, 21:1, or black on #F0F0F0, 18.43:1.
+Light selected white text on #0078D4 is 4.53:1. High Contrast uses white on
+#202020, 16.29:1, selected #202074 on #8EE3F0, 9.47:1, and cyan focus against
+dark, 11.17:1. All four High Contrast pictures pass the checklist. All four
+light pictures retain the existing native text-control border #ABADB3 against
+white, 2.24:1 (1.97:1 against dialog gray), below the 3:1 border criterion.
+Accepting these baselines records the reviewed layout, without claiming this
+existing contrast defect is fixed.
+
+## codex-tools-apps-unavailable: Connected Tools when Codex can't list apps (#729)
+
+A 686 by 533 dialog titled "Connected Tools: Codex review". "Connected tools:" heads a list of
+three rows: "project-notes: connected, configured Codex MCP server, 1 tool", "reference-search:
+off for this chat, configured Codex MCP server", and the selected "Apps unavailable: Codex timed
+out while listing apps. This does not mean your account has no apps. Press Refresh to try
+again." The last row is longer than the list, so a horizontal scroll bar shows under it, as in
+other lists with long rows. Under the list, left to right: Sign In, Reconnect, "Change Tool"
+(the button that reads "Copy with Tool On" or "Off" for a real tool; neutral for this row) and
+Refresh, with Close at the right. "Details:" heads a read-only box with the whole message, then
+the usual paragraph about turning tools on or off in a Codex chat. Seen in light-100 and
+hc-aquatic-100 at commit 730f3cb4; in High Contrast Aquatic the selected row is aqua with dark
+text and everything else white on near-black.
+
+**What looks off:** Nothing beyond the long row's scroll bar.
+
+## codex-tools-more-apps: Connected Tools with the ChatGPT apps not connected as one row (#729)
+
+The same 700 by 540 dialog, "Connected Tools: Codex review", in the same layout. The
+"Connected tools:" list takes the top half and shows five rows: "project-notes: connected,
+configured Codex MCP server, 1 tool", "reference-search: off for this chat, configured Codex MCP
+server", "Project documents: off for this chat, Codex app", "Trail maps: off for this chat, Codex
+app", and, selected, "More ChatGPT apps: 5,022 more aren't connected to your account. To use one,
+connect it in ChatGPT's settings, under Apps, then press Refresh here." That last row is wider
+than the list, so it runs to the list's right edge and a horizontal scroll bar shows under the
+rows, as on the apps-unavailable screen. Under the list, left to right: Sign In, Reconnect, Change
+Tool (the neutral label for an information row) and Refresh, with Close at the right. "Details:"
+heads a read-only box that fills the lower half: the whole More ChatGPT apps sentence, a blank
+line, then the paragraph about turning tools on or off in a Codex chat. Nothing is cut off apart
+from the scrolled row, and nothing overlaps.
+
+Measured at commit 27f691a9: light text is black on white (21:1) in the list and Details, and on
+#F0F0F0 (18.43:1) for the labels; button text is black on #FDFDFD (20.65:1); the selected row is
+white on #0078D4 (4.53:1). The list's border is #828790 on #F0F0F0 (3.17:1). High Contrast Aquatic
+has white on #202020 (16.29:1) for all text and buttons, the selected row #202020 on aqua #8EE3F0
+(11.17:1), and #A6A6A6 borders (6.69:1).
+
+**What looks off:** The light Details box keeps the native text-box border, #ABADB3 on #F0F0F0
+(1.97:1), below 3:1; this is the native-border limitation tracked in
+[#532](https://github.com/TheIdeaPlace/AIChat/issues/532), not something this screen adds.
+
+## codex-tools-read-only: Connected Tools in a Codex chat started elsewhere (#729)
+
+The 700 by 540 "Connected Tools: Codex review" dialog for a chat started in another Codex client.
+The "Connected tools:" list takes the top half with two rows: "project-notes: configured Codex MCP server"
+(selected) and "everything: configured Codex MCP server".
+Under the list, left to right: Sign In, Reconnect and Refresh, with Close at the right. There's no
+Turn Off for This Chat (or Copy with Tool) button: a chat started elsewhere can't change its tools
+here, so the button is hidden and Refresh moves up beside Reconnect (#729's acceptance test).
+"Details:" heads a read-only box with the selected row, a blank line, and the read-only note: the
+chat wasn't started in The Chat Place, so its tools can't be changed here and how each server is
+doing isn't shown; Sign In connects your account without changing the chat's tools. Nothing is cut
+off and nothing overlaps.
+
+Measured at commit f934d4f9: list and Details text black on white (21:1), button text black on
+#FDFDFD (20.65:1), the selected row white on #0078D4 (4.53:1). High Contrast Aquatic: white on
+#202020 (16.29:1) for text and buttons, the selected row #263B50 on aqua #8EE3F0 (7.89:1).
+
+**What looks off:** Nothing new; the light Details box's native border is the #532 limitation.
+
+## codex-tools-sign-in: Connected Tools' Sign In asks before opening a page (#598, #729)
+
+A 680 by 380 dialog titled "Sign In to project-notes", the question Sign In asks before it opens a
+server's sign-in page. "Address:" heads a white read-only box, 648 by 44: one line of text over a
+sideways scroll bar. The line starts with "Opens notes.example:
+https://notes.example/authorize?response_type=code&client_id=probe-client&redirect_uri=http%…"
+running past its right edge. The screenshot does not show the caret. "Message:" heads a second read-only box, 648 by 194: "Open in Browser opens the
+address above, where you sign in to project-notes. Decline leaves it unopened." At the bottom
+right: Open in Browser and Decline (the default, outlined in blue). There's no Answer Later:
+nothing waits on this answer, and Escape declines.
+
+Measured at commit 3a47d696: Address and Message text black on white (21:1). High Contrast
+Aquatic: white on #202020 (16.29:1), and Decline filled aqua #8EE3F0 with #263B50 text (7.89:1).
+
+**What looks off:** Nothing; a long address runs past the box's right edge, and the scroll bar,
+Home and End reach it all.
+
+## openai-unpriced-confirm, API credits warning (#729)
+
+The 600 by 340 window has a 560 by 230 read-only box with two paragraphs on price and
+allowance. Cancel is the default at the lower right, beside Send on API credits. Light uses
+black on white (21:1). Aquatic uses white on #202020 (16.29:1). The light field border is
+#ABADB3 against #F0F0F0 (1.97:1). The inactive button border is #D0D0D0 (1.35:1).

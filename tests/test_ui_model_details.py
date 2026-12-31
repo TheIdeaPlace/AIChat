@@ -37,6 +37,81 @@ def test_refresh_preserves_selection_effort_permissions_and_form(frame):
         dialog.Destroy()
 
 
+@pytest.mark.parametrize("failed_read", [False, True])
+def test_remembered_codex_choice_can_start_before_a_successful_read(frame, tmp_path, failed_read):
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "saved-model"
+    frame.speech.codex_last_effort = "high"
+    callbacks = []
+    with NewSessionDialog(frame, str(tmp_path), providers=("codex",), provider="codex",
+                          load_models=callbacks.append, message="Review the changes") as dialog:
+        assert pump(lambda: len(callbacks) == 1)
+        if failed_read:
+            callbacks[0](None, True)
+        assert dialog.model.GetStringSelection() == "saved-model (remembered)"
+        assert dialog.effort_choice.GetStringSelection() == "High"
+        assert dialog._model_info_choices()[1].model == "saved-model"
+        assert dialog.values()[-1] == "saved-model" and dialog.effort() == "high"
+        dialog._on_ok(None)
+        assert dialog.GetReturnCode() == wx.ID_OK
+
+
+def test_codex_catalog_replaces_remembered_entry_and_respects_a_new_choice(frame):
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "saved"
+    frame.speech.codex_last_effort = "high"
+    with new(frame) as dialog:
+        dialog._set_codex_models(None, True)
+        dialog._set_codex_models(catalog("another", "saved"), False)
+        assert dialog.model.GetStringSelection() == "saved"
+        assert dialog.effort() == "high"
+        assert len(dialog.model.GetStrings()) == 3  # default and two live choices
+        dialog._set_codex_models(catalog("another"), False)
+        assert dialog.model.GetSelection() == wx.NOT_FOUND
+        dialog._set_codex_models(None, True)
+        assert dialog.model.GetSelection() == wx.NOT_FOUND
+    with new(frame) as dialog:
+        dialog.model.SetSelection(0)
+        dialog._on_model()
+        dialog._set_codex_models(catalog("saved"), False)
+        assert dialog._model_id() == "" and dialog.effort() == ""
+
+
+@pytest.mark.parametrize("made", [False, True])
+def test_late_codex_list_during_worktree_creation(frame, tmp_path, monkeypatch, made):
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import WORK_IN_WORKTREE
+
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "saved"
+    frame.speech.codex_last_effort = "high"
+    with NewSessionDialog(frame, str(tmp_path), providers=("codex",), provider="codex",
+                          message="Review the changes", openai_key=True) as dialog:
+        dialog.work_in.SetSelection(WORK_IN_WORKTREE)
+        monkeypatch.setattr(dialog, "make_worktree", lambda: setattr(dialog, "_making", True))
+        monkeypatch.setattr(dialog, "_warn", lambda *args: None)
+        dialog._on_ok(None)
+        assert dialog._making
+        if made:
+            dialog.charge.SetSelection(1)
+            dialog._on_charge()
+        dialog._set_codex_models(catalog("another"), False)
+        if made:
+            dialog.charge.SetSelection(0)
+            dialog._on_charge()
+        dialog._on_provider()  # a delayed saved-rules callback redraws the form
+        assert dialog._model_id() == "saved" and dialog.effort() == "high"
+        result = SimpleNamespace(folder=tmp_path, said=lambda: "Made worktree.") if made else None
+        dialog._worktree_made(result, "" if made else "Worktree failed.")
+        if made:
+            assert dialog.GetReturnCode() == wx.ID_OK
+            assert dialog.values()[-1] == "saved" and dialog.effort() == "high"
+        else:
+            assert dialog.GetReturnCode() != wx.ID_OK
+            assert dialog.model.GetSelection() == wx.NOT_FOUND
+            assert "another" in dialog.model.GetStrings()
+
+
 def test_removed_model_requires_explicit_replacement(frame, monkeypatch):
     dialog = new(frame)
     try:

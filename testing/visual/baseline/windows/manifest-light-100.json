@@ -225,7 +225,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -561,11 +561,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    419
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings, Chats tab, with Codex automatically included"
+   "about": "Settings, Codex tab, with Codex automatically included"
   },
   "codex-new": {
    "kind": "dialog",
@@ -1065,7 +1065,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    459
+    419
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1233,7 +1233,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    432
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1434,6 +1434,90 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Codex MCP selection through explicitly authorised copies"
+  },
+  "main-codex-queue-edited": {
+   "kind": "window",
+   "png": "main-codex-queue-edited-light-100.png",
+   "json": "main-codex-queue-edited-light-100.json",
+   "title": "Codex history preview — The Chat Place",
+   "class": "MainFrame",
+   "size": [
+    1000,
+    720
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "A queued Codex message returned to its draft without stopping the turn"
+  },
+  "codex-tool-approval": {
+   "kind": "dialog",
+   "png": "codex-tool-approval-light-100.png",
+   "json": "codex-tool-approval-light-100.json",
+   "title": "project-notes asks: Codex review",
+   "class": "ElicitationDialog",
+   "size": [
+    680,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex tool-call consent with exact arguments and a one-time answer"
+  },
+  "codex-tools-apps-unavailable": {
+   "kind": "dialog",
+   "png": "codex-tools-apps-unavailable-light-100.png",
+   "json": "codex-tools-apps-unavailable-light-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools when Codex couldn't list apps"
+  },
+  "codex-tools-more-apps": {
+   "kind": "dialog",
+   "png": "codex-tools-more-apps-light-100.png",
+   "json": "codex-tools-more-apps-light-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools with the ChatGPT apps not set up as one row"
+  },
+  "codex-tools-read-only": {
+   "kind": "dialog",
+   "png": "codex-tools-read-only-light-100.png",
+   "json": "codex-tools-read-only-light-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools in a chat started elsewhere"
+  },
+  "codex-tools-sign-in": {
+   "kind": "dialog",
+   "png": "codex-tools-sign-in-light-100.png",
+   "json": "codex-tools-sign-in-light-100.json",
+   "title": "Sign In to project-notes",
+   "class": "ElicitationDialog",
+   "size": [
+    680,
+    380
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Connected Tools' Sign In asks before opening a sign-in page"
   },
   "codex-commands": {
    "kind": "dialog",
@@ -2093,6 +2177,20 @@
    "problems": [],
    "about": "OpenAI Usage with estimated maximum and unknown spending"
   },
+  "openai-unpriced-confirm": {
+   "kind": "dialog",
+   "png": "openai-unpriced-confirm-light-100.png",
+   "json": "openai-unpriced-confirm-light-100.json",
+   "title": "Send with price unknown?",
+   "class": "UnpricedApiDialog",
+   "size": [
+    600,
+    340
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Mandatory price-unknown warning, Cancel default"
+  },
   "main-suggestion": {
    "kind": "window",
    "png": "main-suggestion-light-100.png",
@@ -2381,7 +2479,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2395,7 +2493,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2409,7 +2507,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2423,7 +2521,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2437,7 +2535,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2470,6 +2568,90 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Tools, Usage and Spending with every provider's figures"
+  },
+  "settings-codex-missing": {
+   "kind": "dialog",
+   "png": "settings-codex-missing-light-100.png",
+   "json": "settings-codex-missing-light-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    394
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, installing Codex"
+  },
+  "new-session-codex-remembered": {
+   "kind": "dialog",
+   "png": "new-session-codex-remembered-light-100.png",
+   "json": "new-session-codex-remembered-light-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session with remembered Codex model and effort while the list loads"
+  },
+  "main-topics": {
+   "kind": "window",
+   "png": "main-topics-light-100.png",
+   "json": "main-topics-light-100.json",
+   "title": "Support desk — The Chat Place",
+   "class": "MainFrame",
+   "size": [
+    1000,
+    720
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "A chat with two topics, each under a row of its own"
+  },
+  "go-to-topic": {
+   "kind": "dialog",
+   "png": "go-to-topic-light-100.png",
+   "json": "go-to-topic-light-100.json",
+   "title": "Go to Topic",
+   "class": "SingleChoiceDialog",
+   "size": [
+    453,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Go to Topic: a chat's topics in a list"
+  },
+  "rename-topic": {
+   "kind": "dialog",
+   "png": "rename-topic-light-100.png",
+   "json": "rename-topic-light-100.json",
+   "title": "Rename Topic",
+   "class": "TextEntryDialog",
+   "size": [
+    346,
+    169
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Rename Topic: a new name for one"
+  },
+  "rename-other": {
+   "kind": "dialog",
+   "png": "rename-other-light-100.png",
+   "json": "rename-other-light-100.json",
+   "title": "Rename Session",
+   "class": "TextEntryDialog",
+   "size": [
+    683,
+    169
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Rename Session on a Claude desktop app session"
   }
  },
  "seconds": 278.6,

@@ -17,11 +17,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional
+from typing import TYPE_CHECKING, Callable, Iterable, List, Optional
 
 from .export import message_moment
 from .transcript import Transcript, TranscriptReader
 from .ui_text import markdown_as_text
+
+if TYPE_CHECKING:
+    from .favorites import FavoriteMessage
 
 #: Enough to choose from; past it the list says there were more.
 MAX_RESULTS = 500
@@ -53,6 +56,9 @@ class Match:
     snippet: str
     #: The message's place among the session's messages, oldest first.
     index: int = 0
+    #: The favorite message it stands for (#312), found in the chat by that
+    #: rather than by ``index``, which is only its place when it was searched.
+    favorite: Optional["FavoriteMessage"] = None
 
     def row(self, now: Optional[datetime] = None) -> str:
         """"Build, Claude, yesterday 10:42: …the database migration ran…"."""

@@ -195,6 +195,11 @@ class SessionController:
         backend = self._providers.get(provider)
         return not self._closed and backend is not None and bool(getattr(backend, "can_create", lambda: False)())
 
+    def plan_check(self, provider):
+        """A worker action for an enabled subscription, independent of any chat."""
+        if not self._closed:
+            return getattr(self._providers.get(provider), "check_plan", None)
+
     def usage_lines(self, session):
         backend = self._provider(session)
         method = getattr(backend, 'usage_lines', None)
@@ -258,7 +263,7 @@ class SessionController:
         return provider.session_tool_owner(caller) if provider is not None else None
 
     def owned_action(self, action, record, *args, **kwargs):
-        if action not in ("prepare", "reopen", "send", "steer", "steer_queued", "stop", "answer", "ready", "prepare_policy", "finish_policy",
+        if action not in ("prepare", "reopen", "send", "steer", "steer_queued", "take_queued", "stop", "answer", "ready", "prepare_policy", "finish_policy",
                           "chat_rule_candidate", "allow_for_chat", "chat_rules", "remove_chat_rule", "review_history",
                           "recover", "set_model", "set_mode", "set_auto", "restart_warning", "restart",
                           "prepare_settings", "prepare_mode", "prepare_chat_options", "feature", "delete", "api_billing",

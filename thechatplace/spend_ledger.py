@@ -674,7 +674,8 @@ class SpendLedger:
         return (chat_id in totals.chat_all_time or chat_id in totals.by_chat
                 or any(e.chat_id == chat_id for e in reservations.values()))
 
-    def rename_chat(self, old_id: str, new_id: str, api_chat: bool = True) -> None:
+    def rename_chat(self, old_id: str, new_id: str, api_chat: bool = True,
+                    keep_baseline: bool = False) -> None:
         """Claude Code gave the chat ``old_id`` the id ``new_id`` (#663;
         own_store.rename_id): its spending and its baseline go with it, so
         Usage doesn't list it under chats no longer listed. The ledger gets
@@ -682,7 +683,12 @@ class SpendLedger:
         already names, so a subscription chat's rename never makes the
         ledger of someone who doesn't use API credits; the baseline moves
         for any chat. Let go if it can't be written: the spending still
-        counts in the total."""
+        counts in the total.
+
+        ``keep_baseline``: ``new_id`` is another topic (#780), a session with
+        a cost of its own (a new one's starts from nothing), so the old one's
+        baseline stays with it; moved, the topic's next replies would count as
+        free."""
         if not old_id or not new_id or old_id == new_id:
             return
         from .provider_storage import atomic_write_json
@@ -692,6 +698,8 @@ class SpendLedger:
                     self._append({"type": "rename", "from": old_id, "to": new_id})
             except OSError:
                 pass
+            if keep_baseline:
+                return
             baselines = self._read_baselines()
             if old_id in baselines:
                 baselines[new_id] = baselines.pop(old_id)
@@ -951,9 +959,14 @@ class SpendLedger:
                 reservations.pop(rid, None)
             return
         if kind == "rename":
-            old, new = record["from"], chat_of(record["to"])
+            old, new = record["from"], record["to"]
             if old == new:
                 return
+            if chat_of(new) == old:
+                # Back to a name it had: a chat you've gone back to an earlier
+                # topic in (#780). That's what it's called again.
+                renamed.pop(new, None)
+            new = chat_of(new)
             renamed[old] = new
             for book in (totals.by_chat, totals.chat_all_time):
                 if old in book:

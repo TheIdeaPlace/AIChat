@@ -102,6 +102,10 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("open_in_claude", "&Open in Claude", "Ctrl+O"),
         # Alt+Enter as in Explorer (#214): the focused session, or message.
         Command("properties", "&Properties...", "Alt+Enter"),
+        # On or off (#312), for the message you're on in the messages list,
+        # as Properties is; anywhere else the session. Ctrl+D is a browser's
+        # bookmark key.
+        Command("favorite", "Fa&vorite", "Ctrl+D", check=True),
         Command("copy_session_link", "Copy Session Lin&k...", "Ctrl+Shift+L"),
         # F2, as in Explorer (#93).
         Command("rename_session", "Re&name Session...", "F2"),
@@ -151,7 +155,20 @@ MENU_BAR: Tuple[Menu, ...] = (
         # A new chat that carries on from this one, charged to the API key
         # (#658): how a chat is charged is fixed, so this is the way across.
         Command("continue_on_api_credits", "Continu&e on API Credits..."),
+        # And the way back, once the plan's limit has reset (#707).
+        Command("continue_on_subscription", "Continue on S&ubscription..."),
         SEPARATOR,
+        # One long-lived chat, only its current topic sent (#780).
+        Menu("T&opics", (
+            Command("new_topic", "&New Topic", "Ctrl+Shift+M"),
+            Command("next_topic", "Ne&xt Topic", "F8"),
+            Command("previous_topic", "&Previous Topic", "Shift+F8"),
+            Command("go_to_topic", "&Go to Topic..."),
+            Command("reply_in_topic", "Reply &in This Topic"),
+            Command("rename_topic", "&Rename Topic..."),
+            Command("export_topic", "&Export Topic..."),
+            Command("delete_topic", "&Delete Topic..."),
+        )),
         # The loaded chat's own settings, together (#596). Their keys are
         # still window-wide with the submenu shut, as any menu item's are.
         Menu("Chat Setti&ngs", (
@@ -209,6 +226,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("links", "L&inks...", "Ctrl+L"),  # #190
         Command("tasks", "&Tasks...", "Ctrl+Shift+J"),  # #231
         Command("subagents", "Suba&gents..."),  # #468
+        # The messages you've marked, from every chat (#312).
+        Command("favorite_messages", "&Favorite Messages...", "Ctrl+B"),
         Command("changed_files", "Change&d Files...", "Ctrl+Shift+D"),
         Command("usage_and_context", "&Usage and Context...", "Ctrl+Shift+U"),
         # Every usage and spending figure for every provider, whichever chat

@@ -45,7 +45,7 @@ From `thechatplace/ui/main_frame.py` (`_build_ui`, `_build_status_bar`, `open_se
 |---|---|---|---|---|
 | Alt+L | "Session &list:" before the session list | label | window panel | focus to the list, on the row it was on |
 | Alt+M | "&Messages:", "&Messages in <title>:", "&Messages in Express:" before the messages list | label | window panel | focus to the list, on its selected row |
-| Alt+Y | "&Your message (Ctrl+Enter sends):" before the reply box | label | `own_reply` | focus to the reply box |
+| Alt+Y | "&Your message" before the reply box | label | `own_reply` | focus to the reply box |
 | Alt+D | "Sen&d" | button | `own_reply` | focus moves to Send and it's pressed |
 | Alt+P | "Sto&p" | button | `own_reply` | focus moves to Stop and it's pressed |
 | Alt+O | "C&ommands..." | button | `own_reply` | focus to Commands, opens the picker |

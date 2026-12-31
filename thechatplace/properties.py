@@ -20,7 +20,7 @@ from .export import message_moment
 from .message_links import find_links
 from .sessions import (STATUS_UNAVAILABLE, WORKING, NEEDS_YOU, SessionInfo, how_long_ago,
                        state_with_detail, provider_label)
-from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING,
+from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING, TOPIC,
                          TOOL, USER, ChatMessage, Transcript)
 from . import tasklist, usage
 from .ui_text import CODEX_DEFAULT, codex_effort_label
@@ -63,7 +63,8 @@ def session_kind(info: SessionInfo) -> str:
 
 def _conversation(transcript: Transcript) -> List[ChatMessage]:
     """The messages the list shows with Show Tool Activity off."""
-    return [m for m in transcript.messages if not m.is_activity and m.kind not in TAIL_KINDS]
+    return [m for m in transcript.messages
+            if not m.is_activity and m.kind not in TAIL_KINDS and m.kind != TOPIC]
 
 
 def saved_rule_lines(count=None, error='', *, pending=False):
@@ -176,6 +177,10 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
         lines.append(f"Permission mode: {mode_label(mode)}")
     if transcript is not None:
         conversation = _conversation(transcript)
+        # Each topic (#780) has a context of its own, and this is the current one's.
+        whose = f" of topic {info.topics[-1].number}" if info.topics else ""
+        if info.topics:  # what follows counts them all
+            lines.append(f"Topics: {len(info.topics):,}")
         lines.append(f"Messages: {len(conversation):,}")
         lines.append(f"Your messages: {sum(1 for m in conversation if m.kind == USER):,}")
         lines.append(f"{name}'s replies: "
@@ -201,12 +206,14 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                       if info.provider == "claude" else 0)
             if window:
                 share = round(usage.context_share(tokens, window) * 100)
-                lines.append(f"Context: {share}% full, {tokens:,} of {window:,} tokens")
+                lines.append(f"Context{whose}: {share}% full, {tokens:,} of {window:,} tokens")
             else:
-                lines.append(f"Context: {tokens:,} tokens used (the window's size isn't "
+                lines.append(f"Context{whose}: {tokens:,} tokens used (the window's size isn't "
                              "known yet)")
         if transcript.compactions:
-            lines.append(f"Times compacted: {transcript.compactions:,}")
+            lines.append(f"Times compacted: {transcript.compactions:,}" if not whose else
+                         f"Times topic {info.topics[-1].number} was compacted: "
+                         f"{transcript.compactions:,}")
         if transcript.unreadable_lines:
             lines.append(f"Unreadable transcript lines: {transcript.unreadable_lines:,}")
     lines.append(f"Groups: {', '.join(info.groups) if info.groups else 'none'}")

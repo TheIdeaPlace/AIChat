@@ -75,7 +75,7 @@ def usage_lines(response, *, now=None, read_at=None):
     return lines
 
 
-def _read_report(connection):
+def _read_report(connection, *, require_saved=False):
     account = connection.request('account/read', {'refreshToken': True})
     if (not isinstance(account.get('account'), dict) or account['account'].get('type') != 'chatgpt'
             or account.get('requiresOpenaiAuth') is not True):
@@ -86,10 +86,29 @@ def _read_report(connection):
     try:
         usage_lines(report)
     except CodexRpcError:
+        if require_saved:
+            raise
         return report
     from .usage_figures import save_report
-    save_report(SAVED_REPORT, report)
+    if not save_report(SAVED_REPORT, report) and require_saved:
+        raise _ReportNotSaved
     return report
+
+
+class _ReportNotSaved(Exception):
+    pass
+
+
+def check_plan(connection):
+    """Usage and Spending rereads the saved report after this action."""
+    try:
+        _read_report(connection, require_saved=True)
+    except _ReportNotSaved:
+        return "Codex limits were read but couldn't be saved. Any figures shown are from an earlier check."
+    except Exception:  # The account may be signed out or the server gone.
+        return ("Couldn't update Codex limits. Check your ChatGPT sign-in in Tools, Sign In, "
+                "Codex. Any figures shown are from an earlier check.")
+    return "Codex usage report updated."
 
 
 def read_usage(connection, *, now=None):

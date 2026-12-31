@@ -24,6 +24,14 @@ def test_latest_request_is_distinct_from_cumulative_usage_and_window_is_reported
     assert decode_tokens(report(window=None)).share is None
 
 
+def test_codex_says_how_much_input_came_from_the_cache():
+    """#978: over the whole chat, not only its latest request."""
+    payload = report()
+    payload['total']['cachedInputTokens'] = 8200
+    assert context_lines(decode_tokens(payload))[-1] == (
+        "Cache: 82% of this chat's input was read from the cache, 18% not cached.")
+
+
 @pytest.mark.parametrize('bad', [None, -1, True, 1.5, '800', 2**64])
 def test_bad_optional_usage_does_not_become_zero_or_break_stream(bad):
     payload = report()

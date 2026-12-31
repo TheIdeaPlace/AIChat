@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from typing import List, Optional
 
 from theideaplace_appkit import cli_agents
@@ -55,12 +56,86 @@ class SignIn:
     problem: str = ""
     missing: bool = False  # no claude it can use at all: offer to install one
     install_help: str = ""  # with ``missing``, the install commands
+    ending: Optional["Ending"] = None  # when it runs out, where Claude Code says
 
     @property
     def subscription(self) -> bool:
         """A Claude subscription: a sign-in, or a long-lived token made from
         one (``claude setup-token``)."""
         return self.method in ("claude.ai", "oauth_token")
+
+
+#: How many days ahead of the earliest it could end to say so (#1009).
+WARN_DAYS = 5
+#: A sign-in that has run out, as Claude Code says it in a turn's error.
+_RAN_OUT = re.compile(r"\blogin (?:has )?(?:reached its time limit|expired)\b", re.IGNORECASE)
+_ENDS = re.compile(r"^\s*Sign-in\b(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def ran_out(text: str) -> bool:
+    """Whether a turn's error says the Claude Code sign-in has run out."""
+    return bool(_RAN_OUT.search(text or ""))
+
+
+@dataclass(frozen=True)
+class Ending:
+    """When a sign-in runs out: between two days, or with neither, now or any
+    day now. Using Claude Code doesn't put it off; signing in again does."""
+    first: Optional[date] = None
+    last: Optional[date] = None
+
+    def near(self, today: date) -> bool:
+        return self.first is None or (self.first - today).days <= WARN_DAYS
+
+    def words(self, today: date) -> str:
+        if self.first is None or self.first <= today:
+            return "Your Claude Code sign-in could end any day now."
+        def day(d):
+            return f"{d.day} {d:%B}" + (f" {d.year}" if d.year != today.year else "")
+        if self.last is None or self.last <= self.first:
+            return f"Your Claude Code sign-in ends on {day(self.first)}."
+        return f"Your Claude Code sign-in ends between {day(self.first)} and {day(self.last)}."
+
+
+def read_ending(text: str) -> Optional[Ending]:
+    """From ``claude auth status --text`` (Claude Code 2.1.318 and later):
+    "Sign-in ends: between 2026-11-20 and 2026-11-23 (...)", or in words
+    "any day now" or "may have ended". None with no such line, or one that
+    can't be read."""
+    line = _ENDS.search(_TERMINAL_CODES.sub("", text or ""))
+    if not line:
+        return None
+    said = line.group(1).split("(")[0]
+    if re.search(r"any day now|may have ended", said, re.IGNORECASE):
+        return Ending()
+    days = []
+    for found in re.findall(r"\b\d{4}-\d\d-\d\d\b", said):
+        try:
+            days.append(date.fromisoformat(found))
+        except ValueError:
+            return None
+    return Ending(min(days), max(days)) if days else None
+
+
+def _ending(executable: str, run, timeout: float) -> Optional[Ending]:
+    try:
+        done = run([executable, "auth", "status", "--text"], capture_output=True,
+                   encoding="utf-8", errors="replace", timeout=timeout,
+                   stdin=subprocess.DEVNULL, env=cli_agents.claude_child_environment(None),
+                   creationflags=platform_paths.hidden_window_flags())
+        return read_ending(done.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None  # only a date that isn't known
+
+
+def check_with_ending(run=subprocess.run, timeout: float = TIMEOUT_SECONDS) -> SignIn:
+    """``check``, and when a subscription's sign-in runs out, which only the
+    command's text answer has (#1009)."""
+    status = check()
+    executable = platform_paths.claude_executable()
+    if not (status.known and status.signed_in and status.method == "claude.ai" and executable):
+        return status
+    return replace(status, ending=_ending(executable, run, timeout))
 
 
 def check(executable: Optional[str] = None, run=subprocess.run,

@@ -158,6 +158,12 @@ class ClaudeConnectedTools:
             return self._rows()
         self._work(read, done)
 
+    def _signing_in(self) -> bool:
+        """A tool's own sign-in is waiting on the idle Claude Code."""
+        with self._lock:
+            return (self._session is not None and not self._session.closed
+                    and self._session.awaiting_sign_in)
+
     def _end_idle(self, keep_sign_in: bool = False):
         """End the idle Claude Code and wait until it has gone (on a worker),
         so the next one starts its servers only once this one's have ended: two
@@ -215,6 +221,14 @@ class ClaudeConnectedTools:
         record = self.record
         if record is None or self.frame.store.get(record.cli_session_id) is not record:
             done(None, "This chat is no longer in The Chat Place.")
+            return
+        if not off and server.name in self._denied and self._signing_in():
+            # Showing how it's doing takes a new idle Claude Code, and the
+            # sign-in would end with this one (#813).
+            done(None, f"{server.label} is still off. Another tool's sign-in is waiting in your "
+                       f"browser, and turning {server.label} on would end it. Finish signing in "
+                       "and press Refresh, then turn it on. To give up that sign-in, close "
+                       "Connected Tools and open it again.")
             return
         names = [n for n in record.disabled_mcp if n != server.name]
         if off:

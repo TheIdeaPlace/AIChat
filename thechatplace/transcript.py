@@ -97,6 +97,9 @@ CARRIED = "carried"
 #: text (most are signed and empty). Activity: hidden unless Show Tool
 #: Activity is on, never spoken live, never a reply.
 THINKING = "thinking"
+#: The row a topic starts with, in a chat with several (#780, ``topics``).
+#: The Chat Place's own, never in a transcript, and not a message.
+TOPIC = "topic"
 MAX_COMMAND_OUTPUT = 16_384
 
 LABELS = {
@@ -122,6 +125,7 @@ LABELS = {
     RELAY: "Relay",
     CARRIED: "Earlier conversation",
     THINKING: "Claude, thinking",
+    TOPIC: "Topic",
 }
 
 #: Kinds hidden unless "show tool activity" is on.
@@ -166,6 +170,9 @@ class ChatMessage:
     #: process: which ones won't run (#749), said after the reply, before
     #: its cost. From The Chat Place's own store, never the transcript.
     note: str = ""
+    #: In a chat with topics (#780): the native id of the one it's in, ""
+    #: in any other chat. Branch from Here copies from that session.
+    topic: str = ""
 
     @property
     def whole_without_cost(self) -> str:
@@ -310,6 +317,11 @@ class Transcript:
     #: cached input and output tokens. 0 until a reply says, and again after
     #: the conversation is compacted.
     context_tokens: int = 0
+    #: Input tokens of every reply so far, by where they came from (#978):
+    #: read from the cache, written to it, and neither.
+    cache_read: int = 0
+    cache_written: int = 0
+    uncached_input: int = 0
     #: The model of Claude's latest reply ("claude-opus-5-5").
     model: str = ""
     compactions: int = 0
@@ -336,6 +348,9 @@ class Transcript:
     #: whether its latest reply ended its turn (no tool call after it).
     handback: str = ""
     ended: bool = False
+    #: How long the latest turn took, in milliseconds, where the provider
+    #: wrote it down (#1014). 0 while it runs, or when it didn't.
+    turn_ms: int = 0
 
     def latest_turn_edits(self) -> List[FileEdit]:
         """The changes made since your latest message."""
@@ -434,6 +449,9 @@ class TranscriptParser:
         #: changed nothing, so it's applied only once it succeeds.
         self._task_calls: Dict[str, Tuple[str, dict]] = {}
         self._last_assistant_id: Optional[str] = None
+        #: The reply last counted in the cache totals, and what it added: each
+        #: part of a reply is a record of its own, with the reply's usage.
+        self._counted: tuple = (None, (0, 0, 0))
 
     # -- public -------------------------------------------------------------
 
@@ -478,6 +496,12 @@ class TranscriptParser:
             post = meta.get('postTokens') if isinstance(meta, dict) else None
             self.transcript.context_tokens = post if type(post) is int and post >= 0 else 0
             return [self._add(COMPACTION, compaction_text(meta), record)]
+        if kind == "system" and record.get("subtype") == "turn_duration":
+            # Written as a turn ends, though not by every way of running
+            # Claude Code: turn_length_ms works it out for the others.
+            took = record.get("durationMs")
+            self.transcript.turn_ms = took if type(took) is int and took > 0 else 0
+            return []
         if kind == "attachment":
             return self._attachment(record)
         if kind == "file-history-snapshot":
@@ -509,9 +533,23 @@ class TranscriptParser:
                 "output_tokens") if isinstance(usage.get(k), (int, float)))
             if total:
                 self.transcript.context_tokens = total
+            self._count_input(message.get("id"), usage)
         model = message.get("model")
         if isinstance(model, str) and model and not model.startswith("<"):
             self.transcript.model = model
+
+    def _count_input(self, reply, usage: dict) -> None:
+        new = tuple(n if type(n) is int and n > 0 else 0 for n in (
+            usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens"),
+            usage.get("input_tokens")))
+        last, old = self._counted
+        if not reply or reply != last:
+            old = (0, 0, 0)
+        t = self.transcript
+        t.cache_read += new[0] - old[0]
+        t.cache_written += new[1] - old[1]
+        t.uncached_input += new[2] - old[2]
+        self._counted = (reply, new)
 
     def _add(self, kind: str, text: str, record: dict, key: str = "") -> ChatMessage:
         item = ChatMessage(kind=kind, text=text.strip(),
@@ -640,6 +678,7 @@ class TranscriptParser:
         added = self._peer(sender, body, record)
         if added:
             self.transcript.turns += 1
+            self.transcript.turn_ms = 0
             for item in added:
                 item.turn = self.transcript.turns  # it starts the new turn
         return added
@@ -670,6 +709,7 @@ class TranscriptParser:
             return [self._add(INTERRUPTED, "You stopped Claude.", record)]
         if new_turn:
             self.transcript.turns += 1
+            self.transcript.turn_ms = 0
         return [self._add(USER, text, record)]
 
     def _tool_result(self, block: dict, record: dict) -> ChatMessage:
@@ -1636,7 +1676,35 @@ def _edge(handle, offset: int, size: int = 64) -> bytes:
 def record_time_ms(record: dict) -> int:
     """A record's ``timestamp`` (ISO 8601, "Z" for UTC) in milliseconds since
     the epoch, or 0 if it has none that can be read."""
-    stamp = record.get("timestamp")
+    return stamp_ms(record.get("timestamp"))
+
+
+#: What an AI's turn is made of, for how long it took.
+_WORK_KINDS = frozenset({ASSISTANT, QUESTION, PLAN, ERROR, INTERRUPTED, TOOL, TOOL_RESULT, THINKING})
+
+
+def turn_length_ms(messages, turn: int) -> int:
+    """How long turn ``turn`` took, from the times of its messages: from the
+    one that started it to the last thing the AI did (#1014). 0 when that
+    can't be told: no times, or something woke the AI after a reply (a timer,
+    or background work finishing), which is hours later as often as not."""
+    started = ended = 0
+    answered = False
+    for message in messages:
+        if message.turn != turn:
+            continue
+        if message.kind == EVENT and answered:
+            return 0
+        if not started and message.kind in (USER, PEER):
+            started = stamp_ms(message.timestamp)
+        elif started and message.kind in _WORK_KINDS:
+            ended = max(ended, stamp_ms(message.timestamp))
+            answered = answered or message.kind == ASSISTANT
+    return max(0, ended - started)
+
+
+def stamp_ms(stamp) -> int:
+    """An ISO 8601 time in milliseconds since the epoch, or 0."""
     if not isinstance(stamp, str) or not stamp:
         return 0
     try:

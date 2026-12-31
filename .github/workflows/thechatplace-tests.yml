@@ -42,14 +42,8 @@ jobs:
     # 45 cut off #954's twice at 96%, with no failures, about 0.3 s more per
     # window test than main. Most likely: a chat opening now waits 150 ms for
     # its rows (ui/arrival.py's SETTLE_MS), and a Mac's window tests run the
-    # timers.
-    # With Muse Code's tests (#701) it reached 45 minutes too: one run passed
-    # with a second to spare, and two were cut off with no failures, one at
-    # 97% (2026-12-09). At 60 it was cut off again at 96%, with no failures
-    # (2026-12-25). Mac runners vary a lot: two runs of almost the same code
-    # on another branch took 42.5 and 57.1 minutes (2026-12-26), and Muse
-    # Code's 1,230 tests add about 3.5 minutes, so this branch can need 62.
-    timeout-minutes: 75
+    # timers. With Topics and Favorites (0.6.9) it took 56 on 2026-12-26.
+    timeout-minutes: 85
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -100,9 +94,7 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    # Room for both Orca steps' limits (20 + 12 minutes) with install, so
-    # the step that keeps Orca's logs still runs after one that sticks.
-    timeout-minutes: 46
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -118,12 +110,10 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 13 minutes for main's 441 steps (2026-12-23); Muse Code's 40
-        # more (#701) took it past the 14 allowed, cut off at step 474 of
-        # 481 with none failed. Inside the job's 46 with the next step's 12
-        # and install's 2, so a run that sticks still shows its log. Orca's
+        # About 17 minutes for some 570 steps (about 2 seconds each). Inside
+        # the job's 48, so a run that sticks still shows its log. Orca's
         # debug log and the app's output are kept.
-        run: timeout 20m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        run: timeout 28m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up
@@ -142,15 +132,20 @@ jobs:
 
   # What NVDA says, with real NVDA on the runner's own desktop (#936): the
   # same steps as Orca's (tools/orca_speech.py STEPS), run by
-  # tools/nvda_speech.py with real keys, three times over. A step whose
-  # result changes between runs fails, as does one that fails in any run.
+  # tools/nvda_speech.py with real keys, three times over, each on a machine of
+  # its own so that it's done in a third of the time. A step that fails in any
+  # of them fails the check.
   # Not a required check, and not in the release workflow, like Orca's.
   # JAWS (licensed), braille and the owner's own settings stay with the
   # test VM and a person.
   nvda:
-    name: NVDA (Windows)
+    name: NVDA (Windows, pass ${{ matrix.pass }})
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2, 3]
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -173,15 +168,16 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
-        # Three passes take about 31 minutes; the step stops a hung run well
-        # before the job's hour, so the self-test and the artifact still run.
-        timeout-minutes: 48
+        # Three passes took about 49 minutes for 539 steps on one machine
+        # (2026-12-29); the step stops a hung one before the job's 40, so the
+        # self-test and the artifact still run.
+        timeout-minutes: 32
         shell: pwsh
-        run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
+        run: python tools/nvda_speech.py check --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch
         # Its own test: a step expecting what the app never says must fail it,
         # and only for that reason (exit 3), not because the app or NVDA broke.
-        if: always()
+        if: always() && matrix.pass == 1
         shell: pwsh
         run: |
           python tools/nvda_speech.py check --steps 2 --mismatch --keep nvda-logs/self-test
@@ -192,7 +188,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nvda-windows
+          name: nvda-windows-${{ matrix.pass }}
           path: |
             nvda-speech.json
             nvda-logs

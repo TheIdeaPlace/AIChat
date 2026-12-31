@@ -22,6 +22,8 @@ import re
 import time
 from typing import Callable, List, Optional, Tuple
 
+from . import signin
+
 STANDARD_WINDOW = 200_000
 LARGE_WINDOW = 1_000_000
 #: Said once per session when the context passes this share.
@@ -176,6 +178,42 @@ def usage_lines(context: Optional[Tuple[str, int, int]], info: Optional[dict],
     return [first] + limit_lines(info, now)
 
 
+def for_chat(title: str, lines: List[str]) -> List[str]:
+    """A Codex or Copilot chat's usage ``lines``, opening as a Claude chat's
+    do: with its title and what's its own. On API credits the account's line
+    came first."""
+    own = "This chat: "
+    first = next((i for i, line in enumerate(lines) if line.startswith(own)), 0)
+    if not lines:
+        return []
+    return ([f"{title}: {lines[first].removeprefix(own)}"] + lines[:first] + lines[first + 1:])
+
+
+def _share(part: int, whole: int) -> str:
+    """``part`` of ``whole`` as a percentage, never rounded to none or all."""
+    percent = 100 * part / whole
+    if part and percent < 1:
+        return "less than 1%"
+    if part < whole and percent > 99:
+        return "over 99%"
+    return f"{round(percent)}%"
+
+
+def cache_line(read: int, written: int, uncached: int, whose: str = "this chat") -> List[str]:
+    """How much of a chat's input (or one topic's, #780) so far came from the provider's cache, was
+    written to it or neither (#978), as one line; none before any input."""
+    whole = read + written + uncached
+    if whole <= 0:
+        return []
+    said = (f"Cache: {_share(read, whole) if read else 'none'} of {whose}'s input was read "
+            "from the cache")
+    if written:
+        said += f", {_share(written, whole)} written to it"
+    if uncached and (read or written):
+        said += f", {_share(uncached, whole)} not cached"
+    return [said + "."]
+
+
 #: Said in Usage when the loaded chat is on API credits (#658).
 PLAN_LIMITS_NOT_FOR_API = ("This chat is on API credits, so your plan's usage limits don't "
                            "apply to it.")
@@ -281,9 +319,13 @@ def limit_warning_key(info: Optional[dict]) -> Optional[str]:
 
 def friendly_error(text: str, now: Optional[float] = None) -> str:
     """A turn's error in plain words where it's a usage limit
-    ("Claude AI usage limit reached|1791338400")."""
+    ("Claude AI usage limit reached|1791338400"), or the sign-in ran out,
+    where Claude Code names a command to type (#1009)."""
     match = _LIMIT_REACHED.search(text or "")
     if match:
         return (f"You've reached your Claude usage limit. It resets "
                 f"{when(int(match.group(1)), now)}.")
+    if signin.ran_out(text):
+        return ("Your Claude Code sign-in has ended. To sign in again, choose Tools, Sign In, "
+                "Claude Code, then send your message again.")
     return text
