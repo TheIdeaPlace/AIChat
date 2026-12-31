@@ -348,6 +348,9 @@ class Transcript:
     #: whether its latest reply ended its turn (no tool call after it).
     handback: str = ""
     ended: bool = False
+    #: How long the latest turn took, in milliseconds, where the provider
+    #: wrote it down (#1014). 0 while it runs, or when it didn't.
+    turn_ms: int = 0
 
     def latest_turn_edits(self) -> List[FileEdit]:
         """The changes made since your latest message."""
@@ -493,6 +496,12 @@ class TranscriptParser:
             post = meta.get('postTokens') if isinstance(meta, dict) else None
             self.transcript.context_tokens = post if type(post) is int and post >= 0 else 0
             return [self._add(COMPACTION, compaction_text(meta), record)]
+        if kind == "system" and record.get("subtype") == "turn_duration":
+            # Written as a turn ends, though not by every way of running
+            # Claude Code: turn_length_ms works it out for the others.
+            took = record.get("durationMs")
+            self.transcript.turn_ms = took if type(took) is int and took > 0 else 0
+            return []
         if kind == "attachment":
             return self._attachment(record)
         if kind == "file-history-snapshot":
@@ -669,6 +678,7 @@ class TranscriptParser:
         added = self._peer(sender, body, record)
         if added:
             self.transcript.turns += 1
+            self.transcript.turn_ms = 0
             for item in added:
                 item.turn = self.transcript.turns  # it starts the new turn
         return added
@@ -699,6 +709,7 @@ class TranscriptParser:
             return [self._add(INTERRUPTED, "You stopped Claude.", record)]
         if new_turn:
             self.transcript.turns += 1
+            self.transcript.turn_ms = 0
         return [self._add(USER, text, record)]
 
     def _tool_result(self, block: dict, record: dict) -> ChatMessage:
@@ -1665,7 +1676,35 @@ def _edge(handle, offset: int, size: int = 64) -> bytes:
 def record_time_ms(record: dict) -> int:
     """A record's ``timestamp`` (ISO 8601, "Z" for UTC) in milliseconds since
     the epoch, or 0 if it has none that can be read."""
-    stamp = record.get("timestamp")
+    return stamp_ms(record.get("timestamp"))
+
+
+#: What an AI's turn is made of, for how long it took.
+_WORK_KINDS = frozenset({ASSISTANT, QUESTION, PLAN, ERROR, INTERRUPTED, TOOL, TOOL_RESULT, THINKING})
+
+
+def turn_length_ms(messages, turn: int) -> int:
+    """How long turn ``turn`` took, from the times of its messages: from the
+    one that started it to the last thing the AI did (#1014). 0 when that
+    can't be told: no times, or something woke the AI after a reply (a timer,
+    or background work finishing), which is hours later as often as not."""
+    started = ended = 0
+    answered = False
+    for message in messages:
+        if message.turn != turn:
+            continue
+        if message.kind == EVENT and answered:
+            return 0
+        if not started and message.kind in (USER, PEER):
+            started = stamp_ms(message.timestamp)
+        elif started and message.kind in _WORK_KINDS:
+            ended = max(ended, stamp_ms(message.timestamp))
+            answered = answered or message.kind == ASSISTANT
+    return max(0, ended - started)
+
+
+def stamp_ms(stamp) -> int:
+    """An ISO 8601 time in milliseconds since the epoch, or 0."""
     if not isinstance(stamp, str) or not stamp:
         return 0
     try:

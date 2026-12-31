@@ -127,6 +127,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     from thechatplace import codex_signin, copilot_signin, signin
     patch(signin, "check", lambda *a, **k: signin.SignIn(
         True, signed_in=True, method="claude.ai", plan="max", email="k@example.com"))
+    patch(signin, "check_with_ending", lambda *a, **k: signin.check())
     patch(codex_signin, "check", lambda *a, **k: codex_signin.SignIn(
         True, signed_in=True, method="ChatGPT"))
     patch(copilot_signin, "check", lambda *a, **k: copilot_signin.SignIn(

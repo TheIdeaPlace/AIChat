@@ -93,6 +93,8 @@ class CodexChatState:
     #: Only the first recovered item could have reached Codex. The
     #: remaining items were waiting in the queue and never dispatched.
     uncertain_first: bool = False
+    #: Which of ``replies`` Codex wrote as it worked, before its answer (#1013).
+    progress: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -1383,7 +1385,8 @@ class CodexChatRuntime:
                               state.started_at, state.activity, state.notice, state.token_usage, state.context_epoch, state.tasks, state.plan_received,
                               permission_notices, getattr(state, 'changed_paths', ()), steering,
                               getattr(state, 'compaction', False), proof.unavailable_mode == 'plan', getattr(state, 'retry', ''), getattr(state, 'reasoning', ()),
-                              tools_started=state.tools_started, edits_made=state.edits_made, model=proof.model)
+                              tools_started=state.tools_started, edits_made=state.edits_made,
+                              progress=getattr(state, 'progress', ()), model=proof.model)
 
     def _notify(self, native_id, *, unsent=(), notice='', uncertain_first=False):
         if not self._stop.is_set():

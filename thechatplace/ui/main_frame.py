@@ -50,6 +50,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from typing import Callable, Dict, Hashable, List, Optional, Set, Tuple
 
 import wx
@@ -113,7 +114,7 @@ from ..transcript import latest_relocation
 from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, ERROR,
                           PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, TOPIC, USER,
                           ChatMessage,
-                          clean_command_output)
+                          clean_command_output, turn_length_ms)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
                        gone_portable_folders, portable_update_record, portable_update_started,
                        release_notes_url)
@@ -194,6 +195,8 @@ LIST_REFRESH_MS = 5000
 #: How often the window looks for a link another copy handed it (#144).
 LINK_CHECK_MS = 1000
 UPDATE_CHECK_DELAY_MS = 4000
+#: Claude Code's sign-in is checked this often while the app is open (#1009).
+SIGN_IN_CHECK_MS = 24 * 60 * 60 * 1000
 #: How long a bug report's gathered sign-ins stay usable when they arrived
 #: while another dialog was open (#464).
 BUG_REPORT_FRESH_SECONDS = 120
@@ -750,6 +753,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.refresh_sessions()
         self._check_cli_versions()
         # After the session list has been read, like the update check.
+        #: The Claude chats that stopped as the sign-in ran out, first one
+        #: first, and the day its end was last warned of (#1009).
+        self._sign_in_stopped: List[str] = []
+        self._sign_in_warned = None
+        #: A sign-in was started here, and its result is still to be said.
+        self._sign_in_started = False
         self._startup_sign_in = wx.CallLater(UPDATE_CHECK_DELAY_MS, self._check_sign_in,
                                              manual=False)
         self._pool.submit(attachments.remove_old_pastes)  # pasted pictures over 30 days old
@@ -1808,7 +1817,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
-                             rewrite: bool = False, let_go: bool = False):
+                             rewrite: bool = False, let_go: bool = False,
+                             put_back: tuple = (), land_on: str = ""):
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
@@ -1823,12 +1833,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Express has just been turned on: its row goes first, not at
             # the end with the new ones.
             keep_order = False
-        self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite)
+        self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite,
+                                 put_back=put_back, land_on=land_on)
         if self._express_open:
             self._express_fill(let_go=let_go)
 
     def _write_session_rows(self, sessions: List[SessionInfo], keep_order: bool = False,
-                            rewrite: bool = False):
+                            rewrite: bool = False, put_back: tuple = (), land_on: str = ""):
         """The session list's rows, given whole to the list control (#876),
         which writes only what changed and keeps you on the same session.
 
@@ -1848,6 +1859,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         between two refreshes), and any change after the columns changed
         (``rewrite``, #134: moving or removing Last activity isn't a clock
         tick).
+
+        ``put_back``, a chat and the ones that were above it: with
+        ``keep_order`` it goes back below the nearest of them still listed,
+        not to the end as a new one. ``land_on``: the chat to be on, in the
+        same write, so no row between is read (#1011).
         """
         now = int(time.time() * 1000)
         # One row a key, whatever discovery gave: a repeated key stopped every
@@ -1870,6 +1886,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             listed = self._list_keys
             keys = [k for k in listed if k in by_key]
             keys += [s.key for s in sessions if s.key not in set(listed)]
+            if put_back and put_back[0] in keys and put_back[0] not in listed:
+                back, above = put_back
+                keys.remove(back)
+                keys.insert(next((keys.index(k) + 1 for k in reversed(above) if k in keys), 0),
+                            back)
         else:
             keys = [s.key for s in sessions]
         # Away from the list nothing is told, and what's written is what
@@ -1894,7 +1915,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._row_basis = written
         self.session_rows.update(
             [Row(key, by_key[key].list_line(now, fields)) for key in keys],
-            announce=announce)
+            *((Landing.on(land_on),) if land_on in by_key else ()), announce=announce)
         self._sync_no_session_line()  # the first, empty, list lands here too
 
     def _announce_if_list_emptied(self):
@@ -5732,7 +5753,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return announce.then(announce.first_sentence(text, room), lost) if room >= 40 \
                 else lost
         if event.kind == "failed" or event.is_error:
-            self._notify(key, f"{title}: the turn failed", body(usage.friendly_error(event.text)),
+            self._notify(key, f"{title}: the turn failed", body(self._turn_problem(session_id, event.text)),
                          needs_you=True)
         elif denials:
             self._notify(key, f"{title} needs you", body(f"{detail}: " + "; ".join(denials)),
@@ -6369,6 +6390,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{info.title} was started outside The Chat Place, so {so}.")
         return True
 
+    def _last_turn_words(self, info, start: str = "") -> str:
+        """" The last turn took 2 hours 15 minutes." for the open chat with
+        nothing running in it, for Turn Status (#1014). "" for any other chat,
+        one that's working, or when it isn't known. ``start`` ends the
+        sentence before it."""
+        if info is None or self._open is None or info.key != self._open.key:
+            return ""
+        state = self._codex_states.get(info.key)
+        if (not self._chat_loaded or info.state == WORKING
+                or info.is_own and info.cli_session_id in self._runners
+                or state is not None and state.outcome == "inProgress"):
+            return ""
+        transcript = getattr(self._reader, "transcript", None)
+        took = (getattr(transcript, "turn_ms", 0)
+                or turn_length_ms(self._chat_messages, self._chat_turns))
+        if took < 1000:
+            return ""
+        return f"{start} The last turn took {describe_elapsed(took / 1000)}."
+
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing: the open
         chat's, or in Express, that of the chat you're on."""
@@ -6391,11 +6431,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state = self._codex_states.get(info.key)
             text = self._codex_status_text(state, info.provider)
             working = state is not None and state.outcome == 'inProgress'
+            text += self._last_turn_words(info)
             if tasks_read and (working or tasklist.is_current(tasks_read, self._chat_turns)):
                 text += ' ' + tasklist.progress(tasks_read, working)
             feedback(f"{info.title}: {text}")
             return
-        if self._not_run_here(info, "it can't be followed here"):
+        if self._not_run_here(info, "it can't be followed here"
+                              + self._last_turn_words(info, start=".").rstrip(".")):
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -6443,6 +6485,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = info.state == WORKING
             if working or tasklist.is_current(tasks_read, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(tasks_read, working)}"
+        took = self._last_turn_words(info).strip()
+        if took:
+            loaded = (f"{loaded} {took}" if loaded else f" {info.title}: {took}")
         # In Express nothing else says which chat you asked about.
         here = (f"Nothing is running here in {info.title}."
                 if info is not None and self._open is None else "")
@@ -8336,7 +8381,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif event.kind == "failed" or event.is_error:
                 # A failure says what it cost too (#663).
                 spoken = self._with_cost(
-                    f"{title}: the turn failed. {usage.friendly_error(event.text)}", cost)
+                    f"{title}: the turn failed. {self._turn_problem(session_id, event.text)}", cost)
                 if lost:
                     spoken, lost_said = announce.then(spoken, lost), True
                 self._say_turn_end(spoken, cost, title, session_id)
@@ -8429,12 +8474,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 wx.CallAfter(self._undo_unstarted_topic, session_id)  # #780
             self._update_send_state()
             failed_turn = event.kind == "failed" or event.is_error
+            if not failed_turn and getattr(self.store.get(session_id), "billing", "") != "api":
+                self._sign_in_stopped = []  # it works, wherever you signed in
             try:
                 self._agent_turn_ended(
                     "claude", session_id, event.text, failed_turn,
                     more_queued=session_id in self._runners,
                     queued_ours=self._agent_queued_is_ours("claude", session_id, [queued or ""]),
-                    detail=(usage.friendly_error(event.text) if failed_turn
+                    detail=(self._turn_problem(session_id, event.text) if failed_turn
                             else f"{detail}: " + "; ".join(denials) if denials else ""))
             finally:
                 # Whatever happened there, a held-back reply sound isn't lost.
@@ -8515,7 +8562,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self._agent_answered(
                 "claude", session_id, event.text, event.is_error,
-                detail=(usage.friendly_error(event.text) if event.is_error else
+                detail=(self._turn_problem(session_id, event.text) if event.is_error else
                         f"{len(denials)} tool{'s were' if len(denials) != 1 else ' was'} refused: "
                         + "; ".join(denials) if denials else ""),
                 more_queued=bool(self._queued.get(session_id)),
@@ -8540,9 +8587,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A check Claude set for later is said in the member's name even
             # in an agent conversation, which isn't waiting for it (#749).
             self._notify(key, f"{title}: something failed",
-                         f"{usage.friendly_error(event.text)} {background}", needs_you=True)
+                         f"{self._turn_problem(session_id, event.text)} {background}", needs_you=True)
             self._say_turn_end(self._with_cost(
-                f"{title}: something failed. {usage.friendly_error(event.text)}", cost)
+                f"{title}: something failed. {self._turn_problem(session_id, event.text)}", cost)
                 + f" {background}", cost, title, session_id)
         else:
             count = len(denials)
@@ -9968,7 +10015,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._refresh_list_in_place()
 
     def _refresh_list_in_place(self, rewrite: bool = False, keep_order: Optional[bool] = None,
-                               keep: str = ""):
+                               keep: str = "", put_back: tuple = (), land_on: str = ""):
         """The rows and the view again, from the sessions already read: their
         groups (or the columns, ``rewrite``) changed, not the sessions.
         ``keep_order`` None: if you're in the list. ``keep``: a chat whose row
@@ -9982,7 +10029,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             shown += [s for s in self._snapshot.sessions if s.key == keep]
         self._update_session_list(shown,
                                   keep_order=keep_order,
-                                  rewrite=rewrite)
+                                  rewrite=rewrite, put_back=put_back, land_on=land_on)
 
     def _session_list_left(self, event):
         """A chat the view leaves out now, kept because you were on it, goes
@@ -11629,13 +11676,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             process, lambda: copilot_signin.check().signed_in,
             check=self._check_copilot_sign_in)
 
+    def _turn_problem(self, session_id: str, text: str) -> str:
+        """A Claude turn's error in plain words. When the sign-in runs out,
+        every chat that's working stops with it: the first says what to do,
+        the others only that they stopped too (#1009)."""
+        if not signin.ran_out(text):
+            return usage.friendly_error(text)
+        stopped = self._sign_in_stopped
+        if session_id not in stopped:
+            stopped.append(session_id)
+        return (usage.friendly_error(text) if stopped[0] == session_id
+                else "It stopped too, as your Claude Code sign-in has ended.")
+
+    def _sign_in_stopped_words(self) -> str:
+        """The chats that stopped as the sign-in ran out, for once you've
+        signed in again. Nothing is sent again by itself: part of the work
+        may be done."""
+        titles = [own.title for own in map(self.store.get, self._sign_in_stopped) if own]
+        self._sign_in_stopped = []
+        if not titles:
+            return ""
+        return ("\n\nStopped when your sign-in ended: " + "; ".join(titles) + ".\n"
+                + ("Load it" if len(titles) == 1 else "Load each one")
+                + " and send a message to carry on.")
+
+    def _warn_sign_in_ends(self, status):
+        """Once a day, from a few days ahead (#1009)."""
+        today = date.today()
+        if status.ending is None or not status.ending.near(today) or self._sign_in_warned == today:
+            return
+        self._sign_in_warned = today
+        self._feedback(f"{status.ending.words(today)} To renew it, choose Tools, Sign In, "
+                       "Claude Code.")
+
     def _check_sign_in(self, manual: bool):
         if self._gone():
             return
+        if not manual:
+            # And once a day while The Chat Place stays open, for its end.
+            self._startup_sign_in = wx.CallLater(SIGN_IN_CHECK_MS, self._check_sign_in,
+                                                 manual=False)
 
         def work():
             try:
-                status = signin.check()
+                status = signin.check_with_ending()
             except Exception as exc:  # noqa: BLE001 - always answer
                 status = signin.SignIn(False, problem=str(exc) or "it failed")
             wx.CallAfter(self._on_sign_in_result, status, manual)
@@ -11663,6 +11747,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif status.known and not (status.signed_in and status.subscription):
                 self._feedback(f"{text} To sign in, choose "
                                "Tools, Sign In, Claude Code.")
+            else:
+                self._warn_sign_in_ends(status)
             return
         self._sign_in_asked = False
         if status.missing:
@@ -11671,11 +11757,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not status.known:
             wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_WARNING, self)
             return
+        started, self._sign_in_started = self._sign_in_started, False
         if status.signed_in and status.subscription:
-            wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_INFORMATION, self)
-            return
+            ending, today = status.ending, date.today()
+            # Claude Code can still call itself signed in once it has run out,
+            # so a chat that stopped for it counts for more.
+            ended = bool(self._sign_in_stopped) and not started
+            if ended:
+                text = "Your Claude Code sign-in has ended."
+            elif ending is not None:
+                text += f"\n\n{ending.words(today)}"
+            if not ended and (ending is None or not ending.near(today)):
+                wx.MessageBox(text + self._sign_in_stopped_words(), "Claude Code Sign-in",
+                              wx.OK | wx.ICON_INFORMATION, self)
+                return
         answer = ask_yes_no(
-            f"{text}\n\nSign in now? A window opens, and your browser shows Claude's sign-in "
+            f"{text}\n\nSign in {'again ' if status.signed_in and status.subscription else ''}"
+            "now? A window opens, and your browser shows Claude's sign-in "
             "page. When you've finished, The Chat Place checks again and says so.",
             "Claude Code Sign-in", self, default_yes=True)
         if not answer:
@@ -11695,7 +11793,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback("Signing in, in a new window. The Chat Place checks again when you've "
                        "finished.")
 
+        self._sign_in_started = True
+        renewing = status.signed_in and status.subscription
+
         def signed_in():
+            if renewing:  # signed in already: done once its end, if known, has moved
+                return signin.check_with_ending().ending != status.ending
             status = signin.check()
             return status.signed_in and status.subscription
         self._check_sign_in_after(process, signed_in)
@@ -11826,6 +11929,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_command(command_id)
         return True
 
+    #: Keys a GTK list takes for itself: its quick search (Ctrl+F), and the
+    #: next and previous row (Ctrl+N, Ctrl+P). With Shift too, so that Caps
+    #: Lock or a command there can't fall to the list either.
+    _GTK_LIST_KEYS = frozenset("FNP")
+
+    def _gtk_list_command(self, event: wx.KeyEvent, focus) -> bool:
+        """A command whose key a GTK list would take before the menu's
+        accelerator (#1012): in the session list, Ctrl+F opened GTK's own
+        search box, not Find Sessions. By the keymap, so a key you've chosen
+        for a command works there too; a key with no command is the list's."""
+        if not (gtk_a11y.IS_LINUX and focus is not None
+                and (focus is self.session_list or focus is self.chat_list)):
+            return False
+        pressed = event_key(event)
+        if not (event.ControlDown() and pressed.rpartition("+")[2] in self._GTK_LIST_KEYS):
+            return False
+        command_id = self.keymap.command_for(pressed)
+        if command_id is None:
+            return False
+        self._run_command(command_id)
+        return True
+
     def _on_char_hook(self, event: wx.KeyEvent):
         """A key anywhere in the window. A command it runs in the session list
         acts on the row you're on: no menu is involved, whatever chat one
@@ -11857,6 +11982,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and self._express_key_held(event)):
             return
         if self._shifted_digit_command(event, key):
+            return
+        if self._gtk_list_command(event, focus):
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)

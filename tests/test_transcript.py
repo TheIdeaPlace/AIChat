@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from thechatplace import transcript as t
 from thechatplace.transcript import (TranscriptParser, TranscriptReader, parse_lines,
                                      read_transcript)
@@ -795,3 +797,38 @@ def test_saved_cost_with_nothing_to_read_is_none(tmp_path):
     assert t.saved_cost(path) is None
     path.write_text('{"type": "cost-state", "totalCostUSD": 2, "modelUsage": []}\n', encoding="utf-8")
     assert t.saved_cost(path) == (2.0, {}, None)     # a cost, but no tokens to match by
+
+
+def _timed(*rows):
+    from thechatplace.transcript import ChatMessage
+    return [ChatMessage(kind, "x", f"2026-12-30T{at}Z" if at else "", turn=turn)
+            for kind, at, turn in rows]
+
+
+@pytest.mark.parametrize("rows, seconds", [
+    ([("user", "10:00:00", 1), ("tool", "10:01:00", 1), ("assistant", "10:02:30", 1)], 150),
+    # The last turn's only, and not the output of a command you ran after it.
+    ([("user", "09:00:00", 1), ("assistant", "09:30:00", 1), ("user", "10:00:00", 2),
+      ("assistant", "10:00:05", 2), ("command_output", "11:00:00", 2)], 5),
+    # A timer woke Claude an hour after its reply: how long isn't known.
+    ([("user", "10:00:00", 1), ("assistant", "10:01:00", 1), ("event", "11:01:00", 1),
+      ("assistant", "11:02:00", 1)], 0),
+    ([("user", "", 1), ("assistant", "10:01:00", 1)], 0),
+    ([("user", "10:00:00", 1)], 0),
+    ([], 0),
+])
+def test_a_turns_length_from_its_messages(rows, seconds):
+    from thechatplace.transcript import turn_length_ms
+    assert turn_length_ms(_timed(*rows), rows[-1][2] if rows else 0) == seconds * 1000
+
+
+def test_a_turns_length_as_claude_code_writes_it():
+    parser = TranscriptParser()
+
+    def feed(**record):
+        parser.feed([json.dumps(record)])
+    feed(type="user", uuid="u1", message={"role": "user", "content": "Go"})
+    feed(type="system", subtype="turn_duration", durationMs=65_000)
+    assert parser.transcript.turn_ms == 65_000 and len(parser.transcript.messages) == 1
+    feed(type="user", uuid="u2", message={"role": "user", "content": "Again"})
+    assert parser.transcript.turn_ms == 0

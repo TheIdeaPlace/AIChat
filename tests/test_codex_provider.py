@@ -672,3 +672,16 @@ def test_a_legacy_codex_chat_reads_whole_turns_and_never_asks_for_items():
     assert reader.refresh() is True
     assert [m.text for m in reader.transcript.messages] == ["Hello", "Hi there"]
     assert "thread/items/list" not in [method for method, _params in calls]
+
+
+@pytest.mark.parametrize("turn, took", [
+    ({"status": "completed", "startedAt": 100, "completedAt": 165, "durationMs": 65432}, 65432),
+    ({"status": "interrupted", "startedAt": 100, "completedAt": 165, "durationMs": None}, 65000),
+    ({"status": "inProgress", "startedAt": 100, "completedAt": None, "durationMs": None}, 0),
+    ({"status": "completed", "startedAt": 100}, 0),  # an older Codex
+])
+def test_the_last_turns_length_is_codexs_own(turn, took):
+    from thechatplace.providers.codex import transcript_from_thread
+    before = {"id": "t1", "status": "completed", "durationMs": 9000, "items": []}
+    history = transcript_from_thread(thread("one", turns=[before, {"id": "t2", "items": [], **turn}]))
+    assert history.turn_ms == took

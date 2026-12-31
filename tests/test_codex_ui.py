@@ -2018,3 +2018,53 @@ def test_background_recovery_does_not_reselect_the_open_chats_attachments():
     w._give_back_attachments("codex:other", ["other.txt"])
     assert not shows
     assert w._attachments["codex:other"] == ["other.txt"]
+
+
+def _working(replies, progress, outcome='inProgress'):
+    return CodexChatState('owned', 'working' if outcome == 'inProgress' else 'idle', 'turn', outcome,
+                          replies=replies, progress=progress)
+
+
+def test_what_codex_writes_as_it_works_is_said_as_it_comes():
+    """It was all said at the turn's end, hours later (#1013)."""
+    w = Window()
+    one, two, answer = ('a', 'Reading the tests.'), ('b', 'Found **it**.'), ('c', 'Fixed. All pass.')
+    w._on_codex_update(_working((one,), ()))
+    assert not w.said  # it could still be the answer
+    w._on_codex_update(_working((one,), ('a',)))
+    w._on_codex_update(_working((one, two), ('a',)))
+    assert w.said == ['Reading the tests.']
+    w._on_codex_update(_working((one, two), ('a', 'b')))
+    assert w.said == ['Reading the tests.', 'Found it.']
+    w._on_codex_update(_working((one, two, answer), ('a', 'b'), 'completed'))
+    assert w.said[2:] == ['My chat replied. Fixed. All pass.']
+    assert not w._codex_said
+
+
+def test_what_codex_wrote_that_you_havent_heard_is_said_at_the_end():
+    """In another chat, or finished together with the turn."""
+    one, answer = ('a', 'Reading the tests.'), ('c', 'Fixed.')
+    w = Window()
+    w._open = None
+    w._on_codex_update(_working((one,), ('a',)))
+    assert not w.said
+    w._on_codex_update(_working((one, answer), ('a',), 'completed'))
+    assert len(w.said) == 1 and 'Reading the tests.' in w.said[0] and w.said[0].endswith('Fixed.')
+
+
+def test_a_codex_turn_that_ends_on_something_you_heard_says_it_answered():
+    w = Window()
+    one = ('a', 'Reading the tests.')
+    w._on_codex_update(_working((one,), ('a',)))
+    w._on_codex_update(_working((one,), ('a',), 'completed'))
+    assert w.said == ['Reading the tests.', 'My chat: Codex answered.']
+
+
+def test_at_summary_only_codexs_answer_is_said():
+    w = Window()
+    w.speech.announce = 'summary'
+    one, answer = ('a', 'Reading the tests.'), ('c', 'Fixed. All pass.')
+    w._on_codex_update(_working((one,), ('a',)))
+    assert not w.said
+    w._on_codex_update(_working((one, answer), ('a',), 'completed'))
+    assert w.said == ['My chat replied: Fixed. 3 words.']

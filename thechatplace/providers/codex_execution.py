@@ -36,6 +36,8 @@ class CodexTurnState:
     #: This turn's tools started and file changes made, for sounds (#250).
     tools_started: int = 0
     edits_made: int = 0
+    #: Which of ``replies`` Codex wrote as it worked, before its answer (#1013).
+    progress: tuple = ()
 
 
 class CodexExecutionConnection(CodexLifecycleConnection):
@@ -697,7 +699,8 @@ class CodexTurnExecutor:
                                   tuple(replace(t) for t in buffer.tasks), buffer.plan_received,
                                   buffer.changed_paths, tuple(buffer.review_notices.items()),
                                   self._compaction_turns.get(proof.native_id) == buffer.turn_id, buffer.retry, reasoning,
-                                  tools_started=buffer.tools_started, edits_made=buffer.edits_made)
+                                  tools_started=buffer.tools_started, edits_made=buffer.edits_made,
+                                  progress=buffer.progress)
 
     def answer(self, proof, request, result, *, dispatch_guard=None):
         if not self.connection.owns_runtime(proof):

@@ -4485,6 +4485,40 @@ def test_an_open_menu_keeps_escape_on_linux(frame, monkeypatch):
     assert moved == [True, True]
 
 
+def test_find_in_a_list_on_linux_is_the_apps_not_gtks(frame, monkeypatch):
+    """GTK's list took Ctrl+F for its own quick search, and Ctrl+N as Down,
+    before the menu could have them (#1012)."""
+    from thechatplace.ui import gtk_a11y
+    ran, focus = [], [frame.session_list]
+    monkeypatch.setattr(frame, "_run_command", ran.append)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    monkeypatch.setattr(frame.keymap, "command_for", {
+        "Ctrl+F": "find", "Ctrl+N": "new_session", "Ctrl+Shift+F": "attach_files",
+        "Ctrl+T": "show_tools"}.get)
+
+    def press(letter, ctrl=True, shift=False):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(ord(letter))
+        event.SetControlDown(ctrl)
+        event.SetShiftDown(shift)
+        ran.clear()
+        frame._gtk_list_command(event, focus[0])
+        return list(ran)
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    for focus[0] in (frame.session_list, frame.chat_list):
+        assert press("F") == ["find"]
+        assert press("N") == ["new_session"]
+        assert press("F", shift=True) == ["attach_files"]
+        assert press("P") == []  # no command there: the list's own
+        assert press("T") == []  # not one a GTK list takes: the menu's, as before
+        assert press("F", ctrl=False) == []  # typing to a title
+    focus[0] = frame.reply_text
+    assert press("F") == []
+    focus[0] = frame.session_list
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert press("F") == []
+
+
 def test_a_menu_is_still_open_after_its_submenu_closes_on_linux(frame, monkeypatch):
     """GTK sends an open and a close for each submenu too: one menu closing
     mustn't look like all of them closing, or Escape reaches the window
@@ -7369,6 +7403,74 @@ def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
     monkeypatch.setattr(signin, "login_command", lambda: None)
     frame._on_sign_in_result(signin.SignIn(True, signed_in=False), manual=True)
     assert shown[-1][0].startswith("Couldn't start the sign-in")
+
+
+def _ending(days, more=3):
+    from datetime import date, timedelta
+    from thechatplace import signin
+    first = date.today() + timedelta(days=days)
+    return signin.SignIn(True, True, "claude.ai", plan="max",
+                         ending=signin.Ending(first, first + timedelta(days=more)))
+
+
+def test_the_sign_in_running_out_is_warned_of_once_a_day(frame, env):
+    """From a few days ahead, and never when it isn't known (#1009)."""
+    frame._sign_in_asked = False
+    count = len(env["feedback"])
+    frame._on_sign_in_result(_ending(6), manual=False)
+    assert len(env["feedback"]) == count
+    frame._on_sign_in_result(_ending(5), manual=False)
+    frame._on_sign_in_result(_ending(5), manual=False)
+    assert len(env["feedback"]) == count + 1
+    said = env["feedback"][-1]
+    assert said.startswith("Your Claude Code sign-in ends between ")
+    assert said.endswith("To renew it, choose Tools, Sign In, Claude Code.")
+
+
+@pytest.mark.parametrize("days, offered", [(30, False), (2, True), (0, True)])
+def test_tools_sign_in_says_when_it_ends_and_offers_to_renew_it(frame, env, monkeypatch, days, offered):
+    shown, asked = [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text))
+    frame._on_sign_in_result(_ending(days), manual=True)
+    assert (len(shown), len(asked)) == ((0, 1) if offered else (1, 0))
+    text = (shown + asked)[0]
+    assert "signed in to your Claude Max plan." in text and "Your Claude Code sign-in " in text
+    assert ("Sign in again now?" in text) == offered
+
+
+def test_chats_that_stop_as_the_sign_in_runs_out_say_what_to_do_once(frame, env, monkeypatch):
+    raw = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run "
+           "`claude auth login` to sign in again")
+    one, two = (OwnSession(f"stopped-{name}", name, str(env["tmp"])) for name in ("One", "Two"))
+    frame.store.add(one)
+    frame.store.add(two)
+    first = frame._turn_problem(one.cli_session_id, raw)
+    assert first.startswith("Your Claude Code sign-in has ended.") and "Tools, Sign In" in first
+    assert frame._turn_problem(one.cli_session_id, raw) == first  # the notification, then speech
+    assert frame._turn_problem(two.cli_session_id, raw) == (
+        "It stopped too, as your Claude Code sign-in has ended.")
+    assert frame._turn_problem(two.cli_session_id, "Something else.") == "Something else."
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace import signin
+    from thechatplace.ui import main_frame
+    # Claude Code still calls itself signed in: the chats know better.
+    asked, started = [], []
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text) or True)
+    monkeypatch.setattr(signin, "login_command", lambda: ["claude", "auth", "login"])
+    monkeypatch.setattr(main_frame.platform_paths, "run_in_terminal",
+                        lambda command, *a, **k: started.append(command))
+    monkeypatch.setattr(frame, "_check_sign_in_after", lambda process, done: None)
+    status = signin.SignIn(True, True, "claude.ai", plan="max")
+    frame._on_sign_in_result(status, manual=True)
+    assert asked[0].startswith("Your Claude Code sign-in has ended.") and len(started) == 1
+    # And once you've signed in, which ones stopped, once.
+    frame._on_sign_in_result(status, manual=True)
+    frame._on_sign_in_result(status, manual=True)
+    assert "Stopped when your sign-in ended: One; Two." in shown[0]
+    assert "Stopped" not in shown[1] and len(asked) == 1
 
 
 def test_codex_sign_in_is_checked_and_offered(frame, env, monkeypatch):
@@ -17110,6 +17212,18 @@ def test_turn_status_without_a_task_list_is_unchanged(frame, env):
     _tasks_session(frame, env, [user_text("hello")])
     frame.on_turn_status()
     assert env["feedback"][-1] == "No turns are running."
+
+
+def test_turn_status_says_how_long_the_last_turn_took(frame, env):
+    """Only with nothing running in the chat (#1014)."""
+    _tasks_session(frame, env, [user_text("hello")])
+    frame._reader.transcript.turn_ms = 8_100_000
+    frame.on_turn_status()
+    assert env["feedback"][-1] == ("No turns are running. Quiet one: The last turn took "
+                                   "2 hours 15 minutes.")
+    frame._open = dataclasses.replace(frame._open, state="working")
+    frame.on_turn_status()
+    assert "took" not in env["feedback"][-1]
 
 
 def test_a_task_marked_done_is_announced_once(frame, env):

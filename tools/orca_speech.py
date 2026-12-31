@@ -812,6 +812,12 @@ STEPS = [
     # Lands on the chat list, none chosen: its first row starts "Skip".
     Step("Export Chats", ["alt+f", "h"],
          expect=["Export Chats", "Skip"]),
+    # The box above it, by its own name only. JAWS said the dialog's title
+    # first in the test VM (#1010), but not on a GitHub runner, with this box
+    # or a plain one.
+    Step("Shift+Tab, the box at the top", ["shift+Tab"],
+         expect=["About this export", "in the session list"], refuse=["Export Chats"]),
+    Step("Tab, back to the chats", ["Tab"], expect=["Skip"]),
     Step("Space chooses the chat", ["space"], expect=["Export", "1 of"]),
     Step("Select None from the list", ["alt+n"], expect=["0 of"],
          expect_nvda=["Skip", "0 of"]),
@@ -1325,22 +1331,20 @@ STEPS = [
     # up, and in its own place: 0.6.9's bld12 moved it to the end of the list
     # at the first read, so End had nowhere to go. "y" finds two chats, and
     # "ship" is neither; the list is by title here, so its own order would
-    # put "ship" last too. Off it, the next read takes it away. NVDA only:
-    # on Linux, Ctrl+F in the list opens GTK's own search, not Find Sessions.
-    Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"], orca=False),
-    Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"'], orca=False),
-    Step("the first of them", ["End", "Home"], expect=["A session whose title"], orca=False),
-    Step("F2 on it", ["F2"], expect=["Rename Session"], orca=False),
+    # put "ship" last too. Off it, the next read takes it away.
+    Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"]),
+    Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"']),
+    Step("the first of them", ["End", "Home"], expect=["A session whose title"]),
+    Step("F2 on it", ["F2"], expect=["Rename Session"]),
     Step("a name the find leaves out", ["ctrl+a", "s", "h", "i", "p", "Return"],
-         expect=["ship, Claude"], expect_dbus=["to ship."], orca=False),
-    Step("F2 again", ["F2"], expect=["Rename Session"], orca=False),
+         expect=["ship, Claude"], expect_dbus=["to ship."]),
+    Step("F2 again", ["F2"], expect=["Rename Session"]),
     Step("the list is read again, then Escape, still on it", ["Escape"], trigger="refresh",
          after_trigger=True, expect=["ship, Claude"], refuse=[NEIGHBOUR],
-         once=["ship, Claude"], orca=False),
-    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"],
-         orca=False),
+         once=["ship, Claude"]),
+    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"]),
     Step("Escape shows every chat, by its own name", ["Escape"], trigger="own-names",
-         after_trigger=True, expect_dbus=["Showing all 4 sessions"], orca=False),
+         after_trigger=True, expect_dbus=["Showing all 4 sessions"]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
@@ -1513,6 +1517,28 @@ STEPS = [
     Step("Delete removes it", ["Delete"], refuse=["Then update the notes."],
          expect=["Queued message removed from Codex history preview"],
          reply_is="Run the unit tests next."),
+    # What Codex writes as it works is said as it comes, and not again with
+    # its answer (#1013). Then how long the turn took (#1014), as Codex has it.
+    Step("Codex writes as it works", [], trigger="codex-writes", after_trigger=True,
+         expect=["I'm reading the tests first."], once=["I'm reading the tests first."]),
+    Step("then its answer", [], trigger="codex-answers", after_trigger=True,
+         expect=["Codex history preview replied", "All of them pass."],
+         refuse=["reading the tests first"]),
+    Step("Turn Status, with nothing running", ["ctrl+shift+t"],
+         expect=["No Codex turn is running", "The last turn took 10 minutes."]),
+    # Codex refuses to delete a chat (#1011): you're back on it, and nothing
+    # else is read. NVDA once said the row after it, "not selected", though
+    # these steps didn't bring that out before the change either.
+    Step("Escape, the session list, on the Codex chat", ["Escape"], expect=["Codex history preview"]),
+    # In its own place, above another: that one is where you are meanwhile.
+    Step("F5, the list in order", ["F5"], refuse_nvda=["not selected"]),
+    Step("Shift+Delete asks about it", ["shift+Delete"], trigger="codex-wont-delete",
+         after_trigger=True, expect=["Codex history preview", "permanently?"]),
+    Step("Yes, and its row goes as Codex is asked", ["alt+y"], keys_nvda=["y"],
+         expect_dbus=["Deleting Codex history preview"]),
+    Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
+         expect=["Codex history preview"], expect_dbus=["Couldn't delete Codex history preview"],
+         refuse_nvda=["not selected"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1896,6 +1922,31 @@ def codex_queue(frame, env) -> None:
     frame.chat_list.SetFocus()
 
 
+def codex_turn_moves_on(frame, env, *replies, progress=(), outcome="inProgress") -> None:
+    """The queued-message chat's turn goes on: what Codex has written."""
+    from dataclasses import replace
+    from thechatplace.sessions import IDLE, WORKING
+    info, runtime = frame._open, frame.sessions._providers["codex"].runtime
+    state = replace(runtime.snapshot(info.cli_session_id), replies=replies, progress=progress,
+                    outcome=outcome, state=WORKING if outcome == "inProgress" else IDLE)
+    runtime.snapshot = lambda native: state
+    frame._on_owned_update("codex", state)
+
+
+#: What Codex writes in codex_turn_moves_on.
+CODEX_WRITES = (("first", "I'm reading the tests first."), ("answer", "All of them pass."))
+
+
+def codex_wont_delete(frame, env) -> None:
+    """Codex asked to delete a chat, with its answer kept back for
+    codex-refuses. The question before it is real; nothing is deleted."""
+    real_message_boxes(True)
+    info = frame._current_info(frame._session_row_key())
+    frame.store.update(info.cli_session_id, provider="codex", started=True)
+    frame._codex_work = lambda action, done: env.update(codex_refuses=lambda: done(
+        "Codex refused this, so nothing changed.", True))
+
+
 def copilot_chat(frame, env) -> None:
     """A Copilot chat of the app's own (tools/ui_probe.py's made-up Copilot
     session), open in agent mode, with npm run lint allowed for it and Copilot
@@ -2240,6 +2291,12 @@ TRIGGERS = {
     "codex-tools-sign-in": codex_tools_sign_in,
     "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
     "codex-queue": lambda frame, env: codex_queue(frame, env),
+    "codex-writes": lambda frame, env: codex_turn_moves_on(
+        frame, env, CODEX_WRITES[0], progress=("first",)),
+    "codex-answers": lambda frame, env: codex_turn_moves_on(
+        frame, env, *CODEX_WRITES, progress=("first",), outcome="completed"),
+    "codex-wont-delete": codex_wont_delete,
+    "codex-refuses": lambda frame, env: env.pop("codex_refuses")(),
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
     "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),

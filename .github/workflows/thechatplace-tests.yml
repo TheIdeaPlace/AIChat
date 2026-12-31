@@ -132,15 +132,20 @@ jobs:
 
   # What NVDA says, with real NVDA on the runner's own desktop (#936): the
   # same steps as Orca's (tools/orca_speech.py STEPS), run by
-  # tools/nvda_speech.py with real keys, three times over. A step whose
-  # result changes between runs fails, as does one that fails in any run.
+  # tools/nvda_speech.py with real keys, three times over, each on a machine of
+  # its own so that it's done in a third of the time. A step that fails in any
+  # of them fails the check.
   # Not a required check, and not in the release workflow, like Orca's.
   # JAWS (licensed), braille and the owner's own settings stay with the
   # test VM and a person.
   nvda:
-    name: NVDA (Windows)
+    name: NVDA (Windows, pass ${{ matrix.pass }})
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2, 3]
     runs-on: windows-latest
-    timeout-minutes: 70
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -163,16 +168,16 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
-        # Three passes took about 49 minutes for 539 steps (2026-12-29), and there
-        # are some 570 now; the step stops a hung run before the job's 70, so the
+        # Three passes took about 49 minutes for 539 steps on one machine
+        # (2026-12-29); the step stops a hung one before the job's 40, so the
         # self-test and the artifact still run.
-        timeout-minutes: 62
+        timeout-minutes: 32
         shell: pwsh
-        run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
+        run: python tools/nvda_speech.py check --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch
         # Its own test: a step expecting what the app never says must fail it,
         # and only for that reason (exit 3), not because the app or NVDA broke.
-        if: always()
+        if: always() && matrix.pass == 1
         shell: pwsh
         run: |
           python tools/nvda_speech.py check --steps 2 --mismatch --keep nvda-logs/self-test
@@ -183,7 +188,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nvda-windows
+          name: nvda-windows-${{ matrix.pass }}
           path: |
             nvda-speech.json
             nvda-logs

@@ -39,6 +39,18 @@ def _time(value) -> int:
     return value * 1000 if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
+def _turn_ms(turn) -> int:
+    """How long a finished turn took, as Codex has it, or 0 (#1014)."""
+    if turn.get("status") not in ("completed", "failed", "interrupted"):
+        return 0
+    took, started, ended = (turn.get(k) for k in ("durationMs", "startedAt", "completedAt"))
+    if type(took) is int and took > 0:
+        return took
+    if type(started) in (int, float) and type(ended) in (int, float) and ended > started > 0:
+        return int((ended - started) * 1000)
+    return 0
+
+
 def _timestamp(value) -> str:
     if not _time(value):
         return ""
@@ -221,6 +233,7 @@ def transcript_from_thread(thread: dict) -> Transcript:
         # used by saved task snapshots and the Lists message scope (#318).
         for message in transcript.messages[first_message:]:
             message.turn = transcript.turns
+        transcript.turn_ms = _turn_ms(turn)
     return transcript
 
 
