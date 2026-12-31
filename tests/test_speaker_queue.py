@@ -255,8 +255,14 @@ def test_speech_dispatcher_is_cancelled_before_another_screen_reader_speaks(
     """Linda's own voice isn't speech-dispatcher's, so its words don't cut
     off what the killed voice left (#1026): a chosen voice, then Automatic,
     or an announcement it missed, then one it took."""
-    from thechatplace.orca import OTHER
+    from thechatplace import platform_paths
+    from thechatplace.orca import OTHER, OrcaClient
     monkeypatch.setattr(speech, "IS_LINUX", True)
+    # The real check: no Orca process, though the other reader has its service.
+    monkeypatch.setattr(speech, "_orca_running", orca_running)
+    monkeypatch.setattr(speech, "_orca_seen", (float("-inf"), False))
+    monkeypatch.setattr(platform_paths, "process_ids", lambda name: set())
+    monkeypatch.setattr(OrcaClient, "service_running", lambda self: True)
     readers = FakeReaders(OrcaOutcome(running=[OTHER], problem="didn't answer on D-Bus"))
     s = make(tmp_path, monkeypatch, readers)
     s.speak("a long reply", SpeechSettings(engine=first), interrupt=False)
