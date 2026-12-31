@@ -59,8 +59,8 @@ class ForkHost(Execution):
         if sid == FORK_ID:
             self.messages.append((method, copy.deepcopy(params)))
             if method == "session/setApprovalMode":
-                assert params["mode"] == "promptUnmatched"
-                self.fork["approvalMode"] = {"mode": "promptUnmatched"}
+                assert params["mode"] in ("promptUnmatched", "allowAll")
+                self.fork["approvalMode"] = {"mode": params["mode"]}
                 return {"commandId": params["commandId"], "status": "accepted", "applyOutcome": "completed",
                         "effectiveMode": copy.deepcopy(self.fork["approvalMode"])}
             if method == "session/setPermissionProfile":

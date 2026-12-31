@@ -849,6 +849,8 @@ class MuseApproval:
     #: asking, for request_words and request_heading (#701).
     subject: dict = field(default_factory=dict)
     tool: str = ""
+    #: One of the chat's sub-agents asks (Muse Code's subagentOrigin).
+    subagent: bool = False
 
 
 #: The heading of each request kind's dialog: "Muse Code wants to ...".
@@ -989,7 +991,8 @@ def approvals_from_muse(result: dict, native_id: str) -> tuple:
         tool = _text(raw.get("toolName")).strip() or _text(subject.get("toolName")).strip()
         requests.append(MuseApproval(native_id, ident, "approval", shown(summary),
             shown(_text(raw.get("rawArgs"))), _choices(raw), requirement=dict(requirement),
-            subject=dict(subject), tool=shown(tool)))
+            subject=dict(subject), tool=shown(tool),
+            subagent=isinstance(raw.get("subagentOrigin"), dict)))
     for raw in _request_array(result, "userInputs"):
         ident = _request_identity(raw, native_id, "userInputId")
         questions = _request_array(raw, "questions")
@@ -1106,6 +1109,15 @@ PROFILES = {":read-only": "human", ":ask-me": "human", ":auto-review": "autoRevi
             ":unrestricted": "none"}
 PROFILE_LABELS = {":read-only": "Read only", ":ask-me": "Ask me", ":auto-review": "Auto-review",
                   ":unrestricted": "Unrestricted"}
+
+
+def _asks(profile: str) -> str:
+    """The approval mode that goes with ``profile``. Muse Code keeps the two
+    apart, and the mode decides: on Unrestricted with promptUnmatched, it
+    still asks about each command. allowAll is only for the profile nobody
+    reviews, which you're asked about before it's used."""
+    return "allowAll" if PROFILES[profile] == "none" else "promptUnmatched"
+
 
 #: Muse's closed effort tiers, in plain words.
 EFFORT_LABELS = {"none": "none", "minimal": "minimal", "low": "low", "medium": "medium",
@@ -1224,6 +1236,8 @@ class MuseOwnedChats:
         # Chats whose last poll found a workflow still running: their turn
         # has ended, so Muse calls them idle (1.4.24), but they're working.
         self._background = set()
+        #: Chats on Unrestricted that Muse Code wouldn't stop asking in.
+        self._still_asks = set()
         # Each chat's Status column, as its last check (or send) found it:
         # the list reads this, never Muse Code, so a refresh doesn't wait on
         # each chat in turn (#701). A lock of its own, held only to look or
@@ -1306,15 +1320,49 @@ class MuseOwnedChats:
 
     def _policy(self, session: dict, wanted=None) -> None:
         """Muse's effective policy must be the chat's chosen profile, with
-        that profile's reviewer: a human for Ask me and Read only."""
+        that profile's reviewer: a human for Ask me and Read only. Its
+        approval mode may be stricter than the profile's, never looser."""
         wanted = wanted or self.PROFILE
         mode, policy = session.get("approvalMode"), session.get("permissionState")
-        if (not isinstance(mode, dict) or mode.get("mode") != "promptUnmatched"
+        if (not isinstance(mode, dict) or mode.get("mode") not in ("promptUnmatched", _asks(wanted))
                 or not isinstance(policy, dict) or policy.get("profileId") != wanted
                 or policy.get("reviewerAuthority") != PROFILES[wanted]
                 or policy.get("reviewerAttached") is not True):
             raise MuseHistoryError(f"Muse Code couldn't confirm this chat's permission profile, "
                                    f"{PROFILE_LABELS[wanted]}. Sending is disabled.")
+
+    def _set_asks(self, native_id: str, mode: str) -> dict:
+        """Set a chat's approval mode, confirmed by Muse Code's reply."""
+        params = {"sessionId": native_id, "commandId": _command_id(), "mode": mode}
+        result = self.execution.request("session/setApprovalMode", params)
+        effective = result.get("effectiveMode") if isinstance(result, dict) else None
+        if (not isinstance(result, dict) or result.get("status") != "accepted"
+                or not isinstance(effective, dict) or effective.get("mode") != mode):
+            raise MuseHistoryError("Muse Code didn't confirm the permission change. Check the "
+                                   "chat's permissions before sending.")
+        return effective
+
+    def _match_asks(self, record: OwnSession, result: dict) -> None:
+        """An open chat's approval mode made its profile's: a chat put on
+        Unrestricted before this was set asked about everything (#701), and
+        one that has left it must ask again. Only between those two modes.
+        Muse Code may refuse to stop asking; the chat then works as it did,
+        and isn't asked for again until the app restarts."""
+        session, wanted = result["session"], self._wanted(record)
+        mode, policy = session.get("approvalMode"), session.get("permissionState")
+        now, asks = mode.get("mode") if isinstance(mode, dict) else None, _asks(wanted)
+        if (now == asks or now not in ("promptUnmatched", "allowAll")
+                or not isinstance(policy, dict)):
+            return
+        if asks == "allowAll" and (policy.get("profileId") != wanted
+                                   or record.cli_session_id in self._still_asks):
+            return
+        try:
+            session["approvalMode"] = self._set_asks(record.cli_session_id, asks)
+        except (MuseRequestError, MuseHistoryError):
+            if asks == "allowAll":
+                self._still_asks.add(record.cli_session_id)
+            # Otherwise _policy refuses to send in it.
 
     def new_chat_choices(self) -> dict:
         """New Session's choices, read before any chat exists: ``models``,
@@ -1351,7 +1399,7 @@ class MuseOwnedChats:
         profile = self._profile(profile or None)
         result = self.execution.request("session/start", {
             "commandId": _command_id(), "workspaceRoot": cwd,
-            "approvalMode": "promptUnmatched", "permissionProfile": profile})
+            "approvalMode": _asks(profile), "permissionProfile": profile})
         session = result.get("session") if isinstance(result, dict) else None
         native_id = session.get("sessionId") if isinstance(session, dict) else None
         if not _identity(native_id) or not _identity(result.get("viewCursor")):
@@ -1433,7 +1481,9 @@ class MuseOwnedChats:
                 self._profile(self._wanted(record))  # still offered, as it runs on it
             with self._alone(record):
                 if not stopping:
-                    self._policy(self._session(result, record.cli_session_id), self._wanted(record))
+                    self._session(result, record.cli_session_id)
+                    self._match_asks(record, result)
+                    self._policy(result["session"], self._wanted(record))
                 self._reconcile(record, result)
                 before = self._in_flight.get(record.cli_session_id)
             self._settle_outside(record, result, before)
@@ -2155,15 +2205,27 @@ class MuseOwnedChats:
             if profile not in PROFILES or not any(p["profileId"] == profile for p in self._listed_profiles()):
                 raise MuseHistoryError("Muse Code doesn't offer that permission profile now. "
                                        "Choose Change Permission Mode again.")
+            if _asks(self._wanted(record)) == "allowAll" and _asks(profile) != "allowAll":
+                # Asking again comes first, so it's never on a profile that
+                # asks you while nothing asks.
+                self._set_asks(record.cli_session_id, _asks(profile))
             params = {"sessionId": record.cli_session_id, "commandId": _command_id(), "profileId": profile}
             result = self.execution.request("session/setPermissionProfile", params)
             state = result.get("permissionState") if isinstance(result, dict) else None
+            still_asks = False
             try:
                 if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
                         or result.get("status") != "accepted" or not isinstance(state, dict)
                         or state.get("profileId") != profile
                         or state.get("reviewerAuthority") != PROFILES[profile]):
                     raise MuseHistoryError("not applied")
+                if _asks(profile) == "allowAll":
+                    try:
+                        self._set_asks(record.cli_session_id, "allowAll")
+                        self._still_asks.discard(record.cli_session_id)
+                    except (MuseRequestError, MuseHistoryError):
+                        still_asks = True
+                        self._still_asks.add(record.cli_session_id)
                 self._policy(self._read(record)["session"], profile)
             except MuseHistoryError:
                 raise MuseHistoryError("Muse Code didn't confirm the permission change. Check the "
@@ -2177,6 +2239,9 @@ class MuseOwnedChats:
                     self._set_option(record, "muse_profile", previous)
                     raise MuseSaveError("The Chat Place couldn't save this chat's permission profile. "
                                         "Sending stays disabled until it's set again.") from None
+            if still_asks:
+                raise MuseHistoryError("This chat is on Unrestricted now, but Muse Code wouldn't stop "
+                                       "asking, so you may still get requests.")
             return PROFILE_LABELS[profile]
 
     def _history_turns(self, record: OwnSession, message_key: str, kinds: tuple, refusal: str):
@@ -2241,6 +2306,14 @@ class MuseOwnedChats:
             return True
         return not (session.get("status") == "idle" and not session.get("activeTurnId"))
 
+    def _copy_asks(self, native_id: str) -> None:
+        """A copy asks you, whatever it was made from, until it's on its profile."""
+        try:
+            self._set_asks(native_id, "promptUnmatched")
+        except MuseHistoryError:
+            raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
+                                   "requests, so nothing can be sent in it.") from None
+
     def _fork_copy(self, record: OwnSession, last_turn: str, title: str,
                    running: bool = True) -> OwnSession:
         """A new chat of this one's history through ``last_turn`` (session/fork
@@ -2268,13 +2341,7 @@ class MuseOwnedChats:
         if (not _identity(fid) or fid == record.cli_session_id or not isinstance(source, dict)
                 or source.get("sessionId") != record.cli_session_id):
             raise MuseHistoryError("Muse Code didn't make a copy of this chat.")
-        params = {"sessionId": fid, "commandId": _command_id(), "mode": "promptUnmatched"}
-        mode = self.execution.request("session/setApprovalMode", params)
-        effective = mode.get("effectiveMode") if isinstance(mode, dict) else None
-        if (not isinstance(mode, dict) or mode.get("status") != "accepted"
-                or not isinstance(effective, dict) or effective.get("mode") != "promptUnmatched"):
-            raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
-                                   "requests, so nothing can be sent in it.")
+        self._copy_asks(fid)
         now_ms = int(time.time() * 1000)
         copy = OwnSession(fid, title, record.cwd, provider="muse",
                           created_ms=now_ms, last_activity_ms=now_ms, started=True)
@@ -2316,13 +2383,7 @@ class MuseOwnedChats:
         if (not _identity(fid) or fid == native_id or not isinstance(source, dict)
                 or source.get("sessionId") != native_id):
             raise MuseHistoryError("Muse Code didn't make a copy of this chat.")
-        mode = self.execution.request("session/setApprovalMode", {
-            "sessionId": fid, "commandId": _command_id(), "mode": "promptUnmatched"})
-        effective = mode.get("effectiveMode") if isinstance(mode, dict) else None
-        if (not isinstance(mode, dict) or mode.get("status") != "accepted"
-                or not isinstance(effective, dict) or effective.get("mode") != "promptUnmatched"):
-            raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
-                                   "requests, so nothing can be sent in it.")
+        self._copy_asks(fid)
         self.execution.request("session/setPermissionProfile", {
             "sessionId": fid, "commandId": _command_id(), "profileId": wanted})
         now_ms = int(time.time() * 1000)
@@ -2330,7 +2391,9 @@ class MuseOwnedChats:
                           created_ms=now_ms, last_activity_ms=now_ms, started=True)
         if wanted != self.PROFILE:
             copy.provider_options["muse_profile"] = wanted
-        self._policy(self._read(copy)["session"], wanted)
+        result = self._read(copy)
+        self._match_asks(copy, result)  # nothing asks in it, on Unrestricted
+        self._policy(result["session"], wanted)
         return copy
 
     def _keep_profile(self, record: OwnSession, copy: OwnSession) -> OwnSession:
@@ -2340,7 +2403,9 @@ class MuseOwnedChats:
             self.execution.request("session/setPermissionProfile", {
                 "sessionId": copy.cli_session_id, "commandId": _command_id(), "profileId": wanted})
             copy.provider_options["muse_profile"] = wanted
-        self._policy(self._read(copy)["session"], wanted)
+        result = self._read(copy)
+        self._match_asks(copy, result)  # nothing asks in it, on Unrestricted
+        self._policy(result["session"], wanted)
         return copy
 
     @_opens_chat
@@ -2513,6 +2578,31 @@ class MuseOwnedChats:
         # of a running turn read as "unknown".
         return approvals_from_muse(result, record.cli_session_id)
 
+    def _yours(self, record: OwnSession, result: dict, state: str, pending: tuple) -> tuple:
+        """(what's left for you to answer, what's allowed for you). On
+        Unrestricted, confirmed as this read found it, a sub-agent's command
+        is allowed once: Muse Code can ask about those even so (a workflow's
+        don't take the chat's approval mode), and you chose not to be asked.
+        Questions and the chat's own requests are always yours."""
+        session = result["session"]
+        mode, policy = session.get("approvalMode"), session.get("permissionState")
+        if (_asks(self._wanted(record)) != "allowAll" or state in ("unknown", "cancelling")
+                or not isinstance(mode, dict) or mode.get("mode") != "allowAll"
+                or not isinstance(policy, dict) or policy.get("profileId") != self._wanted(record)):
+            return pending, ()
+        allowed = tuple(p for p in pending if p.subagent and p.kind == "approval")
+        return tuple(p for p in pending if p not in allowed), allowed
+
+    def _allow(self, record: OwnSession, requests: tuple) -> tuple:
+        """Allow each once; those that couldn't be are yours after all."""
+        left = []
+        for request in requests:
+            try:
+                self.answer(record, request, "allow")
+            except Exception:  # noqa: BLE001 - answered or gone, or yours to answer
+                left.append(request)
+        return tuple(left)
+
     def _receipts(self, record: OwnSession, pending: tuple) -> None:
         drain = getattr(self.execution, "drain_events", None)
         if not callable(drain):
@@ -2573,6 +2663,8 @@ class MuseOwnedChats:
             # Nor for this: a Stop, or a send, meanwhile is noticed below.
             pending = self.pending_approvals(record)
             self._receipts(record, pending)
+            pending, allowed = self._yours(record, result, state, pending)
+            pending += self._allow(record, allowed)
             # An idle chat can still be working: a command it left running
             # in the background (a test suite, say), which task/list shows,
             # or a workflow, whose sub-agents ask permission here after the
@@ -2595,7 +2687,8 @@ class MuseOwnedChats:
                     # went with it, and would say the chat needs you (#701).
                     result = self._read(record)
                     state = self._reconcile(record, result)
-                    pending = self.pending_approvals(record)
+                    # A sub-agent's on Unrestricted is allowed at the next check.
+                    pending = self._yours(record, result, state, self.pending_approvals(record))[0]
                     background = background and state == "idle"
                 if background:
                     self._background.add(native_id)
@@ -2796,6 +2889,10 @@ class MuseAsideRunner:
             self.on_side(side)  # hidden even when stopped: it exists now
             if self._cancel.is_set():
                 return
+            asks = session.get("approvalMode")
+            if isinstance(asks, dict) and asks.get("mode") == "allowAll":
+                # From an Unrestricted chat: it must ask, so that it's stopped.
+                self.chats._set_asks(side, "promptUnmatched")
             changed = execution.request("session/setPermissionProfile", {
                 "sessionId": side, "commandId": _command_id(), "profileId": ":read-only"})
             state = changed.get("permissionState") if isinstance(changed, dict) else None

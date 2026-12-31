@@ -594,6 +594,7 @@ class ExecutionConnection(HistoryConnection):
         # Retry and Branch from Here only: a new chat forked from this one, set
         # to prompt for unmatched requests before anything can be sent there.
         "session/fork",
+        # allowAll only for a chat you put on Unrestricted (muse._asks).
         "session/setApprovalMode",
         # Stop Background Task: list, and stop one you chose (not task/stopAll).
         "task/list",
