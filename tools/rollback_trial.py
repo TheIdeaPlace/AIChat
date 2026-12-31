@@ -87,13 +87,15 @@ if stage == "seed":
         except ValueError as error:
             read_as = own_store._session_from_dict(dataclasses.asdict(made))
             raise SystemExit(f"{p}: {error} {made} read as {read_as}")
+    for more_id, name in (("00000000-0000-4000-8000-0000000000b1", "Second Claude"), ("00000000-0000-4000-8000-0000000000b2", "Third Claude")):
+        store.add(own_store.OwnSession(more_id, name, folder, started=True))
     store.start_topic(IDS["claude"], "00000000-0000-4000-8000-0000000000aa", "Second topic")
     current = "00000000-0000-4000-8000-0000000000aa"
     talk = agents.AgentConversationStore()
     talk.add(agents.AgentConversation("c-1", "Two agents", [
         agents.Member("claude", current, "Claude"), agents.Member("codex", IDS["codex"], "Codex")]))
     talk.add(agents.AgentConversation("c-2", "With Copilot", [
-        agents.Member("claude", current, "Claude"), agents.Member("copilot", IDS["copilot"], "Copilot")]))
+        agents.Member("claude", "00000000-0000-4000-8000-0000000000b1", "Claude"), agents.Member("copilot", IDS["copilot"], "Copilot")]))
     g = groups.GroupStore(); g.create("Work"); g.add("Work", "codex:" + IDS["codex"]); g.add("Work", "desk-1")
     t = titles.TitleStore(); t.set("desk-1", "My own name")
     hidden.HiddenStore().hide("desk-2")
@@ -115,7 +117,7 @@ elif stage == "try":
     store.update(codex.cli_session_id, provider="codex", unread=True)
     talk = agents.AgentConversationStore()
     talk.add(agents.AgentConversation("c-3", "With Muse", [
-        agents.Member("codex", IDS["codex"], "Codex"), agents.Member("muse", MUSE, "Muse Code")]))
+        agents.Member("claude", "00000000-0000-4000-8000-0000000000b2", "Claude"), agents.Member("muse", MUSE, "Muse Code")]))
     g = groups.GroupStore(); g.add("Work", "muse:" + MUSE)
     hidden.HiddenStore().hide("muse:hidden-one")
     titles.TitleStore().set("muse:other", "A Muse chat's name")
