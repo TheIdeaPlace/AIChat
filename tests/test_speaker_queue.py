@@ -249,6 +249,29 @@ def test_speech_dispatcher_is_cancelled_when_its_voice_spoke_without_orca(
     assert cancels == [1]
 
 
+@pytest.mark.parametrize("first", ["speechd", "auto"])
+def test_speech_dispatcher_is_cancelled_before_another_screen_reader_speaks(
+        tmp_path, monkeypatch, cancels, first):
+    """Linda's own voice isn't speech-dispatcher's, so its words don't cut
+    off what the killed voice left (#1026): a chosen voice, then Automatic,
+    or an announcement it missed, then one it took."""
+    from thechatplace.orca import OTHER
+    monkeypatch.setattr(speech, "IS_LINUX", True)
+    readers = FakeReaders(OrcaOutcome(running=[OTHER], problem="didn't answer on D-Bus"))
+    s = make(tmp_path, monkeypatch, readers)
+    s.speak("a long reply", SpeechSettings(engine=first), interrupt=False)
+    assert wait_until(lambda: len(FakeEngine.started) == 1)
+    assert FakeEngine.started[0].waiting.wait(5)
+    readers.outcome = OrcaOutcome(running=[OTHER], spoke="D-Bus")
+    when_asked = []
+    speak = readers.speak
+    monkeypatch.setattr(readers, "speak",
+                        lambda *a: when_asked.append(list(cancels)) or speak(*a))
+    s.speak("next", SpeechSettings(), interrupt=True)
+    assert wait_until(lambda: when_asked and not s.busy())
+    assert when_asked == [["wait"]] and len(FakeEngine.started) == 1
+
+
 @pytest.mark.parametrize("interrupt", [True, False])
 def test_a_chosen_speech_dispatcher_voice_isnt_cancelled_while_orca_runs(
         tmp_path, monkeypatch, cancels, interrupt):
@@ -292,9 +315,7 @@ def test_a_chosen_speech_dispatcher_voice_is_cancelled_without_orca(
 
 def test_whether_orca_runs_is_asked_at_most_every_two_seconds(monkeypatch):
     """Announcements can come in a burst, and each scans /proc (#418)."""
-    from thechatplace import orca, platform_paths
-    service = [False]
-    monkeypatch.setattr(orca, "service_running", lambda: service[0])
+    from thechatplace import platform_paths
     monkeypatch.setattr(speech, "_orca_seen", (float("-inf"), False))
     pids = [{4242}]
     asked = []
@@ -309,8 +330,6 @@ def test_whether_orca_runs_is_asked_at_most_every_two_seconds(monkeypatch):
     assert asked == ["orca"]
     assert orca_running(clock=lambda: 102.0) is False
     assert asked == ["orca", "orca"]
-    service[0] = True  # another screen reader answers Orca's service (#1026)
-    assert orca_running(clock=lambda: 105.0) is True
 
     def broken(name):
         raise OSError

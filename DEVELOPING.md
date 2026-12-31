@@ -24,7 +24,8 @@ only from 4.4.0, for x86_64, and building wxPython takes an hour or more, longer
 board), so `.venv` uses it: `linuxsetup.sh` makes it with
 `--system-site-packages` from the system's Python, and says what to install first if it's missing
 (`sudo apt install python3-venv python3-wxgtk4.0 python3-wxgtk-webview4.0` on Debian and Ubuntu).
-The window tests need a display; without one, run them under `GDK_BACKEND=x11 xvfb-run -a` (the
+`tests/test_orca.py` makes its real D-Bus calls on a bus of its own, so it needs `dbus-daemon`
+(skipped without it, except on CI). The window tests need a display; without one, run them under `GDK_BACKEND=x11 xvfb-run -a` (the
 `GDK_BACKEND` keeps GTK off a Wayland desktop you're logged in to elsewhere).
 
 On Windows and the Mac, `requirements.txt` holds wxPython at one version (4.3.2), so the tests

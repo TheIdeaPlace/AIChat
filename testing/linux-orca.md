@@ -64,6 +64,12 @@ Each test says what to do and what you should hear. Note anything else, with the
 13. **Without Orca.** Quit Orca (Orca+Q), and repeat 11. A speech-dispatcher voice speaks it.
     In Settings, the speech engine list offers the voices in your language and a rate.
 
+    **With another screen reader.** If you use one that accepts Orca's messages (Linda does), start
+    it in Orca's place and repeat 11 and 12: both are in its own voice and rate, and the route is
+    "spoke through another screen reader (D-Bus)". Then choose a speech-dispatcher voice, start a
+    long reply, choose Automatic while it's being read, and send another message: the first voice
+    stops, and the two never talk at once.
+
 ## Notifications
 
 14. With a turn running in one of The Chat Place's own sessions (step 17), switch to another

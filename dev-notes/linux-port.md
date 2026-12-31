@@ -75,14 +75,17 @@ never put on the command line of `busctl`, `gdbus` or `dbus-send`, which other u
 loaded anyway, speech-dispatcher speaks (its script reads the text from a file). The two service
 names share a 1.5 s deadline (`orca.DEADLINE`), because the speaker drops the announcement after
 3 s and the window announcer may take 1 s of that; the name that worked last is tried first. An
-Orca whose service doesn't exist (D-Bus says ServiceUnknown) isn't asked again until it restarts
+Orca whose service doesn't exist (D-Bus says ServiceUnknown or NameHasNoOwner) isn't asked again until it restarts
 (another process id).
 
 **Other screen readers (#1026).** Linda (NVDA's code on Linux) answers both of Orca's service
-names. With no `orca` process, `orca.service_running` asks the bus (`NameHasOwner`) whether anyone
+names. With no `orca` process, `OrcaClient.service_running` asks the bus (`NameHasOwner`) whether anyone
 has either name, and `PresentMessage` goes to whoever does. No reader is looked for by name. It
-isn't sent a window notification if that fails: speech-dispatcher speaks instead. The cancel that
-would cut every speech-dispatcher client off (#418) isn't made beside such a reader either. Calls
+isn't sent a window notification if that fails: speech-dispatcher speaks instead. Linda's
+default voice is eSpeak, not through speech-dispatcher, so its words don't cut that voice off. The
+#418 rule (no cancel beside Orca) is therefore for Orca alone: beside another reader, a voice that's
+cut off is cancelled before the next announcement. It speaks the first 10,000 characters of a
+message. Connecting to the bus has no time limit in libgio, so it's done on its own thread. Calls
 never start a service (`NO_AUTO_START`), and with no session bus none is asked for.
 
 ## The formatted page
