@@ -212,13 +212,14 @@ EXPECTED = {
     "stop_running_turn": {
         "idle": said("Nothing is running in Muse chat here."),
         "running": sent("turn/cancel"), "waiting": sent("turn/cancel"),
-        "foreign": said(READ_ONLY)},
+        # As for a Codex or Copilot chat started elsewhere.
+        "foreign": said("was started outside The Chat Place, so it can't be stopped here.")},
     "stop_background_task": owned(said("No background work is running in Muse chat here.")),
     "turn_status": {
         "idle": said("Muse chat here: Ready."),
         "running": said("Muse chat here: Muse Code is working."),
         "waiting": said("Muse chat here: Muse Code is waiting for you."),
-        "foreign": said(READ_ONLY)},
+        "foreign": said("was started outside The Chat Place, so it can't be followed here.")},
     "insert_command": owned(dialog("CommandPickerDialog")),
     "attach_files": owned(dialog("FileDialog")),
     "prompts": every(dialog("PromptsDialog")),
@@ -333,13 +334,13 @@ def test_a_refused_steer_puts_the_text_back_with_why(world):
 def test_change_model_switches_to_the_chosen_muse_model(world, monkeypatch):
     put_in_case(world, "idle")
     chooser = []
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, list_name=""):
         chooser.append((title, prompt, list(choices), selection))
         return 0  # the first model, not this chat's
     monkeypatch.setattr(world.frame, "_choose", choose)
     world.frame._command_handlers()["change_model"](wx.CommandEvent())
     title, prompt, choices, selection = chooser[0]
-    assert title == "Change Model" and "now synthetic-model-b" in prompt
+    assert title == "Change Model" and prompt == "Model for Muse chat here:"
     assert choices == ["synthetic-model-a", "synthetic-model-b (now)"] and selection == 1
     assert world.execution.session["modelId"] == "synthetic-model-a"
     assert any("now uses synthetic-model-a" in text for text in world.said), world.said
@@ -348,13 +349,13 @@ def test_change_model_switches_to_the_chosen_muse_model(world, monkeypatch):
 def test_change_effort_sets_the_chosen_muse_tier(world, monkeypatch):
     put_in_case(world, "idle")
     chooser = []
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, list_name=""):
         chooser.append((title, prompt, list(choices), selection))
         return 0
     monkeypatch.setattr(world.frame, "_choose", choose)
     world.frame._command_handlers()["change_effort"](wx.CommandEvent())
     title, prompt, choices, selection = chooser[0]
-    assert title == "Change Effort" and "now maximum" in prompt
+    assert title == "Change Effort" and prompt == "Effort for Muse chat here:"
     assert choices == ["low", "medium", "high", "maximum (now)"] and selection == 3
     assert any("effort is now low" in text for text in world.said), world.said
 
@@ -419,7 +420,7 @@ def test_attached_files_go_with_the_next_muse_message(world, tmp_path, monkeypat
 def _choose_mode(world, monkeypatch, profile_label, answer=wx.YES):
     put_in_case(world, "idle")
     asked = []
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, list_name=""):
         asked.append(("choose", title, prompt, list(choices), selection))
         return [c.replace(" (now)", "") for c in choices].index(profile_label)
     def box(message, caption="", style=0, *a, **k):
@@ -434,7 +435,7 @@ def _choose_mode(world, monkeypatch, profile_label, answer=wx.YES):
 def test_change_mode_offers_muses_profiles_and_switches(world, monkeypatch):
     asked = _choose_mode(world, monkeypatch, "Read only")
     _kind, title, prompt, choices, selection = asked[0]
-    assert title == "Change Permission Mode" and "now Ask me" in prompt
+    assert title == "Change Permission Mode" and prompt == "Permission mode for Muse chat here:"
     assert choices == ["Read only", "Ask me (now)", "Auto-review", "Unrestricted"] and selection == 1
     assert len(asked) == 1  # no warning for a profile you still review
     assert world.execution.session["permissionState"]["profileId"] == ":read-only"
