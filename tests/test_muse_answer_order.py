@@ -29,7 +29,10 @@ class Window:
         self.store = SimpleNamespace(get=lambda ident, provider=None: self.muse)
         self.opened = []
 
-    def _agent_conversation(self):
+    def _command_chat(self):
+        return self._open  # no Express here
+
+    def _agent_conversation(self, info=None):
         return None
 
     def _answer_claude(self, session_id):

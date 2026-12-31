@@ -1206,8 +1206,11 @@ class CodexChats(SoundHost, CodexExtras):
             names = {model_id: label for model_id, label, _active in models}
             now = next((model_id for model_id, _label, active in models if active), "")
             current = names.get(now, "a model Muse Code doesn't list now")
-            chosen = self._change_setting("Change Model", f"Model for {info.title}, now {current}:",
-                                          [(model_id, label) for model_id, label, _a in models], now)
+            # The list's own label, as every such list has it now: "(now)" marks
+            # its choice, and only one that isn't offered is said in the label.
+            chosen = self._change_setting("Change Model", f"Model for {info.title}:",
+                                          [(model_id, label) for model_id, label, _a in models], now,
+                                          now_label=current)
             if chosen is None:
                 return
 
@@ -1563,8 +1566,8 @@ class CodexChats(SoundHost, CodexExtras):
             choices, now = result
             names = dict(choices)
             chosen = self._change_setting("Change Permission Mode",
-                                          f"Permission mode for {info.title}, now {names.get(now, now)}:",
-                                          list(choices), now)
+                                          f"Permission mode for {info.title}:",
+                                          list(choices), now, now_label=names.get(now, now))
             if chosen is None:
                 after()
                 return
@@ -1614,8 +1617,8 @@ class CodexChats(SoundHost, CodexExtras):
             choices, now = result
             names = dict(choices)
             current = names.get(now, "unknown")
-            chosen = self._change_setting("Change Effort", f"Effort for {info.title}, now {current}:",
-                                          list(choices), now or "")
+            chosen = self._change_setting("Change Effort", f"Effort for {info.title}:",
+                                          list(choices), now or "", now_label=current)
             if chosen is None:
                 return
 
