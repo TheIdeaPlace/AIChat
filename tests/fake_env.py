@@ -381,6 +381,9 @@ def close_frame(window, delete: bool = True) -> None:
         window._closing = True
         window._runners.clear()
         window.stop_timers()
+        monitor = getattr(window, "_muse_monitor_thread", None)
+        if monitor is not None:
+            monitor.close()  # its thread watched for the rest of the run (#701)
         app.ProcessPendingEvents()  # what the pool handed back, before anything is closed
         closes = [window.sessions.close] if cleanup is None else []
         if not on_close_ran:
