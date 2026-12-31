@@ -123,8 +123,9 @@ def test_aside_asks_a_read_only_side_chat_and_leaves_it(host):
     assert started[0]["input"] == [{"type": "text", "text": "Synthetic side question?"}]
 
 
-def test_a_side_chat_of_an_unrestricted_chat_asks_again_before_its_question(host):
-    host.execution.side_mode = "allowAll"
+@pytest.mark.parametrize("side_mode", ["allowAll", None])  # None: not said, so not known
+def test_a_side_chat_of_an_unrestricted_chat_asks_again_before_its_question(host, side_mode):
+    host.execution.side_mode = side_mode
     _runner, events, _sides, messages = ask(host)
     assert events[-1][0] == "done"
     assert host.execution.side["approvalMode"]["mode"] == "promptUnmatched"

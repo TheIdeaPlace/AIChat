@@ -642,8 +642,18 @@ and `promptUnmatched` with `:ask-me`.
 - T3 Code notes that a workflow's sub-agents don't take `allowAll`, and allows
   their requests itself. So does `poll()`, once each, only on a chat confirmed
   on both `:unrestricted` and `allowAll`. Not seen on a real account.
+  `_allow()` checks that again for each one with the chat's lock held until
+  it's answered, so none is allowed after Stop or after leaving Unrestricted.
+  Only kinds of request we know (`_ALLOWED_KINDS`) are: never a protected
+  write, a step in computer use, or a kind Muse Code adds later.
 - `allowAll` may be refused (`approval_mode_ceiling`): the chat still works,
-  and you hear that it may still ask.
+  a new one too, and asks. No answer isn't a refusal: it's tried again the
+  next time the chat is used.
+- A switch to Unrestricted that fails part way (no answer, or the app can't
+  save it) is undone (`_back_to`), or a running turn would go on unasked while
+  the app says Ask me. If undoing it fails too, you're told to press Stop.
+  `set_mode` opens the chat without checking its profile, so a chat that isn't
+  on its own can be put right there.
 
 Tests: `tests/test_muse_unrestricted.py`, with stand-ins that keep the two
 settings apart. **Not yet run against a real account.**

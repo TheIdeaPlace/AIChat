@@ -12,7 +12,7 @@ from test_muse_execution import NATIVE_ID, Execution, approval, asks, policy, qu
 from test_muse_retry import FORK_ID, ForkHost, key
 
 from thechatplace.providers.muse import MuseOwnedChats
-from thechatplace.providers.muse_connection import MuseHistoryError
+from thechatplace.providers.muse_connection import MuseHistoryError, MuseRequestError, MuseRequestTimeout
 
 FOLDER = "C:\\Synthetic"
 
@@ -231,3 +231,153 @@ def test_nothing_is_allowed_for_you_while_the_chat_still_asks():
     owned.execution.approvals = [from_a_subagent()]
     assert len(owned.poll(own)["pending"]) == 1
     assert not sent(owned, "approval/decide")
+
+
+# Found reading the change over before 0.7.0 bld02.
+
+def between(owned, method, act):
+    """Runs ``act`` once, as the app next asks Muse Code ``method``'s answer."""
+    real, done = owned.execution.request, []
+
+    def request(name, params, *, limit=None):
+        result = real(name, params, limit=limit)
+        if name == method and not done:
+            done.append(name)
+            act()
+        return result
+    owned.execution.request = request
+
+
+def test_a_request_isnt_allowed_once_youve_left_unrestricted():
+    owned = chats(Answers())
+    own = running(owned, ":unrestricted")
+    owned.execution.approvals = [from_a_subagent()]
+    # You change it once the check has settled what to allow, before it does.
+    settled, changed = owned._yours, []
+
+    def then_change(*args):
+        result = settled(*args)
+        if not changed:
+            changed.append(True)
+            owned.set_mode(own, ":ask-me")
+        return result
+    owned._yours = then_change
+    update = owned.poll(own)
+    assert not sent(owned, "approval/decide")
+    assert len(update["pending"]) == 1 and update["state"] == "waiting"
+
+
+def test_of_two_requests_the_second_is_yours_if_you_leave_in_between():
+    owned = chats(Answers())
+    own = running(owned, ":unrestricted")
+    first, second = from_a_subagent(), from_a_subagent()
+    second["approvalId"] = "permission-2"
+    second["currentRequirementId"] = {**second["currentRequirementId"], "approvalId": "permission-2"}
+    owned.execution.approvals = [first, second]
+    between(owned, "approval/decide", lambda: owned.set_mode(own, ":ask-me"))
+    assert [p.request_id for p in owned.poll(own)["pending"]] == ["permission-2"]
+    assert [d["approvalId"] for d in sent(owned, "approval/decide")] == [first["approvalId"]]
+
+
+def test_nothing_is_allowed_after_stop():
+    owned = chats(Answers())
+    own = owned.create(FOLDER, "Synthetic chat", ":unrestricted")
+    owned.send(own, "Synthetic work")
+    owned.execution.approvals = [from_a_subagent()]
+    between(owned, "approval/listPending", lambda: owned.stop(own))
+    owned.poll(own)
+    assert sent(owned, "turn/cancel") and not sent(owned, "approval/decide")
+
+
+@pytest.mark.parametrize("change", [
+    {"subject": {"kind": "computerUseTakeover", "target": "Synthetic window"}},
+    {"subject": {"kind": "somethingNew", "target": "Synthetic"}},
+    {"protectedWrite": True}, {"cuaCardFacts": {}}])
+def test_a_sub_agents_request_of_a_kind_to_be_careful_with_is_yours(change):
+    owned = chats(Answers())
+    own = running(owned, ":unrestricted")
+    owned.execution.approvals = [{**from_a_subagent(), **change}]
+    assert len(owned.poll(own)["pending"]) == 1
+    assert not sent(owned, "approval/decide")
+
+
+@pytest.mark.parametrize("was", [":ask-me", ":read-only", ":auto-review"])
+@pytest.mark.parametrize("fails", ["read", "save", "timeout"])
+def test_a_switch_to_unrestricted_that_fails_leaves_it_asking(was, fails):
+    owned = chats()
+    own = running(owned, was)
+
+    def broken():
+        raise MuseRequestTimeout()
+    if fails == "save":
+        def refuse(record):
+            raise OSError("synthetic")
+        owned.set_persistence(refuse)
+    elif fails == "timeout":  # it was set, but no answer came
+        between(owned, "session/setApprovalMode", broken)
+    else:
+        between(owned, "session/setApprovalMode",
+                lambda: between(owned, "session/read", broken))
+    with pytest.raises(MuseHistoryError, match="still on (Ask me|Read only|Auto-review)"):
+        owned.set_mode(own, ":unrestricted")
+    assert mode(owned) == "promptUnmatched"
+    assert owned.execution.session["permissionState"]["profileId"] == was
+    owned.set_persistence(lambda record: None)
+    assert owned.set_mode(own, ":unrestricted") == "Unrestricted"  # and it can be tried again
+
+
+def test_a_failed_switch_that_cant_be_undone_says_so_and_can_be_put_right():
+    owned = chats()
+    own = running(owned, ":ask-me")
+    real = owned.execution.request
+
+    def refuse(record):
+        def down(method, params, *, limit=None):
+            raise MuseRequestTimeout()
+        owned.execution.request = down
+        raise OSError("synthetic")
+    owned.set_persistence(refuse)
+    with pytest.raises(MuseHistoryError, match="may not ask you first: Stop ends that"):
+        owned.set_mode(own, ":unrestricted")
+    owned.execution.request = real
+    owned.set_persistence(lambda record: None)
+    with pytest.raises(MuseHistoryError, match="Sending is disabled"):
+        owned.prepare(own)
+    assert mode(owned) == "promptUnmatched"
+    assert owned.set_mode(own, ":ask-me") == "Ask me"
+    owned.prepare(own)
+
+
+def test_no_answer_isnt_taken_as_wont_stop_asking():
+    owned = chats()
+    own = owned.create(FOLDER, "Synthetic chat", ":unrestricted")
+    owned.execution.session["approvalMode"] = asks("promptUnmatched")
+    real = owned.execution.request
+
+    def slow(method, params, *, limit=None):
+        if method == "session/setApprovalMode":
+            raise MuseRequestTimeout()
+        return real(method, params, limit=limit)
+    owned.execution.request = slow
+    owned.prepare(own)  # it can still be sent to, and asks
+    owned.execution.request = real
+    owned.prepare(own)
+    assert mode(owned) == "allowAll"
+
+
+def test_a_new_chat_is_still_made_when_muse_code_wont_let_it_stop_asking():
+    owned = chats()
+    real, tried = owned.execution.request, []
+
+    def ceiling(method, params, *, limit=None):
+        if method == "session/start":
+            tried.append(params)
+            if params["approvalMode"] == "allowAll":
+                raise MuseRequestError(-32030)
+        return real(method, params, limit=limit)
+    owned.execution.request = ceiling
+    own = owned.create(FOLDER, "Synthetic chat", ":unrestricted")
+    assert [p["approvalMode"] for p in tried] == ["allowAll", "promptUnmatched"]
+    assert tried[0]["commandId"] != tried[1]["commandId"]
+    owned.prepare(own)
+    assert mode(owned) == "promptUnmatched" and not sent(owned, "session/setApprovalMode")
