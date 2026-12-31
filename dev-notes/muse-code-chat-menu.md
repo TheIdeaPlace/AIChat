@@ -110,6 +110,12 @@ Each fix started as a failing row in `EXPECTED`; the sweep now has no xfails.
   *title*."
 - **Stop Background Task:** "Muse Code chats have no background tasks to stop.
   Stop Running Turn stops the whole turn."
+- **Send during a turn queues** (`ui/muse_queue.py`), after Kelly's try of 0.7.0
+  bld02 found it refused. The window holds the queue. Muse Code has one of its
+  own (`turn/start`'s `ifBusy: "queue"`, `turn/unqueue`), and it isn't used: it
+  would send after a Stop or a failure, can't be edited, and its messages
+  outlive the app. A send that finds a turn running that the window hasn't heard
+  of raises `MuseTurnRunning`, and only that is queued.
 - **Steer during a turn:** reads `_muse_runtime`, and says "Muse Code can't
   take a message during its turn. Wait for it to finish, or press Ctrl+. to
   stop it." Nothing is sent. Idle Steer still sends.

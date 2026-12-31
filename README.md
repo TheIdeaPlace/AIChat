@@ -2479,6 +2479,8 @@ limits without opening a chat or sending a message. It is available when Codex i
     Bug, which takes a moment; Codex is asked only when it's turned on. If you open another
     dialog meanwhile, the report doesn't open over it: it says the details are ready, and
     choosing Report a Bug again within two minutes opens it straight away;
+  - whether the Muse Code preview is on and, while it is, Muse Code's version: the one running, and
+    whether this version of The Chat Place was checked with it, or else the one installed;
   - Codex's and Copilot's recent errors, up to three each from the last day (or the newest, if
     none is that recent), each saying which provider failed, why in The Chat Place's own words,
     and how long ago;
@@ -2978,6 +2980,12 @@ instead of waiting. With no turn running, Ctrl+Alt+Enter simply sends, as Ctrl+E
   with the reason. If Codex doesn't confirm it (an error, or the connection is lost), the message
   comes back to the reply box, even a queued one, with a warning to check the chat's history
   first, since Codex may have it. It is never sent as a new turn on its own.
+- **Muse Code chats:** Muse Code is asked to take the message into the turn. If it refuses, a typed
+  message comes back to the reply box and a queued one stays queued, with the reason. It takes only
+  text. If Muse Code doesn't confirm it, the message comes back with a warning to check the chat
+  first. Ctrl+Enter during a turn queues the message instead. The Chat Place holds the queue, not
+  Muse Code: each goes as its own turn once the last one finishes, and Stop, or a turn that fails,
+  puts them all back in the reply box.
 - **Copilot chats** can't take a message during a turn yet: Ctrl+Enter queues it.
 
 A steered message is at the end of the messages list at once, as "Steering, waiting for Claude:

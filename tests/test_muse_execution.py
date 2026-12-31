@@ -340,7 +340,7 @@ def test_send_is_durable_before_wire_and_native_completion_is_required(owned):
     assert saved[-1]["state"] == "running" and uuid.UUID(key).version == 7
     for _ in range(5):
         assert owned.poll(own)["state"] == "running"
-    with pytest.raises(MuseHistoryError, match="already has a turn"):
+    with pytest.raises(MuseHistoryError, match="has a turn running"):
         owned.send(own, "Another question")
     owned.settle(own)
     assert owned.in_flight(NATIVE_ID)
@@ -394,7 +394,7 @@ def test_ambiguous_send_stays_unknown_in_the_same_run_until_matching_terminal(ow
     """Its connection may still deliver it, so no trace proves nothing yet."""
     own, key = uncertain_send(owned)
     assert owned.poll(own)["state"] == "unknown"
-    with pytest.raises(MuseHistoryError, match="outcome is unknown"):
+    with pytest.raises(MuseHistoryError, match="isn.t known yet"):
         owned.send(own, "Retry")
     owned.execution.last_turn = {"turnId": key, "terminal": "failed"}
     assert owned.poll(own)["state"] == "idle"
@@ -2125,3 +2125,43 @@ def test_a_wiring_mistake_keeps_its_own_words(owned):
     with pytest.raises(MuseHistoryError) as error:
         owned.send(own, "Synthetic question")
     assert "read-only" in str(error.value) and "reachable" not in str(error.value)
+
+
+@pytest.mark.parametrize("status", ["running", "needsInput"])
+def test_a_send_during_a_turn_writes_nothing_and_says_a_turn_runs(status):
+    """The window queues it on this, and only this, refusal (#701)."""
+    from thechatplace.providers.muse_connection import MuseTurnRunning
+    owned = MuseOwnedChats(Execution())
+    owned.set_persistence(lambda item: None)
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    owned.execution.session.update(status=status)
+    before = [m for m, _p in owned.execution.messages if m == "turn/start"]
+    saved = copy.deepcopy(own.provider_options["muse_command"])
+    with pytest.raises(MuseTurnRunning):
+        owned.send(own, "Another question")
+    assert [m for m, _p in owned.execution.messages if m == "turn/start"] == before
+    assert own.provider_options["muse_command"]["command_id"] == saved["command_id"]
+
+
+def test_a_send_while_a_turn_stops_says_its_stopping():
+    from thechatplace.providers.muse_connection import MuseTurnRunning
+    owned = MuseOwnedChats(Execution())
+    owned.set_persistence(lambda item: None)
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    owned.stop(own)
+    with pytest.raises(MuseHistoryError, match="still stopping") as refused:
+        owned.send(own, "Another question")
+    assert not isinstance(refused.value, MuseTurnRunning)
+
+
+@pytest.mark.parametrize("extra, why", [
+    ({}, "hasn't turned its requests off"), ({"guarded": True}, "always asks about this one"),
+    ({"subagent": True}, "a subagent asks"), ({"subagent": True, "guarded": True}, "always asks")])
+def test_a_request_on_unrestricted_says_why_it_still_asks(extra, why):
+    from thechatplace.providers.muse import MuseApproval, why_still_asks
+    asked = MuseApproval("s", "r", "approval", "npm install", **extra)
+    assert why in why_still_asks(asked, ":unrestricted")
+    assert why_still_asks(asked, "") == why_still_asks(asked, ":workspace-write") == ""
+    assert why_still_asks(MuseApproval("s", "r", "question", "Which?", **extra), ":unrestricted") == ""

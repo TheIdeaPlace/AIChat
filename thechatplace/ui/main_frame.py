@@ -727,6 +727,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_approvals: Dict[tuple, object] = {}
         self._muse_monitors: Dict[str, threading.Event] = {}
         self._muse_runtime: Dict[str, dict] = {}
+        #: Messages waiting for a Muse Code chat's turn, by chat (MuseQueue).
+        self._muse_queued: Dict[str, list] = {}
         # For a Muse Code turn's sounds (#701): the watch that saw each chat's
         # turn at work, its turn id for your Stop, requests answered here
         # that Muse Code still lists for a moment, and requests announced
@@ -4405,24 +4407,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             codex = provider in ("codex", "codex-api")
 
             def occurrence():
+                if provider == "muse":
+                    return self._muse_selected(self._open)[1] if (
+                        self._open and self._open.key == key) else None
                 state = self._codex_states.get(key)
                 if (state is not None and self._open and self._open.key == key
                         and self._selected_queued() == index and index < len(state.queued)):
                     return state.queued[index]
                 return None
 
-            selected = occurrence() if codex else None
+            checked = codex or provider == "muse"
+            selected = occurrence() if checked else None
 
             def run(action):
                 # Dispatch can move an identical later message onto this row
                 # while the menu is open. Check identity here and at the worker.
-                if codex and (selected is None or occurrence() is not selected):
+                if checked and (selected is None or occurrence() is not selected):
                     self._feedback("The queued messages changed. Select the message again.")
                     return
                 action()
 
             manage = provider == "claude" or (
-                provider in ("codex", "codex-api") and self._can_edit(self._open))
+                provider in ("codex", "codex-api", "muse") and self._can_edit(self._open))
             steer = provider == "claude" or (
                 provider in RUNTIME_PROVIDERS and self._can_steer(self._open))
             if manage and steer:
@@ -6681,7 +6687,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # The turn has ended, but a workflow or command it started is
             # still running.
             labels["idle"] = "Muse Code is working in the background."
-        return update.get("notice") or labels.get(update.get("state", "idle"), "Ready.")
+        text = update.get("notice") or labels.get(update.get("state", "idle"), "Ready.")
+        waiting = len(self._muse_waiting(info.key))
+        return f"{text} {self._queued_words(waiting)}" if waiting else text
 
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing: the open
@@ -7402,6 +7410,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # As a send on its way ends (_send_pending_done, _deliver_held).
         if not self._send_pending_done(key):
             self._deliver_held(key, "muse")
+        if self._muse_waiting(key):
+            # What's queued waited for it too, and may be free to go (#701).
+            record = self.store.get(key.partition(":")[2], provider="muse")
+            if record is not None:
+                self._poll_muse_owned(record)
         self._update_send_state()
 
     def _stop_image_work(self) -> None:
@@ -9342,6 +9355,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _queued_rows(self) -> List[ChatMessage]:
         """The loaded session's queued messages, as rows after its messages."""
         info = self._open
+        if info is not None and info.is_own and info.provider == "muse":
+            return [ChatMessage(QUEUED, self._muse_row_text(item), key=f"queued:{info.key}:{i}")
+                    for i, item in enumerate(self._muse_waiting(info.key))]
         if info is not None and info.is_own and info.provider in RUNTIME_PROVIDERS:
             state = self._codex_states.get(info.key)
             if state is None:
@@ -9508,6 +9524,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
             self._take_codex_queued(info, editing=False)
             return
+        if info is not None and info.provider == "muse" and self._can_edit(info):
+            self._take_muse_queued(info, editing=False)
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"Stop this {provider_name(info.provider)} turn to return its queued "
                            "messages for editing.")
@@ -9556,7 +9575,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if state == "waiting":
             self._feedback("Muse Code is waiting for you: answer it first with "
-                           f"{key_name(your_key('Ctrl+Shift+A'))}.")
+                           f"{key_name(your_key('Ctrl+Shift+A'))}, or press "
+                           f"{key_name('Ctrl+Enter')} to queue your message.")
             return
         if state != "running":
             self._feedback("Muse Code can't take a message while its turn is starting or "
@@ -9700,6 +9720,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info = self._open
         if info is None:
             return
+        if info.provider == "muse" and self._can_edit(info):
+            self._steer_muse_queued(info)
+            return
         runtime = info.provider in RUNTIME_PROVIDERS and self._can_edit(info)
         if not runtime and info.provider != "claude":
             self._require_capability("steer", info)  # says it isn't available
@@ -9750,8 +9773,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         and takes it straight away, in the same turn, as the desktop app's
         Send Now does."""
         info = self._open
-        if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
-            self.steer_queued()  # Codex accepts input at its next step, without interruption (#526).
+        if info is not None and info.provider in ('codex', 'codex-api', 'muse') and self._can_edit(info):
+            # Codex and Muse Code accept input at the next step, without interruption (#526).
+            self.steer_queued()
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"{provider_name(info.provider)} sends queued messages after its reply. "
@@ -9799,6 +9823,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info = self._open
         if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
             self._take_codex_queued(info, editing=True)
+            return
+        if info is not None and info.provider == "muse" and self._can_edit(info):
+            self._take_muse_queued(info, editing=True)
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"Stop this {provider_name(info.provider)} turn to return its queued "
@@ -12046,6 +12073,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._bug_report_busy = True
         self._feedback("Gathering the details for your report.")
         codex_on = self.speech.includes_codex()
+        muse_on = self.speech.muse_enabled
+        muse = getattr(self.sessions, "_providers", {}).get("muse")
 
         def work():
             try:
@@ -12056,6 +12085,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 install = bugreport.install_kind()
             except Exception:  # noqa: BLE001
                 install = ""
+            if muse_on:  # off, nothing of Muse Code's is looked for (#701)
+                version = bugreport.muse_version(muse)
+                wx.CallAfter(self._cli_versions.__setitem__, "muse", version)
             wx.CallAfter(self._show_bug_report, sign_ins, install)
         try:
             self._pool.submit(work)
@@ -12087,6 +12119,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         versions = {provider: self._cli_versions.get(provider, "checking")
                     for provider in bugreport.CLI_NAMES}
+        if "muse" in self._cli_versions:
+            versions["muse"] = self._cli_versions["muse"]
         facts = bugreport.environment(self.speech,
                                       bugreport.session_counts(self._snapshot.sessions),
                                       speech_route=speaker.last_route, versions=versions,
@@ -13173,7 +13207,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         count = self._running_turn_count() - scheduled
         waiting = self._relay_waiting_text()
         if (count or waiting or scheduled) and event.CanVeto():
-            queued = (bool(self._queued)
+            queued = (bool(self._queued) or bool(self._muse_queued)
                       or any(state.queued for state in self._codex_states.values())
                       or any(getattr(runner, "steering", ()) for runner in self._runners.values()))
             if count:

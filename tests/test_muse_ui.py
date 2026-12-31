@@ -1268,3 +1268,68 @@ def test_the_sign_in_check_says_how_to_turn_the_preview_on(frame, monkeypatch, e
     frame._on_muse_sign_in_result(muse_signin.SignIn(
         True, signed_in=True, account_state="accountLogin", credential_required=True))
     assert ("Include Muse Code chats" in shown[0][0]) is (not enabled)
+
+
+@pytest.fixture
+def muse_at_work(frame, monkeypatch):
+    """A Muse Code chat of the app's own, open, with a turn running."""
+    import threading
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse", started=True)
+    frame.store.add(record)
+    frame._open = record.to_info()
+    frame._chat_messages = []
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    monkeypatch.setattr(frame, "_can_steer", lambda info: True)
+    monkeypatch.setattr(frame, "_still_preparing", lambda info: False)
+    monkeypatch.setattr(frame, "_refresh_chat", lambda *args, **kwargs: None)
+    token = threading.Event()
+    frame._muse_monitors[record.cli_session_id] = token
+    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
+    frame._apply_muse_owned_update(record, {"state": "running", "turn_id": "turn-1", "pending": ()},
+                                   token)
+    return record, token
+
+
+def test_send_during_a_muse_turn_queues_and_goes_when_the_turn_ends(frame, env, monkeypatch, muse_at_work):
+    """Kelly's try of 0.7.0 bld02: it was refused, where every other chat queues."""
+    record, token = muse_at_work
+    sent = []
+    monkeypatch.setattr(frame.sessions, "owned_action",
+                        lambda action, own, *args: sent.append((action, *args)))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **kwargs: done(action(), False))
+    frame.reply_text.SetValue("Run the unit tests next.")
+    frame.on_send()
+    assert sent == [] and frame.reply_text.GetValue() == ""
+    assert env["feedback"][-1].startswith("Queued")
+    assert [row.text for row in frame._queued_rows()] == ["Run the unit tests next."]
+    frame.on_turn_status()
+    assert env["feedback"][-1] == "Synthetic Muse: Muse Code is working. 1 message queued."
+    frame._apply_muse_owned_update(record, {"state": "idle", "terminal": "completed",
+                                            "pending": ()}, token)
+    assert [(action, str(text)) for action, text in sent] == [("send", "Run the unit tests next.")]
+    assert frame._queued_rows() == []
+
+
+def test_a_queued_muse_messages_menu_acts_on_the_one_youre_on(frame, env, muse_at_work):
+    record, _token = muse_at_work
+    key = record.to_info().key
+    for text in ("one", "two"):
+        frame._muse_put(key, frame._muse_item(text, text, ()))
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 1)
+    assert frame._selected_queued() == 1
+    menu = frame._message_menu()
+    try:
+        items = {item.GetItemLabelText(): item for item in menu.GetMenuItems()
+                 if not item.IsSeparator()}
+        assert {"Send Now", "Steer", "Edit Queued Message", "Remove Queued Message"} <= items.keys()
+        # The first went meanwhile, so another is on this row.
+        frame._muse_queued[key].pop(0)
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, items["Remove Queued Message"].GetId()))
+        assert "queued messages changed" in env["feedback"][-1]
+    finally:
+        menu.Destroy()
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 1)
+    frame.edit_queued()
+    assert frame.reply_text.GetValue() == "two" and key not in frame._muse_queued

@@ -1048,6 +1048,38 @@ def s_main_muse(frame, env):
     _open(frame, "Muse Code history preview")
 
 
+def s_main_muse_owned(frame, env, queued=("Run the unit tests next.",)):
+    """A Muse Code chat of the app's own at work, with messages waiting for
+    its turn (#701). Muse Code is made up: it says a turn runs, and takes
+    nothing."""
+    import dataclasses
+    import fake_env
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.base import SessionCapabilities
+    from thechatplace.sessions import WORKING
+
+    info = _muse_probe(frame, env)
+    record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="muse", started=True)
+    frame.store.add(record)
+    own = dataclasses.replace(record.to_info(), state=WORKING)
+    muse = frame.sessions._providers["muse"]
+    muse.collect = lambda found=muse.collect(): dataclasses.replace(
+        found, sessions=[dataclasses.replace(own)])
+    muse.capabilities = lambda session: SessionCapabilities(
+        send=True, approvals=True, steer=True, aside=True, branch=True, attachments=True)
+    muse.prepare_owned = lambda record: None
+    muse.poll_owned = lambda record: {"state": "running", "turn_id": "turn-1", "pending": ()}
+    frame._apply_snapshot(dataclasses.replace(frame._snapshot, sessions=[
+        *(s for s in frame._snapshot.sessions if s.provider != "muse"), own]), [], {}, False)
+    frame.open_session(own)
+    fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy
+                  and not frame._codex_preparing
+                  and frame._muse_runtime.get(info.cli_session_id), timeout=10)
+    for text in queued:
+        frame._muse_put(own.key, frame._muse_item(text, text, ()))
+    frame._update_send_state()
+
+
 def s_main_muse_unavailable(frame, env):
     """Synthetic Muse outage after a readable transcript was loaded."""
     _muse_probe(frame, env, unavailable=False)
@@ -3421,6 +3453,8 @@ SURFACES = {
                    "Synthetic Codex history in the shared window: read-only controls and Codex labels"),
     "main-muse": ("window", s_main_muse,
                   "Synthetic Muse Code history in the shared window: read-only controls and Muse Code labels"),
+    "main-muse-owned": ("window", s_main_muse_owned,
+                        "Owned Muse Code chat at work, with a message queued behind its turn"),
     "main-muse-unavailable": ("window", s_main_muse_unavailable,
                               "Loaded synthetic Muse Code history with a safe history-read failure status"),
     "main-muse-empty": ("window", s_main_muse_empty,

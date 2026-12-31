@@ -5604,6 +5604,18 @@ def test_report_a_bug_opens_github_with_the_report(frame, env, monkeypatch):
     assert env["feedback"][-1].startswith("Opened GitHub's new issue page")
 
 
+@pytest.mark.parametrize("on, line", [(True, "Muse Code: 1.5.9; preview on"),
+                                      (False, "Muse Code: preview off")])
+def test_a_report_gives_muse_codes_version_while_its_on(frame, env, monkeypatch, on, line):
+    fills = _fake_bug_dialog(monkeypatch, "copy", ("x", "y", "", ""))
+    asked = []
+    monkeypatch.setattr("thechatplace.bugreport.muse_version",
+                        lambda provider: asked.append(provider) or "1.5.9")
+    monkeypatch.setattr(frame.speech, "muse_enabled", on)
+    _report_bug(frame)
+    assert line in fills.seen and len(asked) == int(on)
+
+
 def test_a_second_press_while_gathering_opens_no_second_report(frame, env, monkeypatch):
     fills = _fake_bug_dialog(monkeypatch, "copy", ("x", "y", "", ""))
     opened = []

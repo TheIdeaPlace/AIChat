@@ -2914,6 +2914,19 @@ _MUSE_VERSION = re.compile(
 )
 
 
+def muse_version(executable: str) -> str:
+    """The number ``muse --version`` prints, or "": for bug reports."""
+    import subprocess
+    try:
+        result = subprocess.run([executable, "--version"], capture_output=True, encoding="utf-8",
+                                errors="replace", timeout=8, env=muse_child_environment(),
+                                creationflags=hidden_window_flags())
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    match = _MUSE_VERSION.search(f"{result.stdout or ''}\n{result.stderr or ''}")
+    return match.group(1) if match else ""
+
+
 def _verify_muse_history_executable(executable: str) -> None:
     """Verify the native Muse binary before starting its history protocol."""
     if not _native_muse(executable):

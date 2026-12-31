@@ -319,3 +319,52 @@ def test_the_muse_git_line_is_windows_only(monkeypatch):
     monkeypatch.setattr(bugreport.sys, "platform", "darwin")
     facts = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
     assert "Git's OpenSSL in Muse Code chats" not in facts
+
+
+def _muse(execution="", connection="", verified=True):
+    from types import SimpleNamespace as NS
+    from thechatplace.providers.muse import MuseProvider
+    provider = MuseProvider(NS(server_version=connection, verified=verified))
+    provider._execution = NS(server_version=execution, verified=verified)
+    return provider
+
+
+def test_muse_codes_version_is_the_one_running(monkeypatch):
+    """It updates itself, so the one installed can be newer (#701)."""
+    def never(*args):
+        raise AssertionError("not looked for while one runs")
+    monkeypatch.setattr(bugreport.platform_paths, "find_muse", never)
+    assert bugreport.muse_version(_muse("1.5.5", "1.5.9")) == "1.5.5"
+    assert bugreport.muse_version(_muse("", "1.5.9", verified=False)) \
+        == "1.5.9, not checked with this version of The Chat Place"
+    assert bugreport.muse_version(_muse("/home/kelly/muse")) == "unknown"
+
+
+def test_with_none_running_it_is_the_one_installed(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(bugreport.platform_paths, "find_muse", lambda: NS(path="C:/kelly/muse.exe"))
+    for printed, kept in (("Muse Code 1.5.9 (C:/Users/kelly)\n", "1.5.9"), ("muse 1.4.28", "1.4.28"),
+                          ("error: C:/Users/kelly/x", "unknown"), ("", "unknown")):
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Out(printed))
+        assert bugreport.muse_version(_muse()) == bugreport.muse_version(None) == kept
+    def hangs(*args, **kwargs):
+        raise subprocess.TimeoutExpired("muse", 8)
+    monkeypatch.setattr(subprocess, "run", hangs)
+    assert bugreport.muse_version(_muse()) == "unknown"
+    monkeypatch.setattr(bugreport.platform_paths, "find_muse", lambda: NS(path=""))
+    assert bugreport.muse_version(_muse()) == "not found"
+    def broken():
+        raise OSError("C:/Users/kelly")
+    monkeypatch.setattr(bugreport.platform_paths, "find_muse", broken)
+    assert bugreport.muse_version(_muse()) == "unknown"
+
+
+def test_muse_codes_line_has_its_version_only_while_its_on():
+    def line(on, versions):
+        return dict(bugreport.environment(SpeechSettings(muse_enabled=on), {}, claude_version="x",
+                                          versions=versions))["Muse Code"]
+    assert line(True, {"muse": "1.5.9"}) == "1.5.9; preview on"
+    assert line(True, {"muse": "not found"}) == "not found; preview on"
+    assert line(True, {}) == "preview on"
+    assert line(False, {"muse": "1.5.9"}) == "preview off"

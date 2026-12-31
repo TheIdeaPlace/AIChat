@@ -28,7 +28,7 @@ from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
                               MuseRequestError, MuseRequestMisrouted, MuseRequestNotSent,
                               MuseRequestTooLarge, MuseSendUncertain, MuseUnsupportedBuild,
-                              MuseBlockedBuild, blocked_notice, unverified_notice)
+                              MuseBlockedBuild, MuseTurnRunning, blocked_notice, unverified_notice)
 
 
 def _text(value):
@@ -543,6 +543,16 @@ class MuseProvider:
         self._plan, self._plan_until = None, 0.0
         self._plan_lock = threading.Lock()
 
+    def running_build(self) -> tuple:
+        """The Muse Code running now, for a bug report: (its version, whether
+        the app was checked with it); ("", True) when none is. The one that
+        runs chats first. Nothing is asked or started."""
+        for connection in (self._execution, self.connection):
+            version = getattr(connection, "server_version", "")
+            if version:
+                return version, getattr(connection, "verified", True) is not False
+        return "", True
+
     def _check(self, session):
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
@@ -928,6 +938,20 @@ def request_heading(approval: "MuseApproval") -> str:
     if kind in _REQUEST_HEADINGS:
         return f"Muse Code wants to {_REQUEST_HEADINGS[kind]}{using}"
     return f"Muse Code asks permission{using}"
+
+
+def why_still_asks(approval: "MuseApproval", profile: str) -> str:
+    """Why a chat on Unrestricted, where nothing should ask, has a request
+    for you all the same; "" for a question, or on any other setting (#701)."""
+    if PROFILES.get(profile) != "none" or approval.kind != "approval":
+        return ""
+    if getattr(approval, "guarded", False):
+        why = "it always asks about this one, such as a file it protects or a step in computer use."
+    elif getattr(approval, "subagent", False):
+        why = "a subagent asks, and this kind of request is always yours to answer."
+    else:
+        why = "it hasn't turned its requests off in this chat."
+    return f"This chat is on Unrestricted, but Muse Code asks anyway: {why}"
 
 
 def approval_decision_text(approval: MuseApproval, decision: str) -> str:
@@ -1736,8 +1760,15 @@ class MuseOwnedChats:
             result = self._read(record)
             # Checked again here, on what the turn starts from (#701).
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))
-            if self._reconcile(record, result) != "idle":
-                raise MuseHistoryError("This chat already has a turn running or its outcome is unknown. Check it before sending again.")
+            state = self._reconcile(record, result)
+            if state in ("running", "waiting"):
+                raise MuseTurnRunning()
+            if state == "cancelling":
+                raise MuseHistoryError("Muse Code is still stopping this chat's turn, so nothing "
+                                       "was sent. Send it again in a moment.")
+            if state != "idle":
+                raise MuseHistoryError("How this chat's last turn ended isn't known yet, so "
+                                       "nothing was sent. Check the chat, then send it again.")
             saved = self._saved(record)
             if saved.get("command_id") == key:
                 raise MuseHistoryError("That command was already submitted. Refresh the chat instead of sending it again.")
@@ -1850,12 +1881,10 @@ class MuseOwnedChats:
                                            "the message. Send it as a new message.") from None
                 raise
             except Exception:
-                raise MuseHistoryError("Muse Code didn't confirm the message. Check the chat "
-                                       "before sending it again.") from None
+                raise MuseSendUncertain() from None  # it may have gone
             if (not isinstance(result, dict) or result.get("commandId") != ident
                     or result.get("status") != "accepted" or result.get("turnId") != turn):
-                raise MuseHistoryError("Muse Code didn't confirm the message. Check the chat "
-                                       "before sending it again.")
+                raise MuseSendUncertain()
             self._in_flight[record.cli_session_id] = {**self._saved(record)}
             return ident
 

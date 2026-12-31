@@ -1648,6 +1648,21 @@ STEPS = [
     Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
          expect=["Codex history preview"], expect_dbus=["Couldn't delete Codex history preview"],
          refuse_nvda=["not selected"]),
+    # Messages queued behind a Muse Code chat's turn (#701), as Codex's are
+    # above. Last, as it swaps Muse Code for the probe's stand-in.
+    Step("a queued Muse Code message", ["Down"], trigger="muse-queue", after_trigger=True,
+         expect=["Run the unit tests next."]),
+    Step("Turn Status counts what's queued", ["ctrl+shift+t"],
+         expect=["Muse Code is working.", "2 messages queued."]),
+    Step("Edit Queued Message in a Muse Code chat", ["Menu"] + ["Down"] * 5,
+         expect=["Send Now", "Steer", "Edit Queued Message"]),
+    Step("it's back in the Muse Code chat's reply box", ["Return"],
+         expect=["Queued message back in the message box"],
+         reply_is="Run the unit tests next."),
+    Step("back to the messages, on the other queued one", ["shift+Tab"],
+         expect=["Then update the notes."]),
+    Step("Delete removes the other queued one", ["Delete"], refuse=["Then update the notes."],
+         expect=["Queued message removed. Nothing is queued now."]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -2027,6 +2042,18 @@ def codex_queue(frame, env) -> None:
     frame._rebuild_chat_list()
     before = len(frame._visible_messages()) - 3
     if frame.chat_list.GetSelection() != before:  # opening the chat may land there: read once
+        frame.chat_list.SetSelection(before)
+    frame.chat_list.SetFocus()
+
+
+def muse_queue(frame, env) -> None:
+    """A Muse Code chat of the app's own at work, with two messages queued
+    behind its turn (#701), on the reply before them."""
+    import ui_probe
+    ui_probe.s_main_muse_owned(frame, env, ("Run the unit tests next.", "Then update the notes."))
+    frame.reply_text.SetValue("")
+    before = len(frame._visible_messages()) - 3
+    if frame.chat_list.GetSelection() != before:
         frame.chat_list.SetSelection(before)
     frame.chat_list.SetFocus()
 
@@ -2557,6 +2584,7 @@ TRIGGERS = {
     "codex-tools-sign-in": codex_tools_sign_in,
     "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
     "codex-queue": lambda frame, env: codex_queue(frame, env),
+    "muse-queue": lambda frame, env: muse_queue(frame, env),
     "codex-writes": lambda frame, env: codex_turn_moves_on(
         frame, env, CODEX_WRITES[0], progress=("first",)),
     "codex-answers": lambda frame, env: codex_turn_moves_on(

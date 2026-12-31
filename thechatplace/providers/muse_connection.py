@@ -72,6 +72,11 @@ LISTS_NEW_CHATS = (1, 4, 28)
 _PLAIN_VERSION = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}")
 
 
+def plain_version(version) -> bool:
+    """Whether ``version`` is only a version number, safe to repeat."""
+    return isinstance(version, str) and _PLAIN_VERSION.fullmatch(version) is not None
+
+
 def lists_new_chats(version) -> bool:
     """Whether a Muse Code that says it is ``version`` lists new chats
     itself while it runs. An unnamed or odd version is taken for an older
@@ -201,6 +206,15 @@ class MuseSendUncertain(MuseHistoryError):
     def __init__(self):
         super().__init__("Muse Code didn't confirm the message. It may have gone: check the "
                          "chat before sending it again.")
+
+
+class MuseTurnRunning(MuseHistoryError):
+    """A message for a chat with a turn running, refused before anything was
+    written: the window queues it for when the turn ends (#701)."""
+
+    def __init__(self):
+        super().__init__("This chat has a turn running, so nothing was sent. Send it once the "
+                         "turn has ended.")
 
 
 class MuseRequestTimeout(MuseHistoryError):

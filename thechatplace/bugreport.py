@@ -107,6 +107,25 @@ def cli_version(provider: str) -> str:
     return f"{match.group(1)} (through VS Code's launcher)" if launcher else match.group(1)
 
 
+def muse_version(provider=None) -> str:
+    """Muse Code's version for a report, when its preview is on: the one
+    that's running for ``provider`` (it updates itself, so that can differ
+    from the one installed), and whether the app was checked with it; with
+    none running, the installed one's; "not found" or "unknown". Only ever a
+    number. Asked as the report is gathered, never kept from start-up."""
+    from .providers.muse_connection import plain_version
+    try:
+        running, checked = provider.running_build() if provider is not None else ("", True)
+        if running:
+            if not plain_version(running):
+                return "unknown"
+            return running + ("" if checked else ", not checked with this version of The Chat Place")
+        path = platform_paths.find_muse().path
+        return (platform_paths.muse_version(path) or "unknown") if path else "not found"
+    except Exception:  # noqa: BLE001 - a report must still open
+        return "unknown"
+
+
 def claude_code_version() -> str:
     """"2.1.286 (Claude Code)", or why it isn't known."""
     return cli_version("claude")
@@ -318,8 +337,10 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
         api_key = claude_api_key_set()
     facts.append(("Claude API key", "set" if api_key else "not set"))
     # Whether Muse Code's preview is on, so "preview off" reads apart from
-    # "not installed" (#464, #701).
-    facts.append(("Muse Code", "preview on" if speech.muse_enabled else "preview off"))
+    # "not installed" (#464, #701). Its version only while it's on: off,
+    # nothing of Muse Code's is looked for.
+    facts.append(("Muse Code", "; ".join(filter(None, (versions.get("muse"), "preview on")))
+                  if speech.muse_enabled else "preview off"))
     # Muse Code chats' git option (Windows only, where it does anything):
     # it explains git failing in a chat.
     if sys.platform == "win32":

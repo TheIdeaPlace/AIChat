@@ -2287,6 +2287,10 @@ have several lines: Enter starts a new line, and Ctrl+Enter sends the answers.
 
 ### Steering, model and effort
 
+Send a message while a turn runs and it's queued: it goes when the turn finishes, as the next one.
+On a queued message's row, its menu sends it now into the running turn, edits it or removes it.
+Stop, or a turn that fails, puts queued messages back in the reply box.
+
 While a turn runs, Chat, Steer (Ctrl+Alt+Enter) sends what you've typed into it; if
 the turn ends just then, Muse Code refuses it and your message comes back to the
 reply box. Steer sends only text: files you've attached stay for your next message,
@@ -2345,6 +2349,7 @@ and asks you first, with No as the default, before the two that don't ask you: w
 Auto-review an AI reviewer may approve restricted actions, and Unrestricted has no file
 sandbox and no approval prompts. In Unrestricted, commands can use
 anything your account can, including the sign-ins and passwords your computer has saved.
+If Muse Code asks there anyway, as it may about a file it protects, the request says why.
 Muse's **Ask me** policy prompts for restricted actions; safe actions can run without asking.
 
 On Windows, a command you allow runs in Muse's sandbox from Muse
@@ -2758,6 +2763,9 @@ can do with a queued message depends on the provider:
   **Send Now** (**Ctrl+Enter** on its row) steers it into the running turn, as **Ctrl+Alt+Enter**
   does, without interrupting a command. A refused steer stays queued; if delivery is uncertain,
   it comes back with a warning to check history before sending again.
+- **Muse Code:** queued messages go one at a time. **Send Now** (**Ctrl+Enter** on its row), **Edit
+  Queued Message** and **Remove Queued Message** (**Delete**) work as in a Codex chat. Send Now takes
+  only text: a message with an image stays queued.
 - **Copilot:** queued messages go after the reply. Stop returns them for editing.
 
 To change what the AI is doing without stopping it, **steer** instead: type your message and
