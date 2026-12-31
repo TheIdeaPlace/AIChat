@@ -29,6 +29,7 @@ class SideHost(Execution):
         self.side = None
         self.side_approvals = []
         self.read_only = True  # whether setPermissionProfile takes
+        self.side_mode = "onRequest"
         self.side_reply = "Synthetic side answer."
 
     def request(self, method, params, *, limit=None):
@@ -39,13 +40,17 @@ class SideHost(Execution):
                 assert uuid.UUID(params["commandId"]).version == 7
                 self.side = {"sessionId": SIDE_ID, "kind": "root", "status": "idle", "activeTurnId": None,
                              "sideFrom": {"sessionId": NATIVE_ID},
-                             "approvalMode": {"mode": "onRequest"},
+                             "approvalMode": {"mode": self.side_mode},
                              "permissionState": {"profileId": ":ask-me", "reviewerAuthority": "human",
                                                  "reviewerAttached": True}}
                 return {"session": copy.deepcopy(self.side), "viewCursor": "v:1", "pendingRequests": [],
                         "history": {"mode": "inline", "items": []}}
             return super().request(method, params)
         self.messages.append((method, copy.deepcopy(params)))
+        if method == "session/setApprovalMode":
+            self.side["approvalMode"] = {"mode": params["mode"]}
+            return {"commandId": params["commandId"], "status": "accepted", "applyOutcome": "completed",
+                    "effectiveMode": copy.deepcopy(self.side["approvalMode"])}
         if method == "session/setPermissionProfile":
             assert params["profileId"] == ":read-only"
             if self.read_only:
@@ -116,6 +121,15 @@ def test_aside_asks_a_read_only_side_chat_and_leaves_it(host):
     started = [p for m, p in messages if m == "turn/start"]
     assert len(started) == 1 and started[0]["sessionId"] == SIDE_ID  # never the main chat
     assert started[0]["input"] == [{"type": "text", "text": "Synthetic side question?"}]
+
+
+def test_a_side_chat_of_an_unrestricted_chat_asks_again_before_its_question(host):
+    host.execution.side_mode = "allowAll"
+    _runner, events, _sides, messages = ask(host)
+    assert events[-1][0] == "done"
+    assert host.execution.side["approvalMode"]["mode"] == "promptUnmatched"
+    names = [m for m, p in messages if p.get("sessionId") == SIDE_ID]
+    assert names.index("session/setApprovalMode") < names.index("turn/start")
 
 
 def test_a_request_in_the_side_chat_is_cancelled_never_answered(host):

@@ -655,7 +655,9 @@ STEPS = [
     Step("Muse asks a question with several answers", [], trigger="muse-question-several",
          expect=["Question: Muse probe chat", "Muse Code asks"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("Muse checked choices", ["Tab", "Tab"], expect=["Choices", "Focused tests", "not checked"]),
+    # The Filter dialog's list, so NVDA can say its first row twice here too (#938).
+    Step("Muse checked choices", ["Tab", "Tab"], expect=["Choices", "Focused tests", "not checked"],
+         doubles_ok="#938"),
     Step("Muse checked choices, Space", ["space"], expect=["checked"], refuse=["not checked"]),
     Step("Muse checked choices, the next one", ["Down"], expect=["All tests", "not checked"]),
     Step("Muse checked choices closed, back in the messages", ["Escape"],

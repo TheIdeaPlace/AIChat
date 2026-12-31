@@ -617,6 +617,37 @@ words in the warning's text. The Muse Chat Permissions step now expects
 "Muse Code: Ask me". Not yet run against real Orca (Linux CI job or the
 Ubuntu VM as `tcptest`).
 
+### Unrestricted asked about everything (found and fixed 2026-12-31)
+
+On a real account (Muse Code 1.5.5, 0.7.0 bld01), a chat started on
+Unrestricted asked 38 times about 19 commands, once for each stage of a
+combined command. Its record: `permissionState` `:unrestricted`, approval
+`allow_all`, reviewer `none`, and the approval mode `prompt_unmatched`, which
+the app sent with every profile. "Checked natively" above had started no turn
+on Unrestricted, so this wasn't seen.
+
+The profile and the approval mode are two settings: MSP says of
+`Session.permissionState` that "`approvalMode` stays the effective-mode
+answer", and `session/setPermissionProfile` doesn't change the mode. Two other
+open source clients (Helios and T3 Code) send `allowAll` with `:unrestricted`
+and `promptUnmatched` with `:ask-me`.
+
+- `muse._asks(profile)`: `allowAll` for `:unrestricted`, `promptUnmatched` for
+  the rest. New chats, Change Permission Mode, Retry, Branch and Continue Here
+  all use it. Leaving Unrestricted sets the mode first, then the profile.
+- `prepare()` makes an open chat's mode its profile's (`_match_asks`), so chats
+  bld01 made are put right when next used, and a chat on any other profile is
+  taken off `allowAll` or can't be sent to.
+- An Ask Aside side chat of an Unrestricted chat is set to ask again first.
+- T3 Code notes that a workflow's sub-agents don't take `allowAll`, and allows
+  their requests itself. So does `poll()`, once each, only on a chat confirmed
+  on both `:unrestricted` and `allowAll`. Not seen on a real account.
+- `allowAll` may be refused (`approval_mode_ceiling`): the chat still works,
+  and you hear that it may still ask.
+
+Tests: `tests/test_muse_unrestricted.py`, with stand-ins that keep the two
+settings apart. **Not yet run against a real account.**
+
 ### Retry from Here done (2026-11-15)
 
 Native check first (installed 1.4.20): `session/fork` with

@@ -24,9 +24,13 @@ REVIEWERS = {":read-only": "human", ":ask-me": "human", ":auto-review": "autoRev
 LABELS = {":read-only": "Read only", ":ask-me": "Ask me", ":auto-review": "Auto-review", ":unrestricted": "Unrestricted"}
 
 
+def asks(mode):
+    return {"mode": mode, "source": "startup", "lastCommandId": None}
+
+
 def policy(profile=":ask-me"):
-    return {"approvalMode": {"mode": "promptUnmatched", "source": "startup", "lastCommandId": None},
-            "permissionState": {"profileId": profile, "reviewerAuthority": REVIEWERS[profile],
+    # The approval mode is its own setting: no profile changes it.
+    return {"permissionState": {"profileId": profile, "reviewerAuthority": REVIEWERS[profile],
                                 "reviewerAttached": True}}
 
 
@@ -52,7 +56,7 @@ class Execution:
     def __init__(self):
         self.messages = []
         self.session = {"sessionId": NATIVE_ID, "status": "idle", "activeTurnId": None,
-                        "modelId": "synthetic-model-b", **policy()}
+                        "modelId": "synthetic-model-b", "approvalMode": asks("promptUnmatched"), **policy()}
         self.items = []  # history items, for full (not excludeItems) reads
         self.queued = []  # session/read's queuedInputs, when there are any
         # Shaped like installed 1.4.20's catalog (ids synthetic).
@@ -70,6 +74,7 @@ class Execution:
         self.error = None
         self.profile_available = True
         self.ignore_profile = False  # setPermissionProfile accepted but not applied
+        self.always_asks = False  # allowAll refused
         self.resumed_with = None
         self.events = []
         self.receipts = []
@@ -106,11 +111,20 @@ class Execution:
                 self.session.update(policy(params["profileId"]))
             return {"commandId": params["commandId"], "status": "accepted", "applyOutcome": "completed",
                     "permissionState": copy.deepcopy(self.session["permissionState"])}
+        if method == "session/setApprovalMode":
+            assert set(params) == {"sessionId", "commandId", "mode"} and params["sessionId"] == NATIVE_ID
+            assert uuid.UUID(params["commandId"]).version == 7
+            if params["mode"] == "allowAll" and self.always_asks:
+                raise MuseRequestError(-32030)  # approval_mode_ceiling, as MSP documents it
+            self.session["approvalMode"] = {**asks(params["mode"]), "source": "approvalReconfigure"}
+            return {"commandId": params["commandId"], "status": "accepted", "applyOutcome": "completed",
+                    "effectiveMode": copy.deepcopy(self.session["approvalMode"])}
         if method == "session/start":
             assert set(params) == {"commandId", "workspaceRoot", "approvalMode", "permissionProfile"}
             assert uuid.UUID(params["commandId"]).version == 7
-            assert params["approvalMode"] == "promptUnmatched" and params["permissionProfile"] in REVIEWERS
-            self.session.update(policy(params["permissionProfile"]))
+            assert params["approvalMode"] in ("promptUnmatched", "allowAll")
+            assert params["permissionProfile"] in REVIEWERS
+            self.session.update(policy(params["permissionProfile"]), approvalMode=asks(params["approvalMode"]))
             return {"session": copy.deepcopy(self.session), "viewCursor": "v:1"}
         if method == "session/read":
             assert params["sessionId"] == NATIVE_ID
