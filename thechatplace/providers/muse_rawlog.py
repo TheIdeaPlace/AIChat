@@ -37,6 +37,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 from .base import utc_iso
+from .muse_connection import MuseHistoryError
 
 #: Records per page (the most log/page serves) and pages per read: a bound
 #: on one read, as a chat's log only grows.
@@ -75,7 +76,8 @@ class RawLogRebuild:
         #: Whether the log has been read to its end since its last new records,
         #: so all from before a compaction is rebuilt: a read that gets new
         #: records and stops early may have missed a newer compaction's. One
-        #: that fails with nothing new missed nothing (#701).
+        #: that fails with none leaves it: whether the chat has compacted
+        #: since is the history's to say (MuseReader.refresh, #701).
         self.reached_end = False
         #: Whether it ever was: if so, it's never said that nothing was kept.
         self.ever_reached_end = False
@@ -241,7 +243,9 @@ class RawLogRebuild:
 
     def read(self, connection, native_id: str) -> None:
         """Read the chat's new records. Raises what log/page raises: refused
-        (rawLog not granted, or an older chat's log Muse Code can't serve)."""
+        (rawLog not granted, or an older chat's log Muse Code can't serve).
+        An answer with no list of records, or none at all when none have been
+        read, is a failure too: a compacted chat's log has some (#701)."""
         for _ in range(MAX_PAGES):
             params = {"sessionId": native_id, "stream": {"kind": "session", "id": native_id},
                       "limit": PAGE}
@@ -249,7 +253,9 @@ class RawLogRebuild:
                 params["from"] = self.position
             page = connection.request("log/page", params)
             records = page.get("records") if isinstance(page, dict) else None
-            if not isinstance(records, list) or not records:
+            if not isinstance(records, list) or not (records or self.fed):
+                raise MuseHistoryError("Muse Code returned an unreadable log. Try refreshing.")
+            if not records:
                 self._at_end()
                 return
             self.reached_end = False  # new records: not at the end until it's reached

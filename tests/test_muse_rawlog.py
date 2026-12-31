@@ -4,6 +4,8 @@ them (checked natively 2026-12-04); no Muse Code runs."""
 import json
 import os
 
+import pytest
+
 from thechatplace.providers.muse import (EARLIER_TOOLS_NOTE, EARLIER_TOOLS_REBUILT, MuseReader,
                                          fill_earlier, transcript_from_muse)
 from thechatplace.providers.muse_connection import MuseHistoryError, MuseRequestError
@@ -381,11 +383,12 @@ class FailsFromNow(Host):
     more pages are served first, if set."""
 
     failing, allow = False, 0
+    error = MuseHistoryError("Muse Code took too long to answer.")
 
     def request(self, method, params, *, limit=None):
         if method == "log/page" and self.failing:
             if self.allow <= 0:
-                raise MuseHistoryError("Muse Code took too long to answer.")
+                raise self.error
             self.allow -= 1
         return super().request(method, params, limit=limit)
 
@@ -410,6 +413,92 @@ def test_a_read_that_fails_after_the_log_went_on_says_only_some_are_listed(monke
     reader.refresh()
     texts = [m.text for m in reader.transcript.messages]
     assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
+
+
+def compacted_again(**compaction):
+    """The history once the chat has compacted a second time."""
+    return [dict(COMPACTED[0], itemId="eh2"), dict(COMPACTED[1], itemId="cp2", **compaction)]
+
+
+@pytest.mark.parametrize("error", [MuseHistoryError("Muse Code took too long to answer."),
+                                   MuseRequestError(-32603)])
+def test_a_newer_compaction_whose_log_isnt_read_isnt_said_to_be_listed(error):
+    """Read to its end once, then the chat compacts again and the first
+    request after it fails: the calls between the two are in neither the
+    history nor the rebuild, so the note says they may not all be listed,
+    after the asking stops as well (#701)."""
+    from thechatplace.providers import muse as muse_provider
+    host = FailsFromNow(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+    host.records += [compaction_installed()]
+    host.items, host.failing, host.error = compacted_again(), True, error
+    for _ in range(4):
+        reader.refresh()
+        texts = [m.text for m in reader.transcript.messages]
+        assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
+    assert reader._raw_refused
+
+
+def test_a_newer_compaction_is_said_to_be_listed_once_its_log_is_read():
+    host = FailsFromNow(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    host.records += [compaction_installed()]
+    host.items, host.failing = compacted_again(), True
+    reader.refresh()
+    host.failing = False
+    reader.refresh()
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+
+
+@pytest.mark.parametrize("status", ["inProgress", "failed", "cancelled"])
+def test_a_compaction_that_folded_nothing_leaves_a_whole_log_whole(status):
+    host = FailsFromNow(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    host.items = COMPACTED + [compacted_again(status=status)[1]]
+    host.failing = True
+    reader.refresh()
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+
+
+class BadPage(Host):
+    """Answers log/page with ``page``, as no log would."""
+
+    page, calls = None, 0
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page" and self.page is not None:
+            self.calls += 1
+            return self.page
+        return super().request(method, params, limit=limit)
+
+
+@pytest.mark.parametrize("page", [{}, {"records": None}, {"records": [], "nextCursor": None}])
+def test_an_answer_with_no_records_isnt_a_log_read_to_its_end(page):
+    """A compacted chat's log has records: an answer without any is a read
+    that failed, so nothing is said to be listed from it (#701)."""
+    host = BadPage(COMPACTED, after_compaction())
+    host.page = page
+    reader = MuseReader(host, NATIVE)
+    for _ in range(5):
+        reader.refresh()
+        assert not any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+    assert host.calls == 3 and reader._raw_refused
+    assert any(m.text == EARLIER_TOOLS_NOTE for m in reader.transcript.messages)
+
+
+def test_an_empty_page_after_a_whole_read_is_nothing_new():
+    host = BadPage(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    host.page = {"records": [], "nextCursor": None}
+    for _ in range(4):
+        reader.refresh()
+    assert not reader._raw_refused
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
 
 
 def test_reads_that_fail_with_nothing_new_leave_a_whole_log_whole():

@@ -391,6 +391,18 @@ def compacted(result) -> bool:
         return False
 
 
+def _compactions(result) -> frozenset:
+    """Which compactions session/read's history shows, to tell when there's a
+    newer one: its earlier history and its compactions, by ID and revision.
+    One running, failed or stopped has folded nothing (#701)."""
+    return frozenset(
+        (item["itemId"], item["revision"])
+        for item in _fold_items(_history_items(result))[0].values()
+        if item["kind"] == "earlierHistory"
+        or (item["kind"] == "compaction" and item["status"] != "inProgress"
+            and item["status"] not in _FOLDED_NOTHING))
+
+
 def fill_earlier(transcript, result, calls, native_id, whole: bool = True,
                  asking: bool = True) -> None:
     """Add the file changes and commands from before a compaction, rebuilt
@@ -448,6 +460,9 @@ class MuseReader:
         self._raw = None
         self._raw_refused = False
         self._raw_failures = 0
+        #: The compactions the history showed when the log was last read to
+        #: its end: a newer one's calls may not have been read (#701).
+        self._raw_compactions = None
         #: Sub-agents from before a compaction, rebuilt from the raw log: a
         #: snapshot the Subagents tracker reads from its own worker (#701).
         self.earlier_subagents = ()
@@ -470,6 +485,8 @@ class MuseReader:
             try:
                 self._raw.read(self.connection, self.native_id)
                 self._raw_failures = 0
+                if self._raw.reached_end:
+                    self._raw_compactions = _compactions(result)
             except Exception as error:  # noqa: BLE001 - a refusal, or a failure: see below
                 if isinstance(error, MuseRequestError) and error.code in RAW_LOG_REFUSALS:
                     # Not granted, or an older chat's log: what Muse Code
@@ -491,7 +508,8 @@ class MuseReader:
             # What's been rebuilt so far stays on show, even when this read
             # failed or the log has stopped being asked (#701).
             fill_earlier(candidate, result, self._raw.items(), self.native_id,
-                         whole=self._raw.reached_end,
+                         whole=(self._raw.reached_end
+                                and self._raw_compactions == _compactions(result)),
                          asking=not self._raw_refused or self._raw.ever_reached_end)
             rebuilt = tuple(self._raw.subagents())
         self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
@@ -2200,10 +2218,17 @@ class MuseOwnedChats:
                 turns.append(turn)
         position = next(i for i, item in enumerate(items) if item is target)
         # Anything before it that couldn't be read may be anything a copy
-        # would lose: doubtful is no (#701).
+        # would lose: doubtful is no. Unless a later version of it, still
+        # before the message, can be read: that one is judged instead (#701).
         first = next(i for i, item in enumerate(raw)
                      if isinstance(item, dict) and item.get("itemId") == target["itemId"])
-        unreadable = not all(_foldable(item) for item in raw[:first])
+        unreadable, later = False, set()
+        for item in reversed(raw[:first]):
+            if _foldable(item):
+                later.add(item["itemId"])
+            elif not (isinstance(item, dict) and _identity(item.get("itemId"))
+                      and item["itemId"] in later):
+                unreadable = True
         return target, turns, running, _lost_before(items[:position], unreadable)
 
     def _running_now(self, record: OwnSession) -> bool:

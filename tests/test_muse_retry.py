@@ -382,6 +382,36 @@ def test_retry_is_refused_when_something_before_cant_be_read(host, before):
     assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
 
 
+BAD_COMPACTION = {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
+                  "fallbackText": "Synthetic compaction."}
+FIRST = {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+         "status": "completed", "text": "Synthetic first message."}
+
+
+def test_retry_goes_by_a_later_version_that_can_be_read(host):
+    """An item's first version can't be read, but its next says it failed:
+    that's what the chat shows, and it folded nothing (#701)."""
+    host.execution.items = [BAD_COMPACTION, dict(BAD_COMPACTION, revision=2, status="failed"), FIRST]
+    own = record(host)
+    host.execution.messages.clear()
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+
+
+@pytest.mark.parametrize("items", [
+    # The version that can be read comes after your message, so isn't judged.
+    [BAD_COMPACTION, FIRST, dict(BAD_COMPACTION, revision=2, status="completed")],
+    # The version that can't be read is the later one: it may say anything.
+    [dict(BAD_COMPACTION, status="failed"), dict(BAD_COMPACTION, revision=2), FIRST]])
+def test_retry_is_refused_when_no_later_version_before_yours_can_be_read(host, items):
+    host.execution.items = items
+    own = record(host)
+    host.execution.messages.clear()
+    with pytest.raises(MuseHistoryError):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
 def test_retry_is_refused_when_an_unknown_item_with_no_turn_comes_before(host):
     """A kind this app doesn't know is shown by its fallback text: it's part
     of the chat, and a copy would lose it (#701)."""
