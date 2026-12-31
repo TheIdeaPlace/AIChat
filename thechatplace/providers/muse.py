@@ -49,22 +49,25 @@ def _identity(value):
             and not any(ord(char) < 32 for char in value))
 
 
-#: Items that are the conversation: with no turn, a copy has nowhere to keep
-#: them. Others (notices, reminders, skill reads, reasoning, a tool call's
-#: arguments as they stream) a new chat can do without (#701).
-_CONVERSATION = ("userMessage", "agentMessage", "toolCall", "userShell", "workflow", "subagent")
+#: Items with no turn that a new chat can do without: notices and reminders
+#: Muse Code puts before a chat's first message, skill reads, reasoning, and
+#: a tool call's arguments as they stream. Any other kind, one this app
+#: doesn't know included, is shown in the chat, so a copy would lose it (#701).
+_HARMLESS_TURNLESS = ("systemNotice", "reminderChild", "skillRead", "reasoning",
+                      "toolCallArguments")
 #: A compaction in these folded nothing.
 _FOLDED_NOTHING = ("failed", "cancelled")
 
 
-def _lost_before(items):
+def _lost_before(items, unreadable=False):
     """What a copy stopping at turns would lose from ``items``, the history
     before a message: "compacted" for what a compaction left (earlier
     history, or a compaction that didn't fail: one running may yet fold what
-    came before), "turnless" for a part of the conversation with no turn of
-    its own, or None. ``items`` are folded, as the chat shows them; retracted
+    came before), "unreadable" when something there couldn't be read (it may
+    be anything), "turnless" for anything else shown with no turn of its
+    own, or None. ``items`` are folded, as the chat shows them; retracted
     ones aren't shown, so they aren't lost (#701)."""
-    lost = None
+    lost = "unreadable" if unreadable else None
     for item in items:
         if item.get("retracted") is True:
             continue
@@ -72,7 +75,8 @@ def _lost_before(items):
         if kind == "earlierHistory" or (kind == "compaction"
                                         and item.get("status") not in _FOLDED_NOTHING):
             return "compacted"
-        if kind in _CONVERSATION and not _identity(item.get("turnId")):
+        if (kind != "compaction" and kind not in _HARMLESS_TURNLESS
+                and not _identity(item.get("turnId")) and lost is None):
             lost = "turnless"
     return lost
 
@@ -207,6 +211,15 @@ def background_work(result) -> bool:
                for item in latest.values())
 
 
+def _foldable(item) -> bool:
+    """Whether a history item can be read at all: one that can't is counted,
+    not shown."""
+    return (isinstance(item, dict) and _identity(item.get("itemId"))
+            and isinstance(item.get("kind"), str)
+            and type(item.get("revision")) is int and item["revision"] >= 0
+            and isinstance(item.get("status"), str))
+
+
 def _fold_items(items):
     """History items as the chat shows them: each item at its newest
     revision, in order, and how many couldn't be read. Retracted items are
@@ -214,10 +227,7 @@ def _fold_items(items):
     of which turn a reply is from both read it so (#701)."""
     folded, unreadable = OrderedDict(), 0
     for item in items:
-        if (not isinstance(item, dict) or not _identity(item.get("itemId"))
-                or not isinstance(item.get("kind"), str)
-                or type(item.get("revision")) is not int or item["revision"] < 0
-                or not isinstance(item.get("status"), str)):
+        if not _foldable(item):
             unreadable += 1
             continue
         old = folded.get(item["itemId"])
@@ -390,7 +400,8 @@ def fill_earlier(transcript, result, calls, native_id, whole: bool = True,
     Commands tab's rows go to it, as their tool calls have no message.
     ``whole`` is False when the last read didn't get to the log's end: the
     note then says they may not all be listed, unless none were rebuilt and
-    the log is no longer ``asking``, when it says they weren't kept (#701)."""
+    the log is no longer ``asking`` (and was never read to its end), when it
+    says they weren't kept (#701)."""
     have = {item.get("callId") for item in _history_items(result)
             if isinstance(item, dict) and item.get("kind") == "toolCall"}
     cwd = _text(result["session"].get("workspaceRoot"))
@@ -480,7 +491,8 @@ class MuseReader:
             # What's been rebuilt so far stays on show, even when this read
             # failed or the log has stopped being asked (#701).
             fill_earlier(candidate, result, self._raw.items(), self.native_id,
-                         whole=self._raw.reached_end, asking=not self._raw_refused)
+                         whole=self._raw.reached_end,
+                         asking=not self._raw_refused or self._raw.ever_reached_end)
             rebuilt = tuple(self._raw.subagents())
         self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
         if self._closed.is_set():
@@ -2165,7 +2177,8 @@ class MuseOwnedChats:
         # gives both causes rather than one it can't be sure of (#701).
         running = not (session.get("status") == "idle" and not session.get("activeTurnId"))
         # Each item at its newest revision, as the chat shows it (#701).
-        items = list(_fold_items(_history_items(result))[0].values())
+        raw = _history_items(result)
+        items = list(_fold_items(raw)[0].values())
         target = next((item for item in items if item.get("itemId") == message_key[len(prefix):]
                        and item.get("kind") in kinds), None)
         if target is None or not _identity(target.get("turnId")):
@@ -2186,7 +2199,12 @@ class MuseOwnedChats:
             if _identity(turn) and turn not in turns:
                 turns.append(turn)
         position = next(i for i, item in enumerate(items) if item is target)
-        return target, turns, running, _lost_before(items[:position])
+        # Anything before it that couldn't be read may be anything a copy
+        # would lose: doubtful is no (#701).
+        first = next(i for i, item in enumerate(raw)
+                     if isinstance(item, dict) and item.get("itemId") == target["itemId"])
+        unreadable = not all(_foldable(item) for item in raw[:first])
+        return target, turns, running, _lost_before(items[:position], unreadable)
 
     def _running_now(self, record: OwnSession) -> bool:
         """Whether a turn runs in the chat now, by a status read holding no
@@ -2319,6 +2337,10 @@ class MuseOwnedChats:
                 raise MuseHistoryError("That's your first message since Muse Code compacted this "
                                        "chat, and the compaction left nothing a copy can stop at, "
                                        "so Retry from Here can't start just before it.")
+            if earlier == "unreadable":
+                raise MuseHistoryError("Muse Code's history has something before this message "
+                                       "that The Chat Place can't read, so a copy might leave it "
+                                       "out, and Retry from Here can't start just before it.")
             if earlier:
                 raise MuseHistoryError("Muse Code's history has something before this message "
                                        "that isn't part of any turn, so a copy can't keep it, and "

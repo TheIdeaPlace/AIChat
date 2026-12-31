@@ -368,6 +368,31 @@ def test_retry_reads_each_item_at_its_newest_revision(host):
     assert any(m == "session/start" for m, _ in host.execution.messages)
 
 
+@pytest.mark.parametrize("before", [
+    {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
+     "fallbackText": "Synthetic compaction."},
+    {"kind": "agentMessage", "itemId": "a-0", "turnId": None, "revision": "1",
+     "status": "completed", "text": "Synthetic reply."}])
+def test_retry_is_refused_when_something_before_cant_be_read(host, before):
+    """An item before yours the chat can't read (no status, a bad revision)
+    may be anything a copy would lose: doubtful is no (#701)."""
+    own = _first_after(host, before)
+    with pytest.raises(MuseHistoryError):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
+def test_retry_is_refused_when_an_unknown_item_with_no_turn_comes_before(host):
+    """A kind this app doesn't know is shown by its fallback text: it's part
+    of the chat, and a copy would lose it (#701)."""
+    own = _first_after(host, {"kind": "somethingNew", "itemId": "x-0", "turnId": None,
+                              "revision": 1, "status": "completed",
+                              "fallbackText": "Synthetic new kind."})
+    with pytest.raises(MuseHistoryError):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
 def test_retry_after_only_a_failed_compaction_starts_a_new_chat(host):
     """A compaction that failed left no earlier history: nothing is lost, so
     it's no reason to say the chat was compacted (#701)."""

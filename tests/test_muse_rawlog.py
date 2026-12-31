@@ -308,9 +308,8 @@ def test_a_refusal_after_the_log_was_read_keeps_what_was_rebuilt():
         reader.refresh()
     assert reader._raw_refused and host.calls == 2
     assert len(reader.transcript.edits) == 3
-    # The refused read may have had more to give: they may not all be listed.
-    from thechatplace.providers import muse as muse_provider
-    assert any(m.text == muse_provider.EARLIER_TOOLS_PARTIAL for m in reader.transcript.messages)
+    # Refused before anything new was read: the log read before is whole.
+    assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
 
 
 def test_a_refusal_part_way_through_keeps_the_pages_read_and_says_only_some(monkeypatch):
@@ -378,32 +377,64 @@ def test_a_refusal_after_a_short_log_was_read_whole_keeps_it():
 
 
 class FailsFromNow(Host):
-    """Serves log/page until ``failing`` is set, then times out."""
+    """Serves log/page until ``failing`` is set, then times out; ``allow``
+    more pages are served first, if set."""
 
-    failing = False
+    failing, allow = False, 0
 
     def request(self, method, params, *, limit=None):
         if method == "log/page" and self.failing:
-            raise MuseHistoryError("Muse Code took too long to answer.")
+            if self.allow <= 0:
+                raise MuseHistoryError("Muse Code took too long to answer.")
+            self.allow -= 1
         return super().request(method, params, limit=limit)
 
 
-def test_a_read_that_fails_after_the_log_went_on_says_only_some_are_listed():
-    """Read to its end once, then the chat goes on and compacts again: until
-    a read gets to the end again, the calls from before the newer compaction
-    may be missing, so the note says only some are listed (#701)."""
+def test_a_read_that_fails_after_the_log_went_on_says_only_some_are_listed(monkeypatch):
+    """Read to its end once, then the chat goes on and compacts again: a read
+    that gets some of the new records and then fails may have missed the
+    calls from before the newer compaction, so the note says they may not
+    all be listed (#701)."""
     from thechatplace.providers import muse as muse_provider
-    host = FailsFromNow(COMPACTED, after_compaction())
+    from thechatplace.providers import muse_rawlog
+    # Without the gap marker, which this fake serves on every read.
+    host = FailsFromNow(COMPACTED, [r for r in after_compaction() if "sequence" in r])
     reader = MuseReader(host, NATIVE)
     reader.refresh()
     assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
     host.records += [turn(), calls(("c7", "write_file", {"path": "c.txt", "content": "z\n"})),
                      effect("c7", "started"), effect("c7", "terminal", DONE),
                      results(("c7", "wrote 2 bytes to c.txt")), compaction_installed()]
-    host.failing = True
+    monkeypatch.setattr(muse_rawlog, "PAGE", 1)
+    host.failing, host.allow = True, 1  # one new page, then a timeout
     reader.refresh()
     texts = [m.text for m in reader.transcript.messages]
     assert muse_provider.EARLIER_TOOLS_PARTIAL in texts and EARLIER_TOOLS_REBUILT not in texts
+
+
+def test_reads_that_fail_with_nothing_new_leave_a_whole_log_whole():
+    """Read to its end, then timeouts with nothing new read: nothing was
+    missed, so the note stays, until the asking stops and after (#701)."""
+    host = FailsFromNow(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    host.failing = True
+    for _ in range(4):
+        reader.refresh()
+        assert any(m.text == EARLIER_TOOLS_REBUILT for m in reader.transcript.messages)
+    assert reader._raw_refused
+
+
+def test_a_whole_log_with_no_earlier_calls_never_says_they_werent_kept():
+    """No tool calls before the compaction, the log read to its end, then
+    given up on: nothing was lost, so the note never says otherwise (#701)."""
+    host = FailsFromNow(COMPACTED, [turn(), compaction_installed()])
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    host.failing = True
+    for _ in range(4):
+        reader.refresh()
+    assert not any(m.text == EARLIER_TOOLS_NOTE for m in reader.transcript.messages)
 
 
 def test_a_first_read_that_fails_says_only_some_are_listed_while_still_asked():

@@ -2181,7 +2181,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   compacted the chat, since the copy can't start inside the compacted part; choose one after it.
   Retry from Here on your first message after a compaction can be refused too, saying so, if
   the compaction left nothing for a copy to stop at, or if something before it isn't part of
-  any turn.
+  any turn or can't be read.
   Tools, Usage and Context (Ctrl+Shift+U) works for every Muse Code chat. For a chat started
   here it says how full the context is, such as "Context 5% full: 47,956 of 1,007,997 tokens,
   normal" ("nearly full" or "full" as it fills), and the last turn's tokens. A chat started in

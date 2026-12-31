@@ -72,10 +72,13 @@ class RawLogRebuild:
 
     def __init__(self) -> None:
         self.position = None  # log/page's "from": after the last record read
-        #: Whether the last read got to the log's end, so all from before a
-        #: compaction is rebuilt: one that stops early may have missed a newer
-        #: compaction's (#701).
+        #: Whether the log has been read to its end since its last new records,
+        #: so all from before a compaction is rebuilt: a read that gets new
+        #: records and stops early may have missed a newer compaction's. One
+        #: that fails with nothing new missed nothing (#701).
         self.reached_end = False
+        #: Whether it ever was: if so, it's never said that nothing was kept.
+        self.ever_reached_end = False
         #: Whether any records have been read (a short log has no place kept).
         self.fed = False
         self.turn = 0
@@ -233,10 +236,12 @@ class RawLogRebuild:
             found.append(sub)
         return found
 
+    def _at_end(self) -> None:
+        self.reached_end = self.ever_reached_end = True
+
     def read(self, connection, native_id: str) -> None:
         """Read the chat's new records. Raises what log/page raises: refused
         (rawLog not granted, or an older chat's log Muse Code can't serve)."""
-        self.reached_end = False
         for _ in range(MAX_PAGES):
             params = {"sessionId": native_id, "stream": {"kind": "session", "id": native_id},
                       "limit": PAGE}
@@ -245,15 +250,16 @@ class RawLogRebuild:
             page = connection.request("log/page", params)
             records = page.get("records") if isinstance(page, dict) else None
             if not isinstance(records, list) or not records:
-                self.reached_end = True
+                self._at_end()
                 return
+            self.reached_end = False  # new records: not at the end until it's reached
             self.feed(records)
             self.fed = True
             cursor = page.get("nextCursor")
             if not isinstance(cursor, dict) or cursor.get("after") is None:
-                self.reached_end = True
+                self._at_end()
                 return
             self.position = cursor["after"]
             if len(records) < PAGE:
-                self.reached_end = True
+                self._at_end()
                 return
