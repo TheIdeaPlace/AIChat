@@ -21,8 +21,8 @@ heading, so your screen reader's heading keys move between them. For every key i
 Help, Keyboard Shortcuts (F1). A glossary at the end explains the terms the guide uses.
 
 The Chat Place is an independent project by Kelly Ford and other contributors, not made, sponsored or endorsed by
-Anthropic, OpenAI, Microsoft or GitHub. Claude and Claude Code are trademarks of Anthropic; ChatGPT and Codex are
-OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.
+Anthropic, OpenAI, Microsoft, GitHub or Meta. Claude and Claude Code are trademarks of Anthropic; ChatGPT and Codex are
+OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company; Muse Code is a product of Meta.
 
 ## Before you start
 

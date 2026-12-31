@@ -8,8 +8,8 @@ Return presses the default button, Escape cancels, and Tab or VoiceOver reach th
 A keyboard and screen reader friendly home for your AI chats, together in one session list.
 
 The Chat Place is an independent project by Kelly Ford and other contributors, not made, sponsored or endorsed by
-Anthropic, OpenAI, Microsoft or GitHub. Claude and Claude Code are trademarks of Anthropic; ChatGPT and Codex are
-OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.
+Anthropic, OpenAI, Microsoft, GitHub or Meta. Claude and Claude Code are trademarks of Anthropic; ChatGPT and Codex are
+OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company; Muse Code is a product of Meta.
 
 New to The Chat Place? The [user guide](https://theideaplace.github.io/AIChat/user-guide.html) starts
 with the everyday things and goes deeper; it's also in the app, under Help, User Guide. This README

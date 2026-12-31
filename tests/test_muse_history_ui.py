@@ -433,7 +433,8 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
 
 
 @pytest.mark.parametrize("state,expected", [
-    ("empty", "No Muse Code conversations were found"),
+    # You can start one here too, not only in Muse Code.
+    ("empty", "No Muse Code conversations were found. Start one with File, New Session ("),
     ("pending", "Checking Muse Code conversations"),
     ("failed", "Muse Code conversations couldn't be checked"),
     # Retrying or signing in can't help a build the app hasn't been checked

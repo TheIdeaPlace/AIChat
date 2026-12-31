@@ -2835,8 +2835,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if any(info.provider == "muse" for info in self._snapshot.sessions):
             return ("No Muse Code conversations match the filter. Check the search, and "
                     f"Filter Sessions ({key_name(your_key('Ctrl+Shift+V'))})." + warning)
-        return ("No Muse Code conversations were found. Start one in Muse Code, "
-                f"then press {key_name(your_key('F5'))} here to refresh this list." + warning)
+        return ("No Muse Code conversations were found. Start one with File, New Session "
+                f"({key_name(your_key('Ctrl+N'))}), or in Muse Code and then press "
+                f"{key_name(your_key('F5'))} here to refresh this list." + warning)
 
     def _no_session_line(self) -> str:
         """What the messages list says with no session loaded. With no
@@ -12636,11 +12637,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Which build too ("0.6.4, build bld05 (commit 487a6d67 on …)"),
             # so one test build is never taken for another.
             f"{APP_NAME} version {build_info.describe()}\n\nA home for your AI chats: keyboard and "
-            "screen reader friendly, with Claude, Codex and GitHub Copilot in one session list. "
+            "screen reader friendly, with Claude, Codex, GitHub Copilot and Muse Code in one session list. "
             "Replies use your sign-in with the selected provider.\n\n"
             "An independent project by Kelly Ford and other contributors, not made, sponsored or endorsed by "
-            "Anthropic, OpenAI, Microsoft or GitHub. Claude and Claude Code are trademarks of Anthropic; "
-            "ChatGPT and Codex are OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.\n\n"
+            "Anthropic, OpenAI, Microsoft, GitHub or Meta. Claude and Claude Code are trademarks of Anthropic; "
+            "ChatGPT and Codex are OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company; "
+            "Muse Code is a product of Meta.\n\n"
             "Questions and bug reports: support@theideaplace.net",
             f"About {APP_NAME}", wx.OK | wx.ICON_INFORMATION, self)
 
