@@ -650,6 +650,16 @@ STEPS = [
     Step("Muse question Not Yet", ["Tab"], expect=["Not Yet"]),
     Step("Muse question closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # One that takes several answers: a checked list, whose rows say they can
+    # be checked and that Space checked one (#701).
+    Step("Muse asks a question with several answers", [], trigger="muse-question-several",
+         expect=["Question: Muse probe chat", "Muse Code asks"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse checked choices", ["Tab", "Tab"], expect=["Choices", "Focused tests", "not checked"]),
+    Step("Muse checked choices, Space", ["space"], expect=["checked"], refuse=["not checked"]),
+    Step("Muse checked choices, the next one", ["Down"], expect=["All tests", "not checked"]),
+    Step("Muse checked choices closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
     Step("Muse Chat Permissions", [], trigger="muse-permissions",
          expect=["Chat Permissions", "Allowed for this chat"],
          refuse=["unlabeled", "unlabelled"]),
@@ -2271,16 +2281,21 @@ def muse_real_notice(frame, env) -> None:
     frame._muse_notice = real
 
 
-def muse_question(frame, env) -> None:
+def muse_question(frame, env, mode="single") -> None:
     """Actual question controls, not permission buttons posing as an answer."""
     import wx
     from thechatplace.ui.dialogs import MuseApprovalDialog
     questions = ({"id": "scope", "header": "Scope", "question": "Which synthetic checks?",
-                  "selection": {"mode": "single"},
+                  "selection": {"mode": mode},
                   "options": [{"label": "Focused tests"}, {"label": "All tests"}]},)
     dialog = MuseApprovalDialog(frame, "Muse probe chat", "Choose the checks", "",
                                 "question", questions=questions)
     wx.CallAfter(frame._modal, dialog)
+
+
+def muse_question_several(frame, env) -> None:
+    """The same question, taking several answers."""
+    muse_question(frame, env, mode="multiple")
 
 
 def turn(frame, running: bool) -> None:
@@ -2503,6 +2518,7 @@ TRIGGERS = {
     "muse-continue": lambda frame, env: _muse_continue(frame, env),
     "muse-approval": muse_approval,
     "muse-question": muse_question,
+    "muse-question-several": muse_question_several,
     "muse-permissions": muse_permissions,
     "muse-mode-auto-review": muse_mode_warning(":auto-review"),
     "muse-mode-unrestricted": muse_mode_warning(":unrestricted"),
