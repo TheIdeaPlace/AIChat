@@ -198,7 +198,8 @@ has a Muse Code that never answers while the list still comes at once.
 **Muse Code's requests have workers of their own** (0.7.1). Everything else
 that asked it (opening a chat, sending, answers, Chat menu commands) still ran
 on the three shared workers, so three stuck requests held up every provider's
-chats until their 15-second limits. `thechatplace/ui/muse_workers.py` now picks
+chats until their time limits: 15 seconds for most, 60 to read a chat's history.
+`thechatplace/ui/muse_workers.py` now picks
 the workers for a chat: three for Muse Code, and two more only for Stop, which
 is what you reach for when the others are stuck. An agent conversation with a
 Muse Code member counts as Muse Code, as opening it reads that member's chat.
@@ -224,7 +225,9 @@ started is seen only at the next check.
 Still on the shared workers, as each holds one at most: Export Chats,
 which reads its chats in turn, and Muse Code's sign-in.
 `tests/test_muse_workers.py` has a stuck Muse Code, and runs every Chat menu
-command to check none asks it from a shared worker.
+command to check none asks it from a shared worker. Tried with the real one too
+(1.5.5 on Ubuntu 24.04, its process suspended): before, neither the next chat nor
+the session list came until it was resumed; now both come at once.
 
 **The rule for locks in `MuseOwnedChats`:** never ask Muse Code anything while
 holding what every chat shares (`_lock`, `_status_lock`). One stuck request
