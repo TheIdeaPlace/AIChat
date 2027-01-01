@@ -195,6 +195,40 @@ busy and ended states are one list (`BUSY_STATES`, `ENDED_STATES` in
 `providers/muse.py`), shared by the column, the monitor and the window. `tests/test_muse_status.py`
 has a Muse Code that never answers while the list still comes at once.
 
+**Muse Code's requests have workers of their own** (0.7.1). Everything else
+that asked it (opening a chat, sending, answers, Chat menu commands) still ran
+on the three shared workers, so three stuck requests held up every provider's
+chats until their time limits: 15 seconds for most, 60 to read a chat's history.
+`thechatplace/ui/muse_workers.py` now picks
+the workers for a chat: three for Muse Code, and two more only for Stop, which
+is what you reach for when the others are stuck. An agent conversation with a
+Muse Code member counts as Muse Code, as opening it reads that member's chat.
+
+Workers weren't the whole of it. Only one chat is read at a time
+(`_reader_busy`), so a stuck read kept the next chat from being read at all.
+`_refresh_chat` now starts the next chat's read without waiting for a Muse Code
+chat you've left; what the old read ends with is dropped (`_left_reads`), and
+one still waiting for a worker isn't made. Each chat is still read one read at
+a time: back in a chat whose old read is still running, what that ends with is
+shown, and then it's read again for anything newer. It isn't used while another
+chat's read runs, or when you're to land on a message it may not have.
+
+Stop's own workers mean it can run before a message sent just before it, which
+would then go with nothing left to stop it. So Stop first withdraws that chat's
+messages still waiting for a worker and gives them back
+(`_muse_withdraw_sends`); one a worker has begun is stopped as before. Any Stop
+of the chat does this, as any gives back your queued messages there. An agent
+conversation being stopped takes its own back with its Stop. Muse Code is then
+always asked to stop: the window can't tell that nothing runs, as a turn just
+started is seen only at the next check.
+
+Still on the shared workers, as each holds one at most: Export Chats,
+which reads its chats in turn, and Muse Code's sign-in.
+`tests/test_muse_workers.py` has a stuck Muse Code, and runs every Chat menu
+command to check none asks it from a shared worker. Tried with the real one too
+(1.5.5 on Ubuntu 24.04, its process suspended): before, neither the next chat nor
+the session list came until it was resumed; now both come at once.
+
 **The rule for locks in `MuseOwnedChats`:** never ask Muse Code anything while
 holding what every chat shares (`_lock`, `_status_lock`). One stuck request
 under the shared lock held up every other chat's Stop, and the session list

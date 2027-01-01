@@ -108,6 +108,8 @@ def world(tmp_path, monkeypatch, app):
     # Background work runs at once; monitoring is tested in test_muse_ui.
     monkeypatch.setattr(frame._pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame._image_pool, "submit", lambda fn, *a, **k: fn(*a, **k))
+    for pool in (frame._muse_pool, frame._muse_stop_pool):
+        monkeypatch.setattr(pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
     yield w

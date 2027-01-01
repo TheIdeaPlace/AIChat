@@ -27,6 +27,7 @@ from ..provider_storage import why as save_problem
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
+from . import muse_workers
 from .codex_chats import muse_working
 from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog, ask_yes_no
 
@@ -514,7 +515,7 @@ class AgentChats:
                 members[slot] = Member(provider, record.cli_session_id, "", choice.role)
                 made_codex.append(record.title)
                 make_codex(remaining[1:])
-            self._codex_work(create, done)
+            self._codex_work(create, done, **muse_workers.workers(self, provider))
 
         made_codex = []
         if pending_codex:
@@ -743,7 +744,7 @@ class AgentChats:
                                            self._agent_send_failed(cid, slot, text, q) if e
                                            else self._agent_send_refusals.pop((cid, slot), None))
             self.refresh_sessions()
-        self._codex_work(prepare, done)
+        self._codex_work(prepare, done, **muse_workers.workers(self, record))
         self.refresh_sessions()
 
     def _agent_forget_waiting(self, conversation_id):
@@ -1202,7 +1203,20 @@ class AgentChats:
         conversation = self._agent_conversation(info)
         if conversation is None:
             return
-        stopped, taken_back, stopped_at = [], [], []
+        stopped, taken_back, stopped_at, notes = [], [], [], []
+        back_from = set()
+
+        def take_back(index, texts):
+            """Messages that hadn't gone to member ``index``."""
+            back_from.add(index)
+            for text in texts:
+                if agents.SETUP_END in text:
+                    # The setup never reached it: it goes again.
+                    self._agent_unbrief(conversation, index)
+                body = text.partition(agents.SETUP_END)[2].strip() or text
+                taken_back.append(self._agent_keep_unseen(
+                    conversation.conversation_id, index, body))
+            return ()
         for index, member in enumerate(conversation.members):
             awaited = self._agent_awaiting.pop(member.identity, None) is not None
             member_info = self._agent_member_info(member)
@@ -1216,18 +1230,19 @@ class AgentChats:
                     stopped_at.append(index)
                     queued = self._take_queued(member.native_id)
                     if queued:
-                        if agents.SETUP_END in queued:
-                            # The setup never reached it: it goes again.
-                            self._agent_unbrief(conversation, index)
-                        body = queued.partition(agents.SETUP_END)[2].strip() or queued
-                        taken_back.append(self._agent_keep_unseen(
-                            conversation.conversation_id, index, body))
+                        take_back(index, (queued,))
             elif member.provider == "muse":
                 # Muse Code's state is its monitor's (#701); one the
                 # conversation is waiting on is stopped anyway, as the
                 # window's view can lag a turn just starting.
                 if awaited or self._agent_muse_state(member) != "idle":
-                    self._stop_codex_owned(member_info)
+                    # One of its own that hadn't gone comes back with this
+                    # Stop, not as a send that failed; ``note``: yours (#701).
+                    note = self._stop_codex_owned(
+                        member_info, take_back=lambda texts, index=index: take_back(index, texts))
+                    self._sound_unhush_send(member_info.key)
+                    if note:
+                        notes.append(note)
                     stopped.append(member.name)
                     stopped_at.append(index)
             elif member.provider in RUNTIME_PROVIDERS:
@@ -1258,6 +1273,9 @@ class AgentChats:
             # What you type next goes to the agent you stopped, not on past
             # it: its turn never finished (bug bash).
             conversation.next_index = stopped_at[0]
+        elif len(back_from) == 1:
+            # It comes back without its @name, so it goes to the same one.
+            conversation.next_index = next(iter(back_from))
         dropped = conversation.pending is not None
         conversation.pending = None
         self._agent_note(conversation, "Stopped." if not stopped
@@ -1277,7 +1295,7 @@ class AgentChats:
         elif taken_back:  # stopped from Express: kept for when it's opened
             self._restore_codex_text(info.key, taken_back)
             said += " A message that hadn't gone yet is back in its reply box."
-        self._feedback(said)
+        self._feedback(" ".join([said, *notes]))
 
     def _agent_take_back(self, conversation_id, index, texts):
         """A Stop gave back ``texts`` that were waiting for member ``index``
@@ -1558,7 +1576,7 @@ class AgentChats:
                 return
             from .dialogs import UsageDialog
             self._modal(UsageDialog(self, lines, self._copy_usage))
-        self._codex_work(read, done)
+        self._codex_work(read, done, **muse_workers.workers(self, info))
 
     def _agent_check_usage(self, members, then, declined=None):
         """Before automatic hand-offs: if either provider is near a limit,
