@@ -629,7 +629,7 @@ def default_options() -> List[SpeechOption]:
         ]
     elif IS_LINUX:
         options += [
-            SpeechOption("orca", "", "Orca screen reader"),
+            SpeechOption("orca", "", "Orca, or a compatible screen reader"),
             SpeechOption("speechd", "", "speech-dispatcher voice (default)"),
         ]
     return options
@@ -1220,7 +1220,9 @@ class Speaker:
         if getattr(outcome, "voice_allowed", False):
             # Linux: Orca couldn't take it, and speech-dispatcher, which
             # speaks one message at a time, may (orca.py).
-            self._beside_orca = True
+            # Beside another screen reader the voice is cancelled as with
+            # none: see _cancel_unless_orca.
+            self._beside_orca = "orca" in outcome.running
             self._settle(outcome.describe())
             return False
         self._settle(outcome.describe(),
@@ -1370,9 +1372,12 @@ class Speaker:
         cancel stops every client's speech, so beside Orca it would cut Orca
         off. ``_voice_beside_orca`` knows Orca was running only when Orca was
         asked to speak first (Automatic, Orca), so a chosen speech-dispatcher
-        voice also asks whether an Orca process is running. What the killed
-        voice left is then cut off by Orca's next words, or by the next
-        utterance: speech-dispatcher's "text" priority interrupts itself."""
+        voice also asks whether an Orca process is running. Another screen
+        reader that takes announcements (#1026) doesn't count: it may not
+        speak through speech-dispatcher (Linda's own voice doesn't), so its
+        words wouldn't cut the killed voice off and both would talk. Beside
+        Orca, what the killed voice left is then cut off by Orca's next words,
+        or by the next utterance: speech-dispatcher's "text" priority interrupts itself."""
         if _orca_running():
             return
         _cancel_speech_dispatcher(wait=wait)
