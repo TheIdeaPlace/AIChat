@@ -512,6 +512,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   terminal, or carry it on here with Continue Here; Open in Claude isn't offered, since the
   desktop app doesn't list it. Sessions run by scripts with `claude -p`, and those of the VS Code
   extension, aren't listed.
+- **Claude sessions that aren't listed.** The list has the sessions saved on the computer The Chat
+  Place is running on. It doesn't have ordinary Claude chats or Code sessions that run in the
+  cloud, which are on Anthropic's computers, or sessions running on another computer that you reach
+  through Remote Control (`claude remote-control`), even when the desktop app shows them.
 - **Continue Here** (Ctrl+Shift+N, or the Continue Here button after the reply box's note) carries a desktop
   app or terminal session on in The Chat Place, as a copy: a new Chat Place session in the same
   folder, with the whole conversation so far in its messages, that you reply to here. You type its
@@ -2566,9 +2570,9 @@ desktop has it), and these, which most desktops have and the rest install in one
 - For formatted full messages (off by default on Linux; see Limitations), **WebKitGTK 4.1**:
   `sudo apt install libwebkit2gtk-4.1-0`.
 
-Anthropic makes no Claude desktop app for Linux, so the Claude sessions listed there are the ones
-you started by typing `claude` in a terminal and The Chat Place's own. Codex and GitHub Copilot
-CLI chats are listed as on Windows and the Mac.
+Claude sessions are listed as on Windows and the Mac: the Claude desktop app's (Anthropic has a
+beta of it for Ubuntu and Debian), the ones you started by typing `claude` in a terminal, and The
+Chat Place's own. So are Codex and GitHub Copilot CLI chats.
 
 Claude Code's sign-in (Tools, Sign In, Claude Code) opens a web page. Without a web browser, which
 a server install often lacks, the terminal shows only the link: open it on another computer or
