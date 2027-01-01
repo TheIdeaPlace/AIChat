@@ -15131,7 +15131,7 @@ def test_session_properties_survive_a_failing_read(frame, env, monkeypatch):
     assert not frame._properties_busy  # Alt+Enter works again
 
 
-def test_a_second_alt_enter_while_reading_is_ignored(frame, env, monkeypatch):
+def test_a_second_alt_enter_while_reading_opens_nothing_more(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("Hi")])
     release = threading.Event()
     real = frame.sessions.open_reader_with_facts

@@ -22,7 +22,10 @@ class Text:
         return self.value
 
     def SetValue(self, value):
-        self.value = value
+        self.value, self.caret = value, 0  # as on Windows
+
+    def SetInsertionPointEnd(self):
+        self.caret = len(self.value)
 
     def SetFocus(self):
         pass
@@ -386,6 +389,7 @@ def test_a_codex_member_that_cant_get_ready_gives_the_message_back(tmp_path):
     w.send('@Codex review this')
     w.work.pop()[1]('Codex connection interrupted.', True)
     assert w.reply_text.value == 'review this\n\nhalf typed'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     saved = w.saved
     assert saved.paused and saved.stop_reason == "Couldn't send to Codex."
     assert ('codex', 'x1') not in w._agent_awaiting
@@ -566,6 +570,7 @@ def test_stop_stops_a_codex_send_in_flight_and_takes_back_claudes_queue(tmp_path
     w._agent_stop(w._open)
     assert stopped == ['x1']
     assert w.reply_text.value == 'Queued words'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     assert w.feedback[-1].endswith("A message that hadn't gone yet is back in the reply box.")
 
 
@@ -780,6 +785,7 @@ def test_a_message_that_never_reached_claude_comes_back_to_the_conversation(tmp_
     sent = w.claude_sent[-1][1]
     assert w._agent_take_unsent('claude', 'c1', sent)
     assert w.reply_text.value == 'Build it.\n\ntyped since'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     assert not w._agent_take_unsent('claude', 'nobody', 'x')
 
 
@@ -1754,6 +1760,7 @@ def test_stop_takes_back_what_was_waiting_for_a_copilot_member(tmp_path):
     # conversation's goes in its reply box, without the setup.
     assert calls[0][1]((waiting,)) == ()
     assert w.reply_text.GetValue() == 'and this too'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     w._open = SimpleNamespace(key='elsewhere')  # not loaded: the clipboard
     assert calls[0][1]((later,)) == () and w.copied[-1] == 'later'
 
@@ -1847,6 +1854,7 @@ def test_stop_leaves_what_you_queued_in_the_copilot_chat_yourself(tmp_path):
     # conversation's to the conversation.
     assert calls[0](('also check X', ours)) == ('also check X',)
     assert w.reply_text.GetValue() == 'review this'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
 
 
 def test_stop_reaches_a_copilot_member_the_window_thinks_is_idle(tmp_path):
@@ -1913,6 +1921,7 @@ def test_a_claude_members_queued_first_message_sends_the_setup_again(tmp_path):
     w._queued['c1'] = [first]
     w._agent_stop(w._open)
     assert w.reply_text.GetValue() == 'build it'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     assert 0 not in w.agents.get(w.cid).briefed
 
 

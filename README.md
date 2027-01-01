@@ -2023,7 +2023,8 @@ limits without opening a chat or sending a message. It is available when Codex i
   compacted, its groups, Remote Control, whether it's archived or hidden, its session and desktop
   app IDs where available. Claude chats also show the transcript file and size; Codex history
   comes through its API. Complete history is read for the message counts, so the counts
-  don't depend on Show Tool Activity. A message's lines are who it's from, its date and time,
+  don't depend on Show Tool Activity. If that takes a while, pressing Alt+Enter on the same
+  chat again says it's still being read, and other chats' Properties open meanwhile. A message's lines are who it's from, its date and time,
   its position in the list ("12 of 40"), its lines, words and characters, its links and code
   blocks, and its ID.
 

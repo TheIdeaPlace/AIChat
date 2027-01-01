@@ -209,9 +209,11 @@ Workers weren't the whole of it. Only one chat is read at a time
 `_refresh_chat` now starts the next chat's read without waiting for a Muse Code
 chat you've left; what the old read ends with is dropped (`_left_reads`), and
 one still waiting for a worker isn't made. Each chat is still read one read at
-a time: back in a chat whose old read is still running, what that ends with is
-shown, and then it's read again for anything newer. It isn't used while another
-chat's read runs, or when you're to land on a message it may not have.
+a time: back in a chat whose old read is still running, it's read again once that
+ends. What the old read found isn't shown, as it may be from before the newest
+reply: you landed on an older message, and the next read spoke that reply a second
+time. That it failed is shown, unless another chat's read is running or you're to
+land on a message, as the next read can take as long again.
 
 Stop's own workers mean it can run before a message sent just before it, which
 would then go with nothing left to stop it. So Stop first withdraws that chat's

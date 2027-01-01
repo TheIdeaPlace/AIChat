@@ -32,6 +32,7 @@ class Stuck:
 
     def __init__(self, monkeypatch, frame):  # noqa: F811
         self.answer, self.asked, self.stopped, self.sent = threading.Event(), [], [], []
+        self.workers = {}  # action: the worker it was asked on
         real = frame.sessions.owned_action
 
         def owned_action(action, record, *args, **kwargs):
@@ -42,6 +43,7 @@ class Stuck:
             if action == "stop":
                 self.stopped.append(record.cli_session_id)
                 return "cancelling" if record.cli_session_id in self.sent else "idle"
+            self.workers[action] = threading.current_thread().name
             self.asked.append(action)
             if action == "send":
                 self.sent.append(record.cli_session_id)
@@ -145,7 +147,7 @@ def test_stop_withdraws_a_queued_message_on_its_way_and_those_behind_it(frame, s
     frame._muse_put(key, second)
     frame._send_codex_owned(record, "First.", typed="First.", attached=(), readied=True, waited=first)
     frame._stop_codex_owned(record.to_info(), yours=True)
-    assert sorted(frame._codex_drafts[key].split("\n\n")) == ["First.", "Second."]
+    assert frame._codex_drafts[key] == "First.\n\nSecond."  # in the order you wrote them
     let_muse_code_answer(frame, stuck)
     assert stuck.sent == [] and not frame._muse_waiting(key)
 
@@ -171,6 +173,7 @@ def test_a_withdrawn_message_of_the_open_chat_is_in_the_reply_box(frame, stuck, 
     frame._send_codex_owned(record, "Synthetic message.")
     frame._stop_codex_owned(record.to_info(), yours=True)
     assert frame.reply_text.GetValue() == "Synthetic message."
+    assert frame.reply_text.GetInsertionPoint() == frame.reply_text.GetLastPosition()
     assert heard == ["Your message wasn't sent, as the chat was stopped. It's back in the reply box."]
 
 
@@ -308,11 +311,12 @@ class Reader:
     def refresh(self):
         self.reads += 1
         self.worker = threading.current_thread().name
+        texts = [self.text] if isinstance(self.text, str) else self.text  # as the read began
         if self.wait is not None:
             self.wait.wait(20)
         if self.error is not None:
             raise self.error
-        self.transcript.messages[:] = [ChatMessage(ASSISTANT, self.text, key=f"k-{self.text}")]
+        self.transcript.messages[:] = [ChatMessage(ASSISTANT, text, key=f"k-{text}") for text in texts]
         return True
 
 
@@ -398,20 +402,50 @@ def test_going_back_to_a_stuck_chat_waits_for_the_read_it_has(frame, stuck, read
         frame.open_session(record.to_info())
         fake_env.pump(lambda: reader.reads > 1, timeout=0.3)
     assert reader.reads == 1
-    # What it ends with is shown at once: the next read, for anything newer,
-    # can take as long again.
+    # That it failed is shown at once, as the next read can take as long
+    # again. What it read isn't: it may be from before the newest reply.
     reader.wait = again = threading.Event()
     try:
         stuck.answer.set()
-        if error is None:
-            assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
-        else:
+        if error is not None:
             assert fake_env.pump(lambda: frame._chat_loaded and not frame._history_known)
             assert "Couldn't load this Muse Code chat" in frame.chat_list.GetString(0)
         assert fake_env.pump(lambda: reader.reads == 2)
+        if error is None:
+            assert not frame._chat_loaded
     finally:
+        reader.error = None
         again.set()
-    assert fake_env.pump(lambda: not frame._reader_busy)
+    assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("Synthetic time limit.")])
+def test_back_in_a_slow_chat_youre_on_its_newest_message_and_its_not_read_out(  # noqa: F811
+        frame, stuck, readers, monkeypatch, error):
+    """The old read was from before the newest reply. Shown first, it put you
+    on an older message, and the next read then spoke that reply as if it had
+    just come: you had heard it when its turn ended."""
+    spoken = []
+    monkeypatch.setattr(frame, "_say", lambda text, *a, **k: spoken.append(text))
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader("Older reply.", stuck.answer, error)
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: reader.reads == 1)
+    frame.open_session(claude)
+    assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+    reader.text, reader.wait = ["Older reply.", "Newest reply."], threading.Event()
+    frame.open_session(record.to_info())
+    again = reader.wait
+    try:
+        stuck.answer.set()
+        assert fake_env.pump(lambda: reader.reads == 2)
+    finally:
+        reader.error = None
+        again.set()
+    assert fake_env.pump(lambda: shown(frame) == ["Older reply.", "Newest reply."])
+    assert frame._selected_message().text == "Newest reply."
+    assert spoken == []
 
 
 def test_back_in_a_chat_while_anothers_read_runs_its_still_read_once_at_a_time(  # noqa: F811
@@ -545,6 +579,140 @@ def test_expresss_reply_for_an_agent_conversation_doesnt_wait_for_muse_code(fram
     replies = []
     frame._express_whole_reply(info, replies.append)
     assert fake_env.pump(lambda: replies == ["Claude: Synthetic reply."])
+
+
+@pytest.fixture
+def properties_of(frame, stuck, monkeypatch):  # noqa: F811
+    """Alt+Enter on a chat, a Muse Code one's read stuck. ``opened``: the
+    titles of the dialogs; ``workers``: which worker read each chat."""
+    opened, workers = [], {}
+
+    def facts(info):
+        workers[info.key] = threading.current_thread().name
+        if info.provider == "muse":
+            stuck.answer.wait(20)
+        return None, "", 0
+    monkeypatch.setattr(frame.sessions, "open_reader_with_facts", facts)
+    monkeypatch.setattr(frame, "_show_properties", lambda title, *a, **k: opened.append(title))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+
+    def press(info):
+        monkeypatch.setattr(frame, "_selected_session", lambda *a, **k: info)
+        frame.on_properties()
+    return SimpleNamespace(press=press, opened=opened, workers=workers)
+
+
+def test_another_chats_properties_open_while_a_muse_chats_are_stuck(frame, stuck, readers, heard,  # noqa: F811
+                                                                     properties_of):
+    """One flag for the whole window: Alt+Enter on any other chat did nothing
+    until Muse Code's time limit, and said nothing."""
+    muse, other = (record.to_info() for record in muse_chats(frame, 2))
+    claude = claude_chat(frame, readers)
+    properties_of.press(muse)
+    assert fake_env.pump(lambda: muse.key in properties_of.workers)
+    properties_of.press(claude)
+    assert fake_env.pump(lambda: properties_of.opened == ["Properties of Synthetic Claude"])
+    properties_of.press(other)  # another Muse Code chat's are its own too
+    assert fake_env.pump(lambda: other.key in properties_of.workers)
+    assert heard == []
+    stuck.answer.set()
+    assert fake_env.pump(lambda: len(properties_of.opened) == 3)
+
+
+def test_alt_enter_again_on_a_chat_still_being_read_says_so(frame, stuck, heard, properties_of):  # noqa: F811
+    info = muse_chats(frame, 1)[0].to_info()
+    properties_of.press(info)
+    properties_of.press(info)
+    assert heard == ["Still reading the properties of Synthetic 0."]
+    stuck.answer.set()
+    assert fake_env.pump(lambda: properties_of.opened)
+    fake_env.pump(lambda: False, timeout=0.3)
+    assert properties_of.opened == ["Properties of Synthetic 0"]
+    properties_of.press(info)  # and it can be asked for again
+    assert fake_env.pump(lambda: len(properties_of.opened) == 2)
+    assert len(heard) == 1
+
+
+def test_properties_read_a_muse_chat_on_muse_codes_workers(frame, stuck, properties_of):  # noqa: F811
+    info = muse_chats(frame, 1)[0].to_info()
+    properties_of.press(info)
+    assert fake_env.pump(lambda: properties_of.workers)
+    assert properties_of.workers[info.key].startswith("muse")
+
+
+@pytest.fixture
+def running(frame, stuck, heard):  # noqa: F811
+    """A Muse Code chat, open, with a turn running."""
+    record = muse_chats(frame, 1)[0]
+    frame._open = record.to_info()
+    frame._muse_runtime[record.cli_session_id] = {"state": "running"}
+    return record
+
+
+def test_a_steer_goes_on_muse_codes_workers(frame, stuck, running, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    frame.reply_text.SetValue("Synthetic change of plan.")
+    frame.on_steer()
+    assert fake_env.pump(lambda: stuck.asked == ["steer"])
+    assert stuck.workers["steer"].startswith("muse")
+
+
+def test_a_queued_message_steered_goes_on_muse_codes_workers(frame, stuck, running, monkeypatch):  # noqa: F811
+    info = running.to_info()
+    item = frame._muse_item("Synthetic message.", "Synthetic message.", ())
+    frame._muse_put(info.key, item)
+    monkeypatch.setattr(frame, "_muse_selected", lambda _info: (0, item))
+    frame._steer_muse_queued(info)
+    assert fake_env.pump(lambda: stuck.asked == ["steer"])
+    assert stuck.workers["steer"].startswith("muse")
+
+
+def test_export_session_reads_a_muse_chat_on_muse_codes_workers(frame, stuck, heard, monkeypatch,  # noqa: F811
+                                                                 tmp_path):
+    info = muse_chats(frame, 1)[0].to_info()
+    target, read_on = tmp_path / "out.md", []
+
+    class Save:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def GetPath(self):
+            return str(target)
+
+        def GetFilterIndex(self):
+            return 0
+
+        def Destroy(self):
+            pass
+
+    def read(_info):
+        read_on.append(threading.current_thread().name)
+        return Transcript(messages=[ChatMessage(ASSISTANT, "Synthetic reply.", key="k")])
+    monkeypatch.setattr(wx, "FileDialog", Save)
+    monkeypatch.setattr(frame, "_selected_session", lambda *a, **k: info)
+    monkeypatch.setattr(frame.sessions, "has_history", lambda _info: True)
+    monkeypatch.setattr(frame.sessions, "read", read)
+    frame.on_export()
+    assert fake_env.pump(lambda: heard[-1].startswith("Exported Synthetic 0, 1 message,"))
+    assert "Synthetic reply." in target.read_text(encoding="utf-8")
+    assert len(read_on) == 1 and read_on[0].startswith("muse")
+
+
+def test_a_muse_chats_sub_agent_is_read_on_muse_codes_workers(frame, stuck, monkeypatch):  # noqa: F811
+    frame._open = muse_chats(frame, 1)[0].to_info()
+    read_on, opened = [], []
+
+    def open_conversation(_sub):
+        read_on.append(threading.current_thread().name)
+        return Reader("Synthetic reply.")
+    monkeypatch.setattr(frame, "_subagent_tracker", SimpleNamespace(open_conversation=open_conversation))
+    monkeypatch.setattr(frame, "_subagent_read", lambda *a, **k: opened.append(a))
+    frame._open_subagent(SimpleNamespace(readable=True, provider="muse", name="Synthetic sub-agent"))
+    assert fake_env.pump(lambda: opened)
+    assert len(read_on) == 1 and read_on[0].startswith("muse")
 
 
 @pytest.mark.parametrize("case", CASES)

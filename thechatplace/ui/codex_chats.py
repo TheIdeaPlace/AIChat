@@ -477,6 +477,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
         if self._open is not None and self._open.key == key:
             current = self.reply_text.GetValue()
             self.reply_text.SetValue(text + ('\n\n' + current if current else ''))
+            # As _give_back: SetValue leaves the caret at the start on Windows.
+            self.reply_text.SetInsertionPointEnd()
             self._codex_drafts[key] = self.reply_text.GetValue()
         else:
             current = self._codex_drafts.get(key, '')

@@ -611,7 +611,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._closing = False
         #: Delayed calls made with ``_later``, which stop_timers stops (#766).
         self._delayed: set = set()
-        self._properties_busy = False  # Session, Properties reading a transcript (#214)
+        self._properties_busy = set()  # chats whose history Session, Properties is reading (#214)
         # Each provider's command-line version for bug reports (#464), found
         # in the background; "checking" until then.
         self._cli_versions: Dict[str, str] = {}
@@ -3623,8 +3623,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._reader_busy = False
         self._chat_refresh_pending = False
         if info.key in self._left_reads.values():
-            # Back in one still being read: what that ends with is shown if
-            # it can be, and it's read again after, for anything newer.
+            # Back in one still being read: it's read again once that ends.
             self._chat_refresh_pending = True
             return
         generation = self._open_generation
@@ -3684,18 +3683,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         muse_workers.pool_for(self, info).submit(work)
 
-    def _load_read(self, generation) -> Optional[int]:
+    def _load_read(self, generation, failed) -> Optional[int]:
         """The load that a read begun for ``generation`` is for, now it has
         ended: that one, or if another chat's didn't wait for it (#701), the
         one you've come back to its chat with. None when its result isn't
         used: you haven't; another read is still running, whose end is for
-        that one; or you're to land on a message it may not have."""
+        that one; you're to land on a message the next read may have; or it
+        didn't fail. What it read may be from before the newest reply: shown
+        first, it put you on an older message, and the next read spoke that
+        reply again. That it ``failed`` is shown, as the next can take as long."""
         key = self._left_reads.pop(generation, None)
         if key is None:
             return generation
         if self._gone() or self._open is None or self._open.key != key:
             return None
-        if (self._reader_busy or self._select_on_load is not None
+        if (not failed or self._reader_busy or self._select_on_load is not None
                 or self._land_on_load is not None):
             self._refresh_chat()
             return None
@@ -3705,7 +3707,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _missing_reader(self, generation, asked=True):
         """``asked`` False: its chat had been left, so it wasn't read."""
-        generation = self._load_read(generation)
+        generation = self._load_read(generation, failed=True)
         if generation is None:
             return
         if not asked and generation == self._open_generation:
@@ -3733,7 +3735,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
 
     def _apply_reader_chat(self, generation, reader, *result, words=None):
-        generation = self._load_read(generation)
+        generation = self._load_read(generation, failed=len(result) > 3 and result[3] is not None)
         if generation is None:
             return
         if generation == self._open_generation and self._chat_arrival.hold(
@@ -4775,9 +4777,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if lines:
                 self._show_properties(f"Properties of {info.title}", lines, returning_to)
             return
-        if self._properties_busy:
-            return  # Alt+Enter twice: the first is still reading
-        self._properties_busy = True
+        if info.key in self._properties_busy:
+            # Alt+Enter twice. Said, as a Muse Code that has stopped answering
+            # can take a minute; another chat's doesn't wait for it (#701).
+            self._feedback(f"Still reading the properties of {info.title}.")
+            return
+        self._properties_busy.add(info.key)
         # Read here, on the window's thread, where the store is kept.
         copied_from = (subagents.source_transcripts(self.store, info)
                        if info.provider == "claude" else [])
@@ -4809,11 +4814,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
-            self._properties_busy = False
+            self._properties_busy.discard(info.key)
 
     def _session_properties_read(self, info, transcript, path, size, error, returning_to,
                                  subagent_count=None, branch_facts=()):
-        self._properties_busy = False
+        self._properties_busy.discard(info.key)
         if self._gone() or self._closing:
             return
         if self._open_modal() is not None:
