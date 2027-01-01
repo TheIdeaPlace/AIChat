@@ -57,6 +57,7 @@ shipped.
 
 - [Backup history reader](backup-reader-436.md): the #436 UI contract and isolated Codex recovery.
 - [Approval noise post-mortem](approval-noise-postmortem.md): how automatic approval review buried the chat, the cross-project changes (#566), and the fix (#564).
+- [Screen reader announcement categories](announcement-categories.md) covers the current speech paths and the draft implementation plan (#716).
 
 - [Codex workflow follow-up](codex-workflows.md): queue identities, subagent turn attribution, standalone OAuth and real protocol limits (#526, #569, #570, #597, #598, #536).
 
