@@ -2024,7 +2024,8 @@ limits without opening a chat or sending a message. It is available when Codex i
   app IDs where available. Claude chats also show the transcript file and size; Codex history
   comes through its API. Complete history is read for the message counts, so the counts
   don't depend on Show Tool Activity. If that takes a while, pressing Alt+Enter on the same
-  chat again says it's still being read, and other chats' Properties open meanwhile. A message's lines are who it's from, its date and time,
+  chat again says it's still being read, and other chats' Properties open meanwhile (Muse Code
+  chats are read one at a time). A message's lines are who it's from, its date and time,
   its position in the list ("12 of 40"), its lines, words and characters, its links and code
   blocks, and its ID.
 

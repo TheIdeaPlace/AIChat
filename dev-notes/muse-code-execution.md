@@ -212,8 +212,15 @@ one still waiting for a worker isn't made. Each chat is still read one read at
 a time: back in a chat whose old read is still running, it's read again once that
 ends. What the old read found isn't shown, as it may be from before the newest
 reply: you landed on an older message, and the next read spoke that reply a second
-time. That it failed is shown, unless another chat's read is running or you're to
-land on a message, as the next read can take as long again.
+time. It's kept, and shown if the next read fails; the good read after that isn't
+read out either. The next read carries on with the old one's reader, so a
+compacted chat's raw log isn't read from the start again. That the old read failed
+is shown, unless another chat's read is running or you're to land on a message, as
+the next read can take as long again.
+
+Properties are read per chat, but one Muse Code chat at a time: each would hold one
+of Muse Code's three workers, and three would keep you from sending to or opening
+any of its chats.
 
 Stop's own workers mean it can run before a message sent just before it, which
 would then go with nothing left to stop it. So Stop first withdraws that chat's

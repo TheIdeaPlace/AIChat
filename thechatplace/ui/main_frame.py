@@ -611,7 +611,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._closing = False
         #: Delayed calls made with ``_later``, which stop_timers stops (#766).
         self._delayed: set = set()
-        self._properties_busy = set()  # chats whose history Session, Properties is reading (#214)
+        self._properties_busy = {}  # key: chat whose history Session, Properties is reading (#214)
         # Each provider's command-line version for bug reports (#464), found
         # in the background; "checking" until then.
         self._cli_versions: Dict[str, str] = {}
@@ -641,6 +641,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: again until they end, and what they end with is shown only if
         #: you're back in it (_load_read).
         self._left_reads: dict = {}
+        #: (chat key, result, words) of an old read that isn't shown unless
+        #: the next one fails (_load_read), and the opening it was shown in.
+        self._kept_read = self._kept_shown = None
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
         self._chat_loaded = False
@@ -3628,6 +3631,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         generation = self._open_generation
         reader = self._reader
+        if reader is None and self._kept_read is not None and self._kept_read[0] == info.key:
+            self._kept_read = None  # from an earlier visit
         self._reader_busy = True
         asks_muse = muse_workers.asks_muse(info)
         self._muse_read = (generation, info.key) if asks_muse else None
@@ -3683,7 +3688,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         muse_workers.pool_for(self, info).submit(work)
 
-    def _load_read(self, generation, failed) -> Optional[int]:
+    def _load_read(self, generation, failed, reader=None, kept=None) -> Optional[int]:
         """The load that a read begun for ``generation`` is for, now it has
         ended: that one, or if another chat's didn't wait for it (#701), the
         one you've come back to its chat with. None when its result isn't
@@ -3691,12 +3696,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         that one; you're to land on a message the next read may have; or it
         didn't fail. What it read may be from before the newest reply: shown
         first, it put you on an older message, and the next read spoke that
-        reply again. That it ``failed`` is shown, as the next can take as long."""
+        reply again. That it ``failed`` is shown, as the next can take as long.
+
+        Back in its chat, the next read carries on with its ``reader``, which
+        may have read a long raw log, and what it read is ``kept`` (its
+        result and words) to show if the next one fails."""
         key = self._left_reads.pop(generation, None)
         if key is None:
             return generation
         if self._gone() or self._open is None or self._open.key != key:
             return None
+        if reader is not None:
+            self._reader = reader
+        if not failed:
+            self._kept_read = (key, *kept)
         if (not failed or self._reader_busy or self._select_on_load is not None
                 or self._land_on_load is not None):
             self._refresh_chat()
@@ -3735,7 +3748,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
 
     def _apply_reader_chat(self, generation, reader, *result, words=None):
-        generation = self._load_read(generation, failed=len(result) > 3 and result[3] is not None)
+        failed = len(result) > 3 and result[3] is not None
+        generation = self._load_read(generation, failed, reader, (result, words))
         if generation is None:
             return
         if generation == self._open_generation and self._chat_arrival.hold(
@@ -3743,6 +3757,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if not self._gone() and generation == self._open_generation:
             self._reader = reader
+            kept = self._kept_read
+            if kept is not None and self._open is not None and kept[0] == self._open.key:
+                self._kept_read = None
+                if failed and not self._history_known:
+                    # Shown, then this failure is told as for any chat that
+                    # has its messages.
+                    self._apply_chat(generation, *kept[1], words=kept[2])
+                    self._kept_shown = generation
+                    self._refresh_subagents(generation, reader)
         self._apply_chat(generation, *result, words=words)
         if self._topic_landing is not None and not self._gone():
             self._land_on_new_topic()  # #780
@@ -3937,7 +3960,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 elif state is not None and state.turn_id and not first_load:
                     tasks = self._chat_tasks
             self._apply_tasks(tasks, first_load)
-        if first_load:
+        # The first good read after a kept one was shown: what it adds may be
+        # replies you've heard, so they aren't read out, and you go to the
+        # newest if you're still on the last message.
+        catching_up, self._kept_shown = self._kept_shown == generation, None
+        on_last = False
+        if catching_up:
+            last = [m for m in self._chat_shown.values() if m.kind not in TAIL_KINDS][-1:]
+            on_last = bool(last) and self._selected_message() is last[0]
+        if first_load or catching_up:
             self._edits_said = len(self._chat_edits)  # what's there is old news
         if not changed and not first_load:
             # A read that found nothing new still counts: a steer whose turn
@@ -3961,7 +3992,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # First, so the rows are written once: the history may have a steered
         # message now.
         self._drop_steers_in_history()
-        self._rebuild_chat_list(focus_newest=first_load,
+        self._rebuild_chat_list(focus_newest=first_load or on_last,
                                 land_row=self._landing_row() if first_load else None)
         self._chat_loaded = True
         self._name_reply_box(self._is_api_chat(self._open))  # a topic's name is read with it
@@ -3985,6 +4016,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 where = self._agent_own_chat_sentence(self._open)
                 self._feedback((where + " " if where else "") + f"Loaded {self._open.title}, {count} "
                                f"message{'s' if count != 1 else ''}{within}.{note}")
+            return
+        if catching_up:
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
         for message in fresh_compactions:
@@ -4782,7 +4815,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # can take a minute; another chat's doesn't wait for it (#701).
             self._feedback(f"Still reading the properties of {info.title}.")
             return
-        self._properties_busy.add(info.key)
+        if muse_workers.asks_muse(info):
+            # But for another of Muse Code's, which would wait as well: three
+            # would take all its workers from sending and opening its chats.
+            first = next((other for other in self._properties_busy.values()
+                          if muse_workers.asks_muse(other)), None)
+            if first is not None:
+                self._feedback(f"Still reading the properties of {first.title}. "
+                               "Muse Code chats are read one at a time.")
+                return
+        self._properties_busy[info.key] = info
         # Read here, on the window's thread, where the store is kept.
         copied_from = (subagents.source_transcripts(self.store, info)
                        if info.provider == "claude" else [])
@@ -4814,18 +4856,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
-            self._properties_busy.discard(info.key)
+            self._properties_busy.pop(info.key, None)
 
     def _session_properties_read(self, info, transcript, path, size, error, returning_to,
                                  subagent_count=None, branch_facts=()):
-        self._properties_busy.discard(info.key)
+        self._properties_busy.pop(info.key, None)
         if self._gone() or self._closing:
             return
         if self._open_modal() is not None:
             # Another dialog opened while the transcript was read: don't
-            # stack this one on it and send focus behind it.
-            self._feedback(key_name("Properties: another window is open. Close it and press "
-                           f"{your_key('Alt+Enter')} again."))
+            # stack this one on it and send focus behind it. It may be another
+            # chat's Properties, so say whose these are.
+            self._feedback(key_name(f"Properties of {info.title}: another window is open. Close it "
+                                    f"and press {your_key('Alt+Enter')} on that chat again."))
             return
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
         if transcript is not None and info.provider in ('codex', 'codex-api'):

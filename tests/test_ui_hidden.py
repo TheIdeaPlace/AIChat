@@ -15161,7 +15161,7 @@ def test_session_properties_not_shown_over_another_dialog_or_once_closing(frame,
     _alt_enter(frame, monkeypatch, frame.session_list)
     assert pump(lambda: not frame._properties_busy)
     assert not seen
-    assert env["feedback"][-1].startswith("Properties: another window is open.")
+    assert env["feedback"][-1].startswith("Properties of Quiet one: another window is open.")
     monkeypatch.setattr(frame, "_open_modal", lambda: None)
     frame._closing = True
     try:

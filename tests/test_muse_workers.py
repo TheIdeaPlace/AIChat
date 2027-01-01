@@ -476,6 +476,84 @@ def test_back_in_a_chat_while_anothers_read_runs_its_still_read_once_at_a_time( 
     assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
 
 
+@pytest.fixture
+def back_in_slow_chat(frame, stuck, readers, monkeypatch):  # noqa: F811
+    """Left and come back to while it's read. That read has ended well, and
+    the next one is held: ``end(error)`` ends it."""
+    spoken, made = [], []
+    monkeypatch.setattr(frame, "_say", lambda text, *a, **k: spoken.append(text))
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader(["First reply.", "Older reply."], stuck.answer)
+    claude = claude_chat(frame, readers)
+    opening = frame.sessions.open_reader
+    monkeypatch.setattr(frame.sessions, "open_reader",
+                        lambda info: made.append(info.key) or opening(info))
+
+    def leave():
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+
+    def end(error=None):
+        reader.error = error
+        held.set()
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: reader.reads == 1)
+    leave()
+    reader.wait = held = threading.Event()
+    frame.open_session(record.to_info())
+    stuck.answer.set()
+    assert fake_env.pump(lambda: reader.reads == 2)
+    yield SimpleNamespace(end=end, leave=leave, spoken=spoken, reader=reader, info=record.to_info(),
+                          made=made)
+    held.set()
+
+
+OUTAGE = RuntimeError("Synthetic time limit.")
+
+
+def test_the_next_read_carries_on_from_the_old_one(frame, back_in_slow_chat):  # noqa: F811
+    """A new reader went through a compacted chat's whole raw log again."""
+    slow = back_in_slow_chat
+    slow.end()
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    assert slow.made.count(slow.info.key) == 1
+
+
+@pytest.mark.parametrize("left_again", [False, True])
+def test_what_the_old_read_found_shows_if_the_next_one_fails(frame, heard, back_in_slow_chat,  # noqa: F811
+                                                             left_again):
+    """It was dropped, leaving only an error line for a chat just read."""
+    slow = back_in_slow_chat
+    if left_again:
+        slow.leave()
+        frame.open_session(slow.info)
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    assert frame._selected_message().text == "Older reply."
+    assert any("Muse Code history" in text for text in heard)  # and the failure is said
+    assert slow.spoken == []
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_read_after_that_isnt_read_out_as_new(frame, heard, back_in_slow_chat, moved):  # noqa: F811
+    """Still on the last message, you go to the newest; moved, you stay."""
+    slow = back_in_slow_chat
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    if moved:
+        frame.chat_list.SetSelection(0)
+    slow.reader.text, slow.reader.error = ["First reply.", "Older reply.", "Newest reply."], None
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: shown(frame)[-1] == "Newest reply.")
+    assert frame._selected_message().text == ("First reply." if moved else "Newest reply.")
+    assert slow.spoken == []
+    slow.reader.text = [*slow.reader.text, "Just come."]  # from then on it is news
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: len(slow.spoken) == 1)
+    assert "Just come." in slow.spoken[0]
+
+
 @pytest.mark.parametrize("target", ["_select_on_load", "_land_on_load"])
 def test_the_old_read_doesnt_use_up_the_message_youre_to_land_on(frame, stuck, readers, target):  # noqa: F811
     """Back from a search, a favorite or Express: a read that failed, or from
@@ -612,11 +690,17 @@ def test_another_chats_properties_open_while_a_muse_chats_are_stuck(frame, stuck
     assert fake_env.pump(lambda: muse.key in properties_of.workers)
     properties_of.press(claude)
     assert fake_env.pump(lambda: properties_of.opened == ["Properties of Synthetic Claude"])
-    properties_of.press(other)  # another Muse Code chat's are its own too
-    assert fake_env.pump(lambda: other.key in properties_of.workers)
     assert heard == []
+    # Another Muse Code chat's would only wait as well, holding a second of
+    # its three workers: a few, and no chat of its could be sent to or opened.
+    properties_of.press(other)
+    assert heard == ["Still reading the properties of Synthetic 0. Muse Code chats are read "
+                     "one at a time."]
     stuck.answer.set()
-    assert fake_env.pump(lambda: len(properties_of.opened) == 3)
+    assert fake_env.pump(lambda: len(properties_of.opened) == 2)
+    assert other.key not in properties_of.workers
+    properties_of.press(other)
+    assert fake_env.pump(lambda: properties_of.opened[2:] == ["Properties of Synthetic 1"])
 
 
 def test_alt_enter_again_on_a_chat_still_being_read_says_so(frame, stuck, heard, properties_of):  # noqa: F811
