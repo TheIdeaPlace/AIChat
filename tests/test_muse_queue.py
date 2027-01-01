@@ -28,6 +28,7 @@ class QueueWindow(Window):
         self.box, self.sent, self.heard = [""], [], []
         self.reply_text = SimpleNamespace(GetValue=lambda: self.box[0],
                                           SetValue=lambda v: self.box.__setitem__(0, v),
+                                          SetInsertionPointEnd=lambda: None,
                                           SetFocus=lambda: self.heard.append("focus"))
         self._codex_drafts, self._attachments, self._codex_states = {}, {}, {}
         self._codex_delayed_updates, self._codex_readying, self._api_read_back = {}, {}, {}

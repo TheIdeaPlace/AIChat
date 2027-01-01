@@ -387,6 +387,13 @@ class FavoritesHost:
         self._go_to_match(Match(info.key, info.title, there.message_key, there.who,
                                 there.timestamp, "", index=-1, favorite=there))
 
+    @staticmethod
+    def _match_is_in(match: Match, messages) -> bool:
+        """Whether ``messages``, not yet the open chat's, have a match."""
+        if match.favorite is None:
+            return any(m.key == match.message_key for m in messages)
+        return favorites.locate(messages, match.favorite) >= 0
+
     def _match_place(self, match: Match) -> Tuple[int, str]:
         """Where a match is among the open chat's messages, and its key: a
         favorite's is worked out from the messages as they are now."""

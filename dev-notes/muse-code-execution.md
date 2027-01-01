@@ -209,9 +209,21 @@ Workers weren't the whole of it. Only one chat is read at a time
 `_refresh_chat` now starts the next chat's read without waiting for a Muse Code
 chat you've left; what the old read ends with is dropped (`_left_reads`), and
 one still waiting for a worker isn't made. Each chat is still read one read at
-a time: back in a chat whose old read is still running, what that ends with is
-shown, and then it's read again for anything newer. It isn't used while another
-chat's read runs, or when you're to land on a message it may not have.
+a time: back in a chat whose old read is still running, it's read again once that
+ends. What the old read found isn't shown, as it may be from before the newest
+reply: you landed on an older message, and the next read spoke that reply a second
+time. It's kept, and shown if the next read fails; the good read after that only
+says how many messages it added, and the reply of a turn that finished with the chat
+open (`_muse_turn_done`), which the turn's end leaves to the reader to say. An
+outage can delay news of that end past the read that has the reply, so what was
+added quietly is remembered until then (`_kept_unsaid`). The next read carries on with the old one's reader, so a
+compacted chat's raw log isn't read from the start again. That the old read failed
+is shown, unless another chat's read is running or you're to land on a message, as
+the next read can take as long again.
+
+Properties are read one chat at a time for each provider: each holds a worker, and
+three chats of one that's stuck would hold all three, Muse Code's own or the shared
+ones.
 
 Stop's own workers mean it can run before a message sent just before it, which
 would then go with nothing left to stop it. So Stop first withdraws that chat's

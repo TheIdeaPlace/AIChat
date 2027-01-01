@@ -1185,6 +1185,7 @@ def test_compact_in_a_muse_chat_is_done_and_its_end_said(frame, env, monkeypatch
     frame.reply_text.SetValue("")
     assert frame._handle_muse_command(record.to_info(), "/compact\nAnd then carry on.")
     assert frame.reply_text.GetValue() == "And then carry on."  # the rest stays in the box
+    assert frame.reply_text.GetInsertionPoint() == frame.reply_text.GetLastPosition()  # at the end, to type on
     frame._muse_monitor().run_due()
     assert [c[0] for c in calls] == ["compact", "compaction_state"]  # no question
     assert calls[1][1] == ("old",)  # it follows the new compaction, not an earlier one

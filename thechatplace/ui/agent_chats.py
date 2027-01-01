@@ -786,6 +786,7 @@ class AgentChats:
         if self._agent_is_open(conversation):
             current = self.reply_text.GetValue()
             self.reply_text.SetValue(body + ("\n\n" + current if current.strip() else ""))
+            self.reply_text.SetInsertionPointEnd()
             self._feedback(f"{conversation.title}: couldn't send to {member.name}. "
                            f"{reason}. The message is back in the reply box.")
         elif self._copy_text(body):
@@ -882,6 +883,7 @@ class AgentChats:
         if self._agent_is_open(conversation):
             current = self.reply_text.GetValue()
             self.reply_text.SetValue(body + ("\n\n" + current if current.strip() else ""))
+            self.reply_text.SetInsertionPointEnd()
             self._feedback("The message that didn't go is back in the reply box.")
         elif self._copy_text(body):
             self._feedback(f"{conversation.title}: the message that didn't go is copied to the "
@@ -1291,6 +1293,7 @@ class AgentChats:
             current = self.reply_text.GetValue()
             self.reply_text.SetValue("\n\n".join(taken_back)
                                      + ("\n\n" + current if current.strip() else ""))
+            self.reply_text.SetInsertionPointEnd()
             said += " A message that hadn't gone yet is back in the reply box."
         elif taken_back:  # stopped from Express: kept for when it's opened
             self._restore_codex_text(info.key, taken_back)
@@ -1320,6 +1323,7 @@ class AgentChats:
         if joined and self._agent_is_open(conversation):
             current = self.reply_text.GetValue()
             self.reply_text.SetValue(joined + ("\n\n" + current if current.strip() else ""))
+            self.reply_text.SetInsertionPointEnd()
             self._feedback("A message that hadn't gone yet is back in the reply box.")
         elif joined and self._copy_text(joined):
             self._feedback(f"{conversation.title}: a message that hadn't gone yet is copied to "

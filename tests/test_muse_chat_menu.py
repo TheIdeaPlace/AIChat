@@ -1806,6 +1806,7 @@ def test_compact_sent_on_from_another_chat_is_done_not_sent(world, monkeypatch):
     typed = world.frame._typed_elsewhere(world.owned, "/compact\nSynthetic rest")
     assert typed.message is None and done == [world.owned.key]
     assert world.frame.reply_text.GetValue() == "Synthetic rest\n\nSynthetic draft"
+    assert world.frame.reply_text.GetInsertionPoint() == world.frame.reply_text.GetLastPosition()  # at the end, to type on
 
 
 def test_compact_typed_in_express_is_done_and_the_rest_stays_there(world, monkeypatch):
