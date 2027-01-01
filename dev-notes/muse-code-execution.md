@@ -212,8 +212,8 @@ one still waiting for a worker isn't made. Each chat is still read one read at
 a time: back in a chat whose old read is still running, it's read again once that
 ends. What the old read found isn't shown, as it may be from before the newest
 reply: you landed on an older message, and the next read spoke that reply a second
-time. It's kept, and shown if the next read fails; the good read after that isn't
-read out either. The next read carries on with the old one's reader, so a
+time. It's kept, and shown if the next read fails; the good read after that only
+says how many messages it added. The next read carries on with the old one's reader, so a
 compacted chat's raw log isn't read from the start again. That the old read failed
 is shown, unless another chat's read is running or you're to land on a message, as
 the next read can take as long again.

@@ -548,10 +548,82 @@ def test_the_read_after_that_isnt_read_out_as_new(frame, heard, back_in_slow_cha
     assert fake_env.pump(lambda: shown(frame)[-1] == "Newest reply.")
     assert frame._selected_message().text == ("First reply." if moved else "Newest reply.")
     assert slow.spoken == []
+    # But that something came is said: you may not have heard it, after a
+    # long outage, and if you moved nothing else would tell you.
+    assert heard[-1] == "Synthetic 0: 1 more message."
     slow.reader.text = [*slow.reader.text, "Just come."]  # from then on it is news
     frame._refresh_chat()
     assert fake_env.pump(lambda: len(slow.spoken) == 1)
     assert "Just come." in slow.spoken[0]
+
+
+@pytest.mark.parametrize("text", ["First reply.", "Newest reply."])
+def test_a_favorite_the_old_read_lacks_isnt_said_to_be_gone(frame, heard, back_in_slow_chat,  # noqa: F811
+                                                            monkeypatch, text):
+    """It may be newer than what that read found."""
+    slow, placed = back_in_slow_chat, []
+    monkeypatch.setattr(frame, "_say_favorite_place", placed.append)
+    frame._select_on_load = SimpleNamespace(
+        key=slow.info.key, message_key=f"k-{text}", text=text, index=0, title=slow.info.title,
+        favorite=SimpleNamespace(message_key=f"k-{text}", part=0, text=text))
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    assert any("Muse Code history" in said for said in heard)
+    if text == "First reply.":  # it has this one
+        assert placed == ["Message 1 of 2."]
+        assert frame._selected_message().text == text
+    else:
+        assert placed == []
+        assert frame._selected_message().text == "Older reply."
+
+
+def test_what_was_kept_stays_when_the_next_read_was_skipped(frame, stuck, readers, heard, monkeypatch):  # noqa: F811
+    """It was waiting for a worker when you left again, and you were back
+    before the window was told it had been skipped."""
+    record, *others = muse_chats(frame, 4)
+    first, made = threading.Event(), []
+    reader = readers[record.cli_session_id] = Reader("Older reply.", first)
+    claude = claude_chat(frame, readers)
+    opening = frame.sessions.open_reader
+    monkeypatch.setattr(frame.sessions, "open_reader",
+                        lambda info: made.append(info.key) or opening(info))
+    info = record.to_info()
+    try:
+        frame.open_session(info)
+        assert fake_env.pump(lambda: reader.reads == 1)
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+        for other in others:
+            frame._prepare_runtime_chat(other.to_info())
+        assert fake_env.pump(lambda: len(stuck.asked) == 2)
+        frame.open_session(info)
+        first.set()  # kept, and its worker goes to the third of the others
+        assert fake_env.pump(lambda: len(stuck.asked) == 3 and not frame._left_reads)
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+        reader.error = OUTAGE
+        stuck.answer.set()
+        frame._muse_pool.submit(lambda: None).result(10)
+        time.sleep(0.2)  # skipped, and the window hasn't been told
+        assert reader.reads == 1
+        frame.open_session(info)
+    finally:
+        first.set()
+    assert fake_env.pump(lambda: frame._chat_loaded)
+    assert shown(frame) == ["Older reply."]
+    assert made.count(info.key) == 1
+
+
+def test_a_chats_title_isnt_taken_for_a_key_on_a_mac(frame, heard, monkeypatch):  # noqa: F811
+    from thechatplace.ui import main_frame
+    real = main_frame.key_name
+    monkeypatch.setattr(main_frame, "key_name", lambda text, *a: real(text, "darwin"))
+    monkeypatch.setattr(frame, "_open_modal", lambda: frame)
+    info = OwnSession("019a84c2-a1f0-7e3b-9c1e-000000000098", "Fix Ctrl+C and Enter", r"C:\work",
+                      provider="muse", started=True).to_info()
+    frame._session_properties_read(info, None, "", 0, "", None)
+    assert heard == ["Properties of Fix Ctrl+C and Enter: another window is open. Close it and "
+                     "press Option+Return on that chat again."]
 
 
 @pytest.mark.parametrize("target", ["_select_on_load", "_land_on_load"])

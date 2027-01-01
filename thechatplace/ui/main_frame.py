@@ -3661,7 +3661,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 now = self._open
                 if now is None or now.key != info.key:
                     # Left while it waited for a worker: not asked for (#701).
-                    wx.CallAfter(self._missing_reader, generation, asked=False)
+                    wx.CallAfter(self._missing_reader, generation, asked=False, reader=reader)
                     return
             try:
                 active_reader = reader if reader is not None else self.sessions.open_reader(info)
@@ -3718,9 +3718,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._reader_busy, self._muse_read = True, (self._open_generation, key)
         return self._open_generation
 
-    def _missing_reader(self, generation, asked=True):
-        """``asked`` False: its chat had been left, so it wasn't read."""
-        generation = self._load_read(generation, failed=True)
+    def _missing_reader(self, generation, asked=True, reader=None):
+        """``asked`` False: its chat had been left, so it wasn't read.
+        ``reader``: the one it would have been read with, to carry on with."""
+        generation = self._load_read(generation, failed=True, reader=reader)
         if generation is None:
             return
         if not asked and generation == self._open_generation:
@@ -3762,7 +3763,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._kept_read = None
                 if failed and not self._history_known:
                     # Shown, then this failure is told as for any chat that
-                    # has its messages.
+                    # has its messages. One you're to land on may be newer
+                    # than these: it isn't said to be gone.
+                    found = self._select_on_load
+                    if found is not None and not self._match_is_in(found, kept[1][1]):
+                        self._select_on_load = None
                     self._apply_chat(generation, *kept[1], words=kept[2])
                     self._kept_shown = generation
                     self._refresh_subagents(generation, reader)
@@ -3961,7 +3966,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     tasks = self._chat_tasks
             self._apply_tasks(tasks, first_load)
         # The first good read after a kept one was shown: what it adds may be
-        # replies you've heard, so they aren't read out, and you go to the
+        # replies you've heard, so only how many is said, and you go to the
         # newest if you're still on the last message.
         catching_up, self._kept_shown = self._kept_shown == generation, None
         on_last = False
@@ -4018,6 +4023,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                f"message{'s' if count != 1 else ''}{within}.{note}")
             return
         if catching_up:
+            added = sum(1 for m in self._visible_messages() if m.key not in before_keys
+                        and m.kind not in TAIL_KINDS and m.kind != TOPIC)
+            if added:
+                self._feedback(f"{self._open.title}: {added} more message{'s' if added != 1 else ''}.")
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
         for message in fresh_compactions:
@@ -4867,8 +4876,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Another dialog opened while the transcript was read: don't
             # stack this one on it and send focus behind it. It may be another
             # chat's Properties, so say whose these are.
-            self._feedback(key_name(f"Properties of {info.title}: another window is open. Close it "
-                                    f"and press {your_key('Alt+Enter')} on that chat again."))
+            self._feedback(f"Properties of {info.title}: another window is open. Close it and "
+                           f"press {key_name(your_key('Alt+Enter'))} on that chat again.")
             return
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
         if transcript is not None and info.provider in ('codex', 'codex-api'):
