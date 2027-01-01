@@ -15,7 +15,10 @@ class Text:
     def GetValue(self):
         return self.value
     def SetValue(self, value):
-        self.value = value
+        self.value, self.caret = value, 0  # as on Windows
+
+    def SetInsertionPointEnd(self):
+        self.caret = len(self.value)
 
 
 class Window(CodexChats):
@@ -85,6 +88,7 @@ def test_unsent_text_routes_to_its_own_chat_and_completion_is_announced_once():
                            unsent=('Queued text',))
     w._on_codex_update(state)
     assert w.reply_text.value == 'Queued text\n\nNew draft'
+    assert w.reply_text.caret == len(w.reply_text.value)  # at the end, to type on
     assert w._reader is None and w._open_generation == 1
     w._on_codex_update(CodexChatState('owned', 'idle', 'turn', 'completed', replies=state.replies))
     assert sum('Answer' in (text or '') for text in w.said) == 1

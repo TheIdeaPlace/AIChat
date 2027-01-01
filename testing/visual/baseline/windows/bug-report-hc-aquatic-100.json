@@ -193,7 +193,7 @@
   {
    "class": "TextCtrl",
    "name": "What the report includes",
-   "label": "The Chat Place: 0.6.1 (run from source)\r\nWindows: Windows-11-10.0.26300-SP0\r\nPython: 3.12.10\r\nwxPython: 4.3.2 msw (phoenix) wxWidgets 3.3.4\r\nClaude Code: 2.1.286 (Claude Code); signed in (Max plan)\r\nCodex: 0.163.0; automatic\r\nCopilot CLI: 1.0.105; preview off; signed in\r\nClaude API key: not set\r\nAnnouncements: full, speech engine auto\r\nSession list: showing all, sorted status\r\nReading: formatted full messages\r\nDisplay: scale 100%, High Contrast on\r\nSessions listed: Claude: 3 desktop app, 1 Chat Place, 0 terminal",
+   "label": "The Chat Place: 0.7.1, from source (commit b30d0c4f on tmp/071-pictures) (run from source)\r\nWindows: Windows-2025Server-10.0.26100-SP0\r\nPython: 3.12.10\r\nwxPython: 4.3.2 msw (phoenix) wxWidgets 3.3.4\r\nClaude Code: 2.1.286 (Claude Code); signed in (Max plan)\r\nCodex: 0.163.0; automatic\r\nCopilot CLI: 1.0.105; preview off; signed in\r\nClaude API key: not set\r\nMuse Code: preview off\r\nGit's OpenSSL in Muse Code chats: on\r\nAnnouncements: full, speech engine auto\r\nSession list: showing every chat not archived or hidden, sorted status\r\nReading: formatted full messages\r\nDisplay: scale 100%, High Contrast on\r\nSessions listed: Claude: 3 desktop app, 1 Chat Place, 0 terminal",
    "rect": [
     10,
     430,
@@ -208,12 +208,12 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "The Chat Place: 0.6.1 (run from source)\nWindows: Windows-11-10.0.26300-SP0\nPython: 3.12.10\nwxPython: 4.3.2 msw (phoenix) wxWidgets 3.3.4\nClaude Code: 2.1.286 (Claude Code); signed in (Max plan)\nCodex: 0.163.0; automatic\nCopilot CLI: 1.0.105; preview off; signed in\nClaude API key: not set\nAnnouncements: full, speech engine auto\nSession list: showing all, sorted status\nReading: formatted full messag"
+   "value": "The Chat Place: 0.7.1, from source (commit b30d0c4f on tmp/071-pictures) (run from source)\nWindows: Windows-2025Server-10.0.26100-SP0\nPython: 3.12.10\nwxPython: 4.3.2 msw (phoenix) wxWidgets 3.3.4\nClaude Code: 2.1.286 (Claude Code); signed in (Max plan)\nCodex: 0.163.0; automatic\nCopilot CLI: 1.0.105; preview off; signed in\nClaude API key: not set\nMuse Code: preview off\nGit's OpenSSL in Muse Code ch"
   },
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "Open on GitHub needs access to the app's repository on GitHub. Without it, use Copy Report and email the report to support@theideaplace.net.",
+   "label": "Open on GitHub needs a GitHub account. Without one, use Copy Report and email the report to support@theideaplace.net.",
    "rect": [
     8,
     531,
@@ -221,7 +221,7 @@
     31
    ],
    "best": [
-    614,
+    507,
     31
    ],
    "depth": 0,

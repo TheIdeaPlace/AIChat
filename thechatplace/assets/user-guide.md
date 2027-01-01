@@ -1729,6 +1729,27 @@ appear in the desktop app. If Claude starts something in the background, such as
 wait for GitHub checks, the chat keeps running while it does, and Claude carries on by itself
 when it finishes (see Replying).
 
+### Claude chats that aren't listed
+
+The Chat Place reads Claude chats from the computer it's running on. It lists the Claude desktop
+app's Code and Cowork chats, terminal chats and the ones started here.
+
+These are kept somewhere else, so they aren't listed, even when the desktop app, claude.ai or your
+phone shows them:
+
+- **Ordinary Claude chats**, from the desktop app's Chat tab, claude.ai or your phone. They're on
+  Anthropic's servers.
+- **Code sessions that run in the cloud.** They run on Anthropic's computers.
+- **Sessions running on another computer** that you reach through Remote Control, such as one
+  started with `claude remote-control` on a Mac and opened in the desktop app on a Linux PC.
+
+Open these in the desktop app, on claude.ai or in the Claude app on your phone.
+
+These can be on this computer, but aren't listed either:
+
+- **Chats in Claude's VS Code extension.** Open them in VS Code.
+- **Chats that scripts run** with `claude -p`.
+
 ### Session commands in Claude chats
 
 Commands and skills that manage your sessions, such as `/wrap`, work in Claude chats started
@@ -4450,8 +4471,8 @@ The Chat Place. Anything Claude started in it, such as a server, ends when it go
 
 - See the chat from another computer's copy of The Chat Place. The chat lives on the
   computer that started it; claude.ai is how you reach it from elsewhere.
-- Read a chat on another computer from here. Its conversation is only on claude.ai and in
-  the Claude app.
+- Read a chat on another computer from here. Use claude.ai, the Claude app on your
+  phone or the Claude desktop app (see "Claude chats that aren't listed").
 
 **Good to know:** turning Remote Control on copies the conversation to claude.ai, and it stays
 there even if you turn Remote Control off or delete the chat here (you can archive it on
@@ -4593,8 +4614,9 @@ causes it and what to do.
 and what it leaves out, such as "Codex, 3 of 369, 357 archived or hidden not shown".
 View, Show Sessions, Clear Filter (Alt+V, H, C) shows every chat that isn't archived or hidden;
 for those, check Archived or Hidden under Show in Filter Sessions (Ctrl+Shift+V). A Find (Ctrl+F)
-also narrows the list; Escape in the list clears it. F5 refreshes the list at once. Only supported local chats are
-listed, not the desktop app's ordinary chats.
+also narrows the list; Escape in the list clears it. F5 refreshes the list at once. Some Claude chats
+are never listed, even if the desktop app or your phone shows them, such as ordinary Claude chats
+and sessions running in the cloud or on another computer: see "Claude chats that aren't listed".
 
 **An old chat's messages are gone.** Claude Code deletes old conversations after a while (its
 `cleanupPeriodDays` setting), but The Chat Place keeps a copy of each Claude chat it lists (see
@@ -4793,8 +4815,8 @@ includes before it goes anywhere: version numbers and settings, whether Claude, 
 are turned on and signed in, on Windows whether Muse Code chats use Git's OpenSSL connection,
 their recent errors and how long ago they happened, and how many
 chats of each it lists. Never your chats' titles, folders or messages, or your account. It checks
-each sign-in first, which takes a moment. Open on GitHub files it; Copy Report copies it, to email to
-support@theideaplace.net.
+each sign-in first, which takes a moment. Open on GitHub files it, with your GitHub account; Copy
+Report copies it, to email to support@theideaplace.net.
 
 ## Good to know
 

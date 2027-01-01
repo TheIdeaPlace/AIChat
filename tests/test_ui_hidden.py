@@ -15131,7 +15131,7 @@ def test_session_properties_survive_a_failing_read(frame, env, monkeypatch):
     assert not frame._properties_busy  # Alt+Enter works again
 
 
-def test_a_second_alt_enter_while_reading_is_ignored(frame, env, monkeypatch):
+def test_a_second_alt_enter_while_reading_opens_nothing_more(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("Hi")])
     release = threading.Event()
     real = frame.sessions.open_reader_with_facts
@@ -15161,7 +15161,7 @@ def test_session_properties_not_shown_over_another_dialog_or_once_closing(frame,
     _alt_enter(frame, monkeypatch, frame.session_list)
     assert pump(lambda: not frame._properties_busy)
     assert not seen
-    assert env["feedback"][-1].startswith("Properties: another window is open.")
+    assert env["feedback"][-1].startswith("Properties of Quiet one: another window is open.")
     monkeypatch.setattr(frame, "_open_modal", lambda: None)
     frame._closing = True
     try:

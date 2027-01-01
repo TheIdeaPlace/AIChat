@@ -317,6 +317,7 @@ class RelayChats:
         if where is None:
             kept = self.reply_text.GetValue().strip()
             self.reply_text.SetValue('\n\n'.join(p for p in (rest.strip(), kept) if p))
+            self.reply_text.SetInsertionPointEnd()
         else:
             where.box.SetValue(rest.strip())
         self._muse_compact(info)
