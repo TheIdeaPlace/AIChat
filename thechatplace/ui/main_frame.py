@@ -642,8 +642,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: you're back in it (_load_read).
         self._left_reads: dict = {}
         #: (chat key, result, words) of an old read that isn't shown unless
-        #: the next one fails (_load_read), and the opening it was shown in.
+        #: the next one fails (_load_read); then the opening it was shown in
+        #: and its messages' keys, until a good read.
         self._kept_read = self._kept_shown = None
+        #: The opening a Muse Code turn last ended in, its reply left to the
+        #: reader to say, and whether the read running began after that.
+        self._muse_turn_done, self._read_after_turn = None, False
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
         self._chat_loaded = False
@@ -3636,6 +3640,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._reader_busy = True
         asks_muse = muse_workers.asks_muse(info)
         self._muse_read = (generation, info.key) if asks_muse else None
+        self._read_after_turn = self._muse_turn_done == generation
         # What each reply on API credits cost (#692), from the store as it
         # is now; a change shows even if the transcript didn't change.
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
@@ -3769,7 +3774,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     if found is not None and not self._match_is_in(found, kept[1][1]):
                         self._select_on_load = None
                     self._apply_chat(generation, *kept[1], words=kept[2])
-                    self._kept_shown = generation
+                    self._kept_shown = (generation, frozenset(m.key for m in kept[1][1]))
                     self._refresh_subagents(generation, reader)
         self._apply_chat(generation, *result, words=words)
         if self._topic_landing is not None and not self._gone():
@@ -3967,8 +3972,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._apply_tasks(tasks, first_load)
         # The first good read after a kept one was shown: what it adds may be
         # replies you've heard, so only how many is said, and you go to the
-        # newest if you're still on the last message.
-        catching_up, self._kept_shown = self._kept_shown == generation, None
+        # newest if you're still on the last message. But the reply of a turn
+        # that ended with the chat open was left to this to say: by a read
+        # begun after it ended, as one begun before may not have it.
+        kept, self._kept_shown = self._kept_shown, None
+        catching_up = kept is not None and kept[0] == generation
+        reply_due = catching_up and self._muse_turn_done == generation
+        if reply_due and not self._read_after_turn:
+            self._kept_shown, reply_due = kept, False
         on_last = False
         if catching_up:
             last = [m for m in self._chat_shown.values() if m.kind not in TAIL_KINDS][-1:]
@@ -3983,6 +3994,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._settle_sent_queued()
             if self._drop_steers_in_history():
                 self._rebuild_chat_list()
+            if reply_due:  # in the read before this one
+                self._say_newest_reply(messages, kept[1])
             if self._changes_due:
                 self._say_changes(generation)
             return
@@ -4027,6 +4040,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                         and m.kind not in TAIL_KINDS and m.kind != TOPIC)
             if added:
                 self._feedback(f"{self._open.title}: {added} more message{'s' if added != 1 else ''}.")
+            if reply_due:
+                self._say_newest_reply(messages, kept[1])
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
         for message in fresh_compactions:
@@ -4070,6 +4085,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._say(text)
             else:
                 self._status(f"{self._open.title}: new message.")
+
+    def _say_newest_reply(self, messages, known) -> None:
+        """The newest reply that isn't one of ``known`` (keys), after how many
+        messages came."""
+        fresh = [m for m in messages if m.key not in known and m.kind in _REPLY_KINDS]
+        if fresh:
+            self._say(announce.reply_text(self._open.title, fresh[-1].text, self.speech.announce),
+                      interrupt=False)
 
     # Show Tool Activity on: tool calls (and, in The Chat Place's own sessions,
     # what Claude writes between them) are spoken for the open session (#12).
@@ -4821,18 +4844,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if info.key in self._properties_busy:
             # Alt+Enter twice. Said, as a Muse Code that has stopped answering
-            # can take a minute; another chat's doesn't wait for it (#701).
+            # can take a minute; another AI's chat doesn't wait for it (#701).
             self._feedback(f"Still reading the properties of {info.title}.")
             return
-        if muse_workers.asks_muse(info):
-            # But for another of Muse Code's, which would wait as well: three
-            # would take all its workers from sending and opening its chats.
-            first = next((other for other in self._properties_busy.values()
-                          if muse_workers.asks_muse(other)), None)
-            if first is not None:
-                self._feedback(f"Still reading the properties of {first.title}. "
-                               "Muse Code chats are read one at a time.")
-                return
+        # One at a time for each provider: if it's stuck the next would wait as
+        # well, and three would take every worker its chats use.
+        first = next((other for other in self._properties_busy.values()
+                      if other.provider == info.provider), None)
+        if first is not None:
+            self._feedback(f"Still reading the properties of {first.title}. "
+                           f"{provider_name(info.provider)} chats are read one at a time.")
+            return
         self._properties_busy[info.key] = info
         # Read here, on the window's thread, where the store is kept.
         copied_from = (subagents.source_transcripts(self.store, info)

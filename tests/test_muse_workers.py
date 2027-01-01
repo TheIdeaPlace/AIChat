@@ -24,6 +24,7 @@ from thechatplace import agents  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.transcript import ASSISTANT, ChatMessage, Transcript  # noqa: E402
 
+MUSE_WORKER = "muse_"  # how their threads are named: Stop's are "muse-stop_"
 STUCK = 6  # more than the shared workers and Muse Code's own together would take
 
 
@@ -316,8 +317,9 @@ class Reader:
             self.wait.wait(20)
         if self.error is not None:
             raise self.error
+        before = list(self.transcript.messages)
         self.transcript.messages[:] = [ChatMessage(ASSISTANT, text, key=f"k-{text}") for text in texts]
-        return True
+        return self.transcript.messages != before
 
 
 @pytest.fixture
@@ -557,6 +559,78 @@ def test_the_read_after_that_isnt_read_out_as_new(frame, heard, back_in_slow_cha
     assert "Just come." in slow.spoken[0]
 
 
+def turn_ends(frame, slow, quiet=False):  # noqa: F811
+    record = frame.store.get(slow.info.cli_session_id, provider="muse")
+    frame._muse_turn_ended_sounds(record, {"state": "completed", "terminal": "completed"},
+                                  slow.info.key, quiet, stopped=False)
+
+
+def replies_said(slow):
+    return [text for text in slow.spoken if "reply." in text]
+
+
+@pytest.mark.parametrize("when", ["loading", "kept shown"])
+def test_the_reply_of_a_turn_that_ended_during_an_outage_is_said(frame, heard, back_in_slow_chat, when):  # noqa: F811
+    """"Muse Code finished." leaves an open chat's reply to its reader, which
+    said only how many messages came."""
+    slow = back_in_slow_chat
+    if when == "loading":
+        turn_ends(frame, slow)
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    if when != "loading":
+        turn_ends(frame, slow)
+    assert slow.spoken == ["Synthetic 0: Muse Code finished."]
+    slow.reader.text = ["First reply.", "Older reply.", "Heard reply.", "Newest reply."]
+    slow.reader.error = None
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: replies_said(slow))
+    frame._refresh_chat()
+    fake_env.pump(lambda: False, timeout=0.3)
+    assert len(replies_said(slow)) == 1 and "Newest reply." in replies_said(slow)[0]
+    assert heard[-1] == "Synthetic 0: 2 more messages."
+
+
+@pytest.mark.parametrize("has_it", [False, True])
+def test_a_read_begun_before_the_turn_ended_doesnt_lose_its_reply(frame, heard, back_in_slow_chat,  # noqa: F811
+                                                                  has_it):
+    """Without it, the reply before it, which you've heard, isn't said for it."""
+    slow = back_in_slow_chat
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    whole = ["First reply.", "Older reply.", "Heard reply.", "Newest reply."]
+    slow.reader.text, slow.reader.error = whole if has_it else whole[:3], None
+    slow.reader.wait = held = threading.Event()
+    reads = slow.reader.reads
+    try:
+        frame._refresh_chat()
+        assert fake_env.pump(lambda: slow.reader.reads == reads + 1)
+        slow.reader.text = whole
+        turn_ends(frame, slow)
+        frame._refresh_chat()  # as the turn's end asks: it's read again after this one
+    finally:
+        held.set()
+    assert fake_env.pump(lambda: shown(frame) == whole and replies_said(slow))
+    frame._refresh_chat()
+    fake_env.pump(lambda: False, timeout=0.3)
+    assert len(replies_said(slow)) == 1 and "Newest reply." in replies_said(slow)[0]
+
+
+def test_an_agent_conversations_reply_isnt_said_again_by_its_member(frame, heard, back_in_slow_chat):  # noqa: F811
+    """The conversation says it."""
+    slow = back_in_slow_chat
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    turn_ends(frame, slow, quiet=True)
+    slow.reader.text, slow.reader.error = ["First reply.", "Older reply.", "Newest reply."], None
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: heard[-1] == "Synthetic 0: 1 more message.")
+    assert slow.spoken == []
+
+
 @pytest.mark.parametrize("text", ["First reply.", "Newest reply."])
 def test_a_favorite_the_old_read_lacks_isnt_said_to_be_gone(frame, heard, back_in_slow_chat,  # noqa: F811
                                                             monkeypatch, text):
@@ -687,7 +761,7 @@ def test_a_read_left_waiting_for_a_worker_isnt_made_once_its_chat_is_left(frame,
     assert last.reads and not readers[records[-2].cli_session_id].reads
 
 
-@pytest.mark.parametrize("member, workers", [("muse", "muse"), ("codex", "hub")])
+@pytest.mark.parametrize("member, workers", [("muse", MUSE_WORKER), ("codex", "hub")])
 def test_an_agent_conversation_is_read_where_its_members_are(frame, stuck, readers, member, workers):  # noqa: F811
     """Opening one reads its members' chats, so a Muse Code member's request
     would hold a shared worker under the conversation's own provider."""
@@ -702,7 +776,7 @@ def test_an_agent_conversation_is_read_where_its_members_are(frame, stuck, reade
     assert reader.worker.startswith(workers)
 
 
-@pytest.mark.parametrize("provider, workers", [("muse", "muse"), ("claude", "hub")])
+@pytest.mark.parametrize("provider, workers", [("muse", MUSE_WORKER), ("claude", "hub")])
 def test_expresss_whole_reply_is_read_on_its_providers_workers(frame, stuck, monkeypatch,  # noqa: F811
                                                                 provider, workers):
     read_on = []
@@ -739,7 +813,7 @@ def properties_of(frame, stuck, monkeypatch):  # noqa: F811
 
     def facts(info):
         workers[info.key] = threading.current_thread().name
-        if info.provider == "muse":
+        if info.provider in ("muse", "codex"):
             stuck.answer.wait(20)
         return None, "", 0
     monkeypatch.setattr(frame.sessions, "open_reader_with_facts", facts)
@@ -775,6 +849,21 @@ def test_another_chats_properties_open_while_a_muse_chats_are_stuck(frame, stuck
     assert fake_env.pump(lambda: properties_of.opened[2:] == ["Properties of Synthetic 1"])
 
 
+def test_properties_hold_one_shared_worker_for_each_provider(frame, stuck, heard, properties_of):  # noqa: F811
+    """Three Codex chats' while Codex was stuck held all three, which the
+    session list and every other AI's chats need."""
+    chats = [OwnSession(f"019a84c2-a1f0-7e3b-9c1e-0000000002{n:02d}", f"Codex {n}", r"C:\work",
+                        provider="codex", started=True).to_info() for n in range(3)]
+    for info in chats:
+        properties_of.press(info)
+    assert fake_env.pump(lambda: properties_of.workers)
+    assert shared_worker_is_free(frame)
+    assert list(properties_of.workers) == [chats[0].key]
+    assert heard == ["Still reading the properties of Codex 0. Codex chats are read one at a time."] * 2
+    stuck.answer.set()
+    assert fake_env.pump(lambda: properties_of.opened == ["Properties of Codex 0"])
+
+
 def test_alt_enter_again_on_a_chat_still_being_read_says_so(frame, stuck, heard, properties_of):  # noqa: F811
     info = muse_chats(frame, 1)[0].to_info()
     properties_of.press(info)
@@ -793,7 +882,7 @@ def test_properties_read_a_muse_chat_on_muse_codes_workers(frame, stuck, propert
     info = muse_chats(frame, 1)[0].to_info()
     properties_of.press(info)
     assert fake_env.pump(lambda: properties_of.workers)
-    assert properties_of.workers[info.key].startswith("muse")
+    assert properties_of.workers[info.key].startswith(MUSE_WORKER)
 
 
 @pytest.fixture
@@ -810,7 +899,7 @@ def test_a_steer_goes_on_muse_codes_workers(frame, stuck, running, monkeypatch):
     frame.reply_text.SetValue("Synthetic change of plan.")
     frame.on_steer()
     assert fake_env.pump(lambda: stuck.asked == ["steer"])
-    assert stuck.workers["steer"].startswith("muse")
+    assert stuck.workers["steer"].startswith(MUSE_WORKER)
 
 
 def test_a_queued_message_steered_goes_on_muse_codes_workers(frame, stuck, running, monkeypatch):  # noqa: F811
@@ -820,7 +909,7 @@ def test_a_queued_message_steered_goes_on_muse_codes_workers(frame, stuck, runni
     monkeypatch.setattr(frame, "_muse_selected", lambda _info: (0, item))
     frame._steer_muse_queued(info)
     assert fake_env.pump(lambda: stuck.asked == ["steer"])
-    assert stuck.workers["steer"].startswith("muse")
+    assert stuck.workers["steer"].startswith(MUSE_WORKER)
 
 
 def test_export_session_reads_a_muse_chat_on_muse_codes_workers(frame, stuck, heard, monkeypatch,  # noqa: F811
@@ -854,7 +943,7 @@ def test_export_session_reads_a_muse_chat_on_muse_codes_workers(frame, stuck, he
     frame.on_export()
     assert fake_env.pump(lambda: heard[-1].startswith("Exported Synthetic 0, 1 message,"))
     assert "Synthetic reply." in target.read_text(encoding="utf-8")
-    assert len(read_on) == 1 and read_on[0].startswith("muse")
+    assert len(read_on) == 1 and read_on[0].startswith(MUSE_WORKER)
 
 
 def test_a_muse_chats_sub_agent_is_read_on_muse_codes_workers(frame, stuck, monkeypatch):  # noqa: F811
@@ -868,7 +957,7 @@ def test_a_muse_chats_sub_agent_is_read_on_muse_codes_workers(frame, stuck, monk
     monkeypatch.setattr(frame, "_subagent_read", lambda *a, **k: opened.append(a))
     frame._open_subagent(SimpleNamespace(readable=True, provider="muse", name="Synthetic sub-agent"))
     assert fake_env.pump(lambda: opened)
-    assert len(read_on) == 1 and read_on[0].startswith("muse")
+    assert len(read_on) == 1 and read_on[0].startswith(MUSE_WORKER)
 
 
 @pytest.mark.parametrize("case", CASES)

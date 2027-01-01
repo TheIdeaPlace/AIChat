@@ -213,14 +213,15 @@ a time: back in a chat whose old read is still running, it's read again once tha
 ends. What the old read found isn't shown, as it may be from before the newest
 reply: you landed on an older message, and the next read spoke that reply a second
 time. It's kept, and shown if the next read fails; the good read after that only
-says how many messages it added. The next read carries on with the old one's reader, so a
+says how many messages it added, and the reply of a turn that ended with the chat
+open (`_muse_turn_done`), which the turn's end leaves to the reader to say. The next read carries on with the old one's reader, so a
 compacted chat's raw log isn't read from the start again. That the old read failed
 is shown, unless another chat's read is running or you're to land on a message, as
 the next read can take as long again.
 
-Properties are read per chat, but one Muse Code chat at a time: each would hold one
-of Muse Code's three workers, and three would keep you from sending to or opening
-any of its chats.
+Properties are read one chat at a time for each provider: each holds a worker, and
+three chats of one that's stuck would hold all three, Muse Code's own or the shared
+ones.
 
 Stop's own workers mean it can run before a message sent just before it, which
 would then go with nothing left to stop it. So Stop first withdraws that chat's
