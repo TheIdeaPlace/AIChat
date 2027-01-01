@@ -52,7 +52,7 @@ def main():
     every = speech.steps()
     names = [s.name for s in every]
     a, b = names.index("Chat Options"), names.index("picker closed, back on Add Folder")
-    steps = every[:3] + every[a:b + 1] + every[b - 1:b + 1] * 2
+    steps = every[:b + 1]
     watch = Watch()
     watch.start()
     keys = []
