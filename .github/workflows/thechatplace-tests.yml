@@ -1,10 +1,10 @@
-# On this throwaway branch only: 0.7.1 bld01's installer over 0.7.0, back, by the updater, and fresh. Never merged.
+# On this throwaway branch only: 0.7.1 bld02's installer over 0.7.0, back, by the updater, and fresh. Never merged.
 name: The Chat Place tests
 on: workflow_dispatch
 permissions: {contents: read, actions: read}
 jobs:
   installer:
-    name: bld01 over 0.7.0, back, and fresh
+    name: bld02 over 0.7.0, back, and fresh
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -12,7 +12,7 @@ jobs:
       - shell: pwsh
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          gh run download 53108730634 -n thechatplace-windows-0.7.1-bld01-unsigned -D new
+          gh run download 53196697400 -n thechatplace-windows-0.7.1-bld02-unsigned -D new
           gh release download v0.7.0 -p 'TheChatPlace-windows-Setup.exe' -D old
           Get-ChildItem new -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length) $((Get-FileHash $_.FullName).Hash)" }
           ./tools/install-check.ps1

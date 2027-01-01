@@ -53,37 +53,37 @@ function Uninstall {
   Write-Host "uninstall exit $($p.ExitCode)"
 }
 $new = (Get-ChildItem new -Filter '*Setup.exe' -Recurse).FullName
-$pkg = (Get-ChildItem new -Filter '*bld01*-full.nupkg' -Recurse).FullName
+$pkg = (Get-ChildItem new -Filter '*bld02*-full.nupkg' -Recurse).FullName
 $old = (Resolve-Path old\TheChatPlace-windows-Setup.exe).Path
 Write-Host "new: $new`npackage: $pkg"
-$is7 = '0.7.1*bld01*exit 0'
+$is7 = '0.7.1*bld02*exit 0'
 
-Write-Host '== A. 0.7.0 installed, then bld01 over it, then 0.7.0 again, then bld01 again'
+Write-Host '== A. 0.7.0 installed, then bld02 over it, then 0.7.0 again, then bld02 again'
 Seed
 Setup $old
 $v = Version; Check '0.7.0 is installed' ($v -like '0.7.0*') $v
 $r = Run-App; Check '0.7.0 opens' ($r -like 'True*') $r
 Kept 'After 0.7.0 ran'
 Setup $new
-$v = Version; Check 'bld01 replaced it' ($v -like $is7) $v
-$r = Run-App; Check 'bld01 opens' ($r -like 'True*') $r
+$v = Version; Check 'bld02 replaced it' ($v -like $is7) $v
+$r = Run-App; Check 'bld02 opens' ($r -like 'True*') $r
 Kept 'After the upgrade'
 $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
 $s | Add-Member -Force muse_enabled $true; $s | Add-Member -Force codex_remember_model $true
 $s | ConvertTo-Json -Depth 9 | Set-Content "$data\speech.json" -Encoding utf8NoBOM
-$r = Run-App; Check 'bld01 opens with Muse Code turned on and not installed' ($r -like 'True*') $r
+$r = Run-App; Check 'bld02 opens with Muse Code turned on and not installed' ($r -like 'True*') $r
 Kept 'With Muse Code on'
 $e = Uninstall-Entries; Check 'one entry in Installed apps' ($e.Count -eq 1) (($e | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" }) -join '; ')
 $went = $true; try { Setup $old } catch { $went = $false; Write-Host "$_"; Get-Process *ChatPlace*Setup* -ErrorAction SilentlyContinue | Stop-Process -Force }
-$v = Version; Check "0.7.0's installer over bld01 puts 0.7.0 back" ($v -like '0.7.0*') $v
-if ($v -notlike '0.7.0*') { Uninstall; Setup $old; $v = Version; Check 'uninstalling bld01 first, then 0.7.0 is back' ($v -like '0.7.0*') $v }
-$r = Run-App; Check '0.7.0 opens on what bld01 saved' ($r -like 'True*') $r
+$v = Version; Check "0.7.0's installer over bld02 puts 0.7.0 back" ($v -like '0.7.0*') $v
+if ($v -notlike '0.7.0*') { Uninstall; Setup $old; $v = Version; Check 'uninstalling bld02 first, then 0.7.0 is back' ($v -like '0.7.0*') $v }
+$r = Run-App; Check '0.7.0 opens on what bld02 saved' ($r -like 'True*') $r
 Kept 'Back in 0.7.0'
 Get-Content "$data\speech.json" -Raw | Write-Host
 Setup $new
-$v = Version; Check 'bld01 goes in once more' ($v -like $is7) $v
+$v = Version; Check 'bld02 goes in once more' ($v -like $is7) $v
 $r = Run-App; Check 'and opens' ($r -like 'True*') $r
-Kept 'Back in bld01'
+Kept 'Back in bld02'
 Uninstall
 Check 'uninstalled: the app is gone' (-not (Test-Path "$root\current\TheChatPlace.exe"))
 Kept 'After uninstalling'
@@ -95,15 +95,15 @@ New-Item -ItemType Directory -Force "$root\packages" | Out-Null
 Copy-Item $pkg "$root\packages"
 $p = Start-Process "$root\Update.exe" -ArgumentList 'apply', '--silent', '--norestart', '--package', "`"$root\packages\$(Split-Path $pkg -Leaf)`"" -PassThru
 [void]$p.WaitForExit(180000); Start-Sleep 3
-$v = Version; Check 'its updater put bld01 in' ($v -like $is7) $v
-$r = Run-App; Check 'bld01 opens after the update' ($r -like 'True*') $r
+$v = Version; Check 'its updater put bld02 in' ($v -like $is7) $v
+$r = Run-App; Check 'bld02 opens after the update' ($r -like 'True*') $r
 Kept 'After the update'
 Uninstall
 
-Write-Host '== C. bld01 on a PC that never had it'
+Write-Host '== C. bld02 on a PC that never had it'
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 Setup $new
-$v = Version; Check 'bld01 is installed' ($v -like $is7) $v
+$v = Version; Check 'bld02 is installed' ($v -like $is7) $v
 $r = Run-App; Check 'it opens with nothing saved before' ($r -like 'True*') $r
 Uninstall
 Get-Content "$env:LOCALAPPDATA\TheChatPlace\velopack.log", "$env:TEMP\velopack*.log" -Tail 25 -ErrorAction SilentlyContinue
