@@ -108,6 +108,8 @@ def world(tmp_path, monkeypatch, app):
     # Background work runs at once; monitoring is tested in test_muse_ui.
     monkeypatch.setattr(frame._pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame._image_pool, "submit", lambda fn, *a, **k: fn(*a, **k))
+    for pool in (frame._muse_pool, frame._muse_stop_pool):
+        monkeypatch.setattr(pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
     yield w
@@ -1804,6 +1806,7 @@ def test_compact_sent_on_from_another_chat_is_done_not_sent(world, monkeypatch):
     typed = world.frame._typed_elsewhere(world.owned, "/compact\nSynthetic rest")
     assert typed.message is None and done == [world.owned.key]
     assert world.frame.reply_text.GetValue() == "Synthetic rest\n\nSynthetic draft"
+    assert world.frame.reply_text.GetInsertionPoint() == world.frame.reply_text.GetLastPosition()  # at the end, to type on
 
 
 def test_compact_typed_in_express_is_done_and_the_rest_stays_there(world, monkeypatch):

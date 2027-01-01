@@ -374,7 +374,8 @@ def close_frame(window, delete: bool = True) -> None:
     cleanup = window._provider_cleanup  # _close_providers starts it
     on_close_ran = window._closing and cleanup is not None  # set past every question
     try:
-        window._pool.shutdown(wait=True)
+        for pool in (window._pool, window._muse_pool, window._muse_stop_pool):
+            pool.shutdown(wait=True)
         if not window:  # already deleted: nothing of it is left to close
             return
         app = wx.GetApp()
