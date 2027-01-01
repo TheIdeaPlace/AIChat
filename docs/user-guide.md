@@ -1729,6 +1729,20 @@ appear in the desktop app. If Claude starts something in the background, such as
 wait for GitHub checks, the chat keeps running while it does, and Claude carries on by itself
 when it finishes (see Replying).
 
+### Claude chats that aren't listed
+
+The Chat Place lists the Claude chats saved on the computer it's running on. These are kept
+somewhere else, so they aren't listed, even when the Claude desktop app, claude.ai or your phone
+shows them:
+
+- **Ordinary Claude chats**, from the desktop app's Chat tab, claude.ai or your phone. They're on
+  Anthropic's servers.
+- **Code sessions that run in the cloud.** They run on Anthropic's computers.
+- **Sessions running on another computer** that you reach through Remote Control, such as one
+  started with `claude remote-control` on a Mac and opened in the desktop app on a Linux PC.
+
+Open these in the desktop app, on claude.ai or in the Claude app on your phone.
+
 ### Session commands in Claude chats
 
 Commands and skills that manage your sessions, such as `/wrap`, work in Claude chats started
@@ -4639,6 +4653,10 @@ Place's turns.
 native `claude` program. An old npm install of Claude Code runs as a script, and isn't used.
 Install Claude Code with its native installer (see Before you start), or choose Tools, Sign In,
 Claude Code, which offers to install it.
+
+**A Claude chat I can see in the desktop app or on my phone isn't in the list.** It may not be
+saved on this computer: see "Claude chats that aren't listed". If it ran on this computer, press
+F5 to refresh the list, and check that Filter Sessions (Ctrl+Shift+V) isn't leaving it out.
 
 **I'm not sure Claude Code is signed in.** Choose Tools, Sign In, Claude Code. It says whether
 Claude Code is signed in, and offers to sign you in if not. If it says Claude Code is too old to
