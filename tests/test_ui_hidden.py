@@ -18187,6 +18187,51 @@ def test_a_new_copilot_chat_is_started_sent_to_and_kept_in_its_own_file(frame, e
         runtime.close()
 
 
+def test_new_copilot_auto_is_enabled_before_its_first_message(frame, env, monkeypatch):
+    from thechatplace.providers import copilot_folder, copilot_runtime
+    from thechatplace.providers.copilot_runtime import AGENT_MODE
+    runtime, folder = _copilot_window(frame, env, monkeypatch)
+    monkeypatch.setattr(copilot_runtime, "copilot_managed", lambda: False)
+    monkeypatch.setattr(copilot_folder, "folder_too_broad", lambda _folder: False)
+    try:
+        frame._create_codex_owned(folder, "Auto Copilot", "Start safely", provider="copilot",
+                                  copilot_mode=AGENT_MODE, copilot_auto=True)
+        assert pump(lambda: _copilot_state(frame) is not None
+                    and _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
+        state = runtime.snapshot(frame._open.cli_session_id)
+        assert state.auto
+        assert _received_prompts(env) == ["Start safely"]
+    finally:
+        runtime.close()
+
+
+def test_new_copilot_auto_failure_keeps_first_message_unsent(frame, env, monkeypatch):
+    from thechatplace.providers import copilot_folder, copilot_runtime
+    from thechatplace.providers.copilot_runtime import AGENT_MODE
+    runtime, folder = _copilot_window(frame, env, monkeypatch)
+    monkeypatch.setattr(copilot_runtime, "copilot_managed", lambda: False)
+    monkeypatch.setattr(copilot_folder, "folder_too_broad", lambda _folder: False)
+    owned_action = frame.sessions.owned_action
+
+    def fail_auto(action, record, *args):
+        if action == "set_auto":
+            raise ValueError("the policy changed before Auto could be enabled")
+        return owned_action(action, record, *args)
+
+    monkeypatch.setattr(frame.sessions, "owned_action", fail_auto)
+    try:
+        frame._create_codex_owned(folder, "Auto refused", "Do not send me yet",
+                                  provider="copilot", copilot_mode=AGENT_MODE,
+                                  copilot_auto=True)
+        assert pump(lambda: frame._open is not None and frame._open.provider == "copilot"
+                    and "Auto couldn't be enabled" in " ".join(env["feedback"]),
+                    timeout=COPILOT_WAIT)
+        assert _received_prompts(env) == []
+        assert frame.reply_text.GetValue() == "Do not send me yet"
+    finally:
+        runtime.close()
+
+
 def test_nothing_to_answer_in_an_owned_copilot_chat_points_to_the_reply_box(frame, env,
                                                                             monkeypatch):
     """Copilot's finished turn left no request: Answer says where a reply
@@ -18579,14 +18624,17 @@ def test_new_session_offers_copilot_with_its_own_note(frame):
         assert dialog.provider() == "copilot"
         assert dialog.note.GetValue() == COPILOT_NOTE
         assert not dialog.model.IsEnabled()
-        # Agent or plan mode (#352): agent unless plan is chosen.
-        assert dialog.mode.IsEnabled() and dialog.mode.GetCount() == 2
+        # Agent, plan or guarded Auto; agent unless another is chosen.
+        assert dialog.mode.IsEnabled() and dialog.mode.GetCount() == 3
         _folder, _title, _mode, _message, model = dialog.values()
         from thechatplace.providers.copilot_runtime import AGENT_MODE, PLAN_MODE
+        from thechatplace.ui.dialogs import COPILOT_AUTO
         # Agent is asked for too: Copilot's own default needn't be (#424).
         assert model == "" and dialog.effort() == "" and dialog.copilot_mode() == AGENT_MODE
         dialog.mode.SetSelection(1)
         assert dialog.copilot_mode() == PLAN_MODE
+        dialog.mode.SetSelection(2)
+        assert dialog.copilot_mode() == COPILOT_AUTO
         dialog.provider_choice.SetSelection(0)  # back to Claude: its controls return
         dialog._on_provider()
         assert dialog.model.IsEnabled() and dialog.note.GetValue() != COPILOT_NOTE
@@ -18784,8 +18832,8 @@ def test_continue_here_on_a_copilot_chat_makes_a_copy_with_its_history(frame, en
                               providers=("copilot",), provider="copilot")
     try:
         assert dialog.note.GetValue().startswith(COPILOT_CONTINUE_NOTE)
-        # The copy can start in plan mode too (#424).
-        assert dialog.mode.IsEnabled() and dialog.mode.GetCount() == 2
+        # The copy can start in plan mode or guarded Auto too.
+        assert dialog.mode.IsEnabled() and dialog.mode.GetCount() == 3
     finally:
         dialog.Destroy()
     from thechatplace.providers.copilot_runtime import PLAN_MODE
@@ -18825,7 +18873,7 @@ def test_new_session_offers_the_models_copilot_last_offered(frame):
     dialog = NewSessionDialog(frame, "C:/w", providers=("claude", "copilot"), provider="copilot",
                               copilot_models=offered)
     try:
-        # Model and Permission mode (agent or plan, #424) are both chosen.
+        # Model and Permission mode (agent, plan or Auto) are both chosen.
         assert dialog.model.IsEnabled() and dialog.mode.IsEnabled()
         assert list(dialog.model.GetStrings()) == ["Copilot's configured model", "Auto (1x)",
                                                    "GPT Mini (0.33x)"]
@@ -18922,6 +18970,29 @@ def test_auto_in_a_copilot_chat_comes_with_a_warning(frame, env, monkeypatch):
     assert warned == []
     pump(lambda: not getattr(frame, "_copilot_mode_pending", set()))
     frame._codex_states.clear()
+
+
+def test_new_copilot_auto_requires_an_allowed_scope_and_confirmation(frame, monkeypatch):
+    from thechatplace.providers import copilot_folder, copilot_runtime
+    from thechatplace.ui import codex_chats
+    monkeypatch.setattr(copilot_folder, "folder_too_broad", lambda _folder: False)
+    monkeypatch.setattr(copilot_runtime, "copilot_managed", lambda: True)
+    asked = []
+    monkeypatch.setattr(codex_chats.wx, "MessageBox", lambda *args, **kwargs: asked.append(args))
+    assert frame._confirm_copilot_auto_start("C:/w") == copilot_runtime.MANAGED
+    assert asked == []
+
+    monkeypatch.setattr(copilot_runtime, "copilot_managed", lambda: False)
+    monkeypatch.setattr(copilot_folder, "folder_too_broad", lambda _folder: True)
+    assert frame._confirm_copilot_auto_start("C:/w") == copilot_runtime.TOO_BROAD
+    assert asked == []
+
+    monkeypatch.setattr(copilot_folder, "folder_too_broad", lambda _folder: False)
+    styles = []
+    monkeypatch.setattr(codex_chats.wx, "MessageBox",
+                        lambda _text, _title, style, _parent: styles.append(style) or wx.NO)
+    assert frame._confirm_copilot_auto_start("C:/w") == "Auto wasn't enabled."
+    assert styles and styles[0] & wx.NO_DEFAULT
 
 
 def test_a_failed_copilot_model_switch_is_said(frame, env, monkeypatch):

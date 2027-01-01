@@ -22,7 +22,7 @@ from ..claude_cli import describe_elapsed
 from .. import codex_long_messages, reply_costs
 from ..codex_diagnostics import record_failure, safe_reason
 from ..ui_text import answer_words, cut_line, key_name, with_stop_key, your_key
-from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
+from .dialogs import (COPILOT_AUTO, COPILOT_SESSION_MODES,
                       CodexPermissionDialog, QuestionDialog, codex_permission_prompt,
                       copilot_auto_warning, copilot_mode_name)
 from .permission_hosts import CODEX_MODES
@@ -269,9 +269,23 @@ class CodexChats(SoundHost, CodexExtras):
     def _load_codex_api_models(self, callback):
         self._codex_work(lambda: self.sessions.model_choices('codex-api'), callback)
 
+    def _confirm_copilot_auto_start(self, folder):
+        """Ask before Auto starts, refusing scopes where its policy won't run."""
+        from ..providers.copilot_folder import folder_too_broad
+        from ..providers.copilot_runtime import MANAGED, TOO_BROAD, copilot_managed
+        if copilot_managed():
+            return MANAGED
+        if folder_too_broad(folder):
+            return TOO_BROAD
+        answer = wx.MessageBox(copilot_auto_warning(folder), "Auto",
+                               wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
+        if answer != wx.YES:
+            return "Auto wasn't enabled."
+        return ""
+
     def _create_codex_owned(self, folder, title, message, source=None, model='', effort='', sandbox=None,
                             approval_policy=None, made=None, joint=False, provider='codex', approvals_reviewer=None,
-                            copilot_mode='', instructions=None, extra_roots=()):
+                            copilot_mode='', copilot_auto=False, instructions=None, extra_roots=()):
         """A new owned chat with a runtime provider (Codex's name is history:
         Copilot comes here too, #352). ``made(info, message)`` hears of the
         new chat (#378); with ``joint`` it sends the message, as an agent
@@ -281,6 +295,7 @@ class CodexChats(SoundHost, CodexExtras):
             # Copilot one is asked for agent mode, whatever else was (#424).
             from ..providers.copilot_runtime import AGENT_MODE
             copilot_mode = AGENT_MODE
+            copilot_auto = False
         options = {key: value for key, value in (('model', model), ('effort', effort),
                    ('sandbox', sandbox), ('approval_policy', approval_policy),
                    ('approvals_reviewer', approvals_reviewer), ('copilot_mode', copilot_mode))
@@ -339,16 +354,31 @@ class CodexChats(SoundHost, CodexExtras):
                 made(record.to_info(), message)
                 self._say_early_notice(provider, record, message)
                 return
-            self._codex_drafts[record.to_info().key] = message
-            self.open_session(record.to_info())
-            self.refresh_sessions()
-            if message:
-                self.reply_text.SetValue('')
-                self._codex_drafts.pop(record.to_info().key, None)
-                self._send_codex_owned(record, message)
-            if made is not None:
-                made(record.to_info(), message)
-            self._say_early_notice(provider, record, message)
+            def present(auto_error=None):
+                key = record.to_info().key
+                self._codex_drafts[key] = message
+                self.open_session(record.to_info())
+                self.refresh_sessions()
+                if auto_error:
+                    if message and self._open is not None and self._open.key == key:
+                        self.reply_text.SetValue(message)
+                    self._feedback(f"Auto couldn't be enabled, so the first message wasn't sent. "
+                                   f"{auto_error}")
+                elif message:
+                    self.reply_text.SetValue('')
+                    self._codex_drafts.pop(key, None)
+                    self._send_codex_owned(record, message)
+                if made is not None and not auto_error:
+                    made(record.to_info(), message)
+                self._say_early_notice(provider, record, message)
+
+            if copilot_auto:
+                def auto_enabled(result, error):
+                    present(result if error else "")
+                self._codex_work(
+                    lambda: self.sessions.owned_action('set_auto', record, True), auto_enabled)
+            else:
+                present()
         self._codex_work(create, done)
 
     def _say_early_notice(self, provider, record, message=''):
@@ -474,8 +504,9 @@ class CodexChats(SoundHost, CodexExtras):
         # Not offered where an organisation manages Copilot (#426): the
         # runtime refuses it there too.
         from ..providers.copilot_runtime import copilot_managed
-        offered = COPILOT_SESSION_MODES + (() if copilot_managed() and not auto_now
-                                           else ((COPILOT_AUTO, COPILOT_AUTO_LABEL),))
+        offered = (COPILOT_SESSION_MODES if not copilot_managed() or auto_now else
+                   tuple(choice for choice in COPILOT_SESSION_MODES
+                         if choice[0] != COPILOT_AUTO))
         # Blocked, or a mode Copilot reports that isn't offered, nothing is
         # marked "(now)", so _change_setting says it in the label.
         chosen = self._change_setting('Change Permission Mode', f'Mode for {info.title}:',

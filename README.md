@@ -1394,17 +1394,21 @@ Place won't send to Copilot:
 - with a message starting with `/`, since Copilot's commands include ones that turn off its
   questions.
 
-**Plan mode.** A Copilot chat started here is in Copilot's agent mode or its plan mode. In plan
-mode Copilot works out a plan and doesn't edit your files (it keeps the plan in its own session
-folder); it still asks before anything that needs your permission. Choose the mode in New Session or Continue Here (Permission mode),
-or switch a chat with **Change Permission Mode** (Ctrl+Shift+O), as Shift+Tab does in Copilot
-CLI. The chat's heading ends "plan mode" while it's in plan mode, and if Copilot switches modes
-by itself you hear it. If Copilot can't start a new chat in plan mode, or reopens a chat in
-another mode than the one you chose and won't switch it back, nothing is sent until you choose a
-mode with Change Permission Mode; either choice, the one it's in now too, then lets it send. A
-chat started for an agent conversation starts in agent mode. When Copilot says to switch out of
-plan mode to make the change, that's Change Permission Mode, then Agent. Copilot's autopilot mode, which stops
-it asking, is never offered, and a chat Copilot puts in it isn't sent to.
+**Permission mode.** A Copilot chat started here can be in agent mode, plan
+mode, or **Auto**. Plan mode works out a plan without editing your files; it
+still asks before anything that needs your permission. Auto is The Chat Place's
+guarded mode: after a warning, it answers for you only for reads and file
+changes inside the chat's folder that pass strict checks; other commands and
+out-of-folder or risky changes still ask. Auto can't be enabled for folders
+that are too broad or managed by your organization. In New Session and Continue
+Here, Auto is set before the first message; if it can't be enabled, that
+message isn't sent and stays available to you. Choose the mode there, or switch
+a chat with **Change Permission Mode** (Ctrl+Shift+O), as Shift+Tab does in
+Copilot CLI. The chat's heading names its current mode, and if Copilot switches
+modes by itself you hear it. A chat started for an agent conversation starts
+in agent mode. When Copilot says to switch out of plan mode to make a change,
+choose Change Permission Mode, then Agent. Copilot's own autopilot mode, which
+stops asking, is never offered.
 
 A Copilot chat started in Copilot CLI or another app can be carried on here with
 **Continue Here** (Ctrl+Shift+N). Copilot can't copy a chat, so the copy is a new Copilot chat of The Chat

@@ -6434,6 +6434,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog.Destroy()
         if forward is not None and forward.joint:
             billing = "subscription"  # agent conversations stay on it (#658)
+        copilot_auto = False
+        if provider == "copilot":
+            from .dialogs import COPILOT_AUTO
+            if copilot_mode == COPILOT_AUTO:
+                refusal = self._confirm_copilot_auto_start(folder)
+                if refusal:
+                    kept = (self._keep_first_message(message, "copilot") if message
+                            else "No Copilot chat was started.")
+                    self._feedback(f"{kept} {refusal}")
+                    return
+                from ..providers.copilot_runtime import AGENT_MODE
+                copilot_mode = AGENT_MODE
+                copilot_auto = True
         if worktree_said:
             # Queued, so the chat's own announcements don't cut it off.
             wx.CallAfter(self._feedback, worktree_said)
@@ -6454,7 +6467,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if provider == "copilot":
             self._create_codex_owned(folder, title, message, made=made, joint=joint,
-                                     provider="copilot", model=model, copilot_mode=copilot_mode)
+                                     provider="copilot", model=model, copilot_mode=copilot_mode,
+                                     copilot_auto=copilot_auto)
             return
         if not lookup.path:
             wx.MessageBox(lookup.problem, APP_NAME, wx.OK | wx.ICON_ERROR, self)
@@ -6835,8 +6849,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 copilot_mode = dialog.copilot_mode()
             finally:
                 dialog.Destroy()
+            copilot_auto = False
+            from .dialogs import COPILOT_AUTO
+            if copilot_mode == COPILOT_AUTO:
+                refusal = self._confirm_copilot_auto_start(info.cwd)
+                if refusal:
+                    kept = self._keep_first_message(message, "copilot") if message else \
+                        "No Copilot chat was started."
+                    self._feedback(f"{kept} {refusal}")
+                    return
+                from ..providers.copilot_runtime import AGENT_MODE
+                copilot_mode = AGENT_MODE
+                copilot_auto = True
             self._create_codex_owned(info.cwd, title, message, source=info, provider="copilot",
-                                     model=model, copilot_mode=copilot_mode)
+                                     model=model, copilot_mode=copilot_mode,
+                                     copilot_auto=copilot_auto)
             return
         if info.cowork:
             # Its transcript is in the session's own Claude Code home, where

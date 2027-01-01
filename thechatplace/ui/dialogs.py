@@ -375,15 +375,20 @@ START_REMOTE_LABEL = "The remote's main branch, fetched first"
 START_HERE_LABEL = "What the folder has checked out"
 
 
+COPILOT_AUTO = "auto"
+COPILOT_AUTO_LABEL = ("Auto: reads, and changes files, in the chat's folder without asking; "
+                      "asks before running anything else")
+
+
 def _copilot_session_modes():
     from ..providers.copilot_runtime import AGENT_MODE, PLAN_MODE
     return ((AGENT_MODE, "Agent: asks before running commands or changing files"),
-            (PLAN_MODE, "Plan: plans first and doesn't edit your files; asks before anything else"))
+            (PLAN_MODE, "Plan: plans first and doesn't edit your files; asks before anything else"),
+            (COPILOT_AUTO, COPILOT_AUTO_LABEL))
 
 
-#: The modes a Copilot chat can be in here (New Session, Change Permission
-#: Mode): Copilot's agent and plan modes, both of which ask before acting.
-#: Its autopilot mode, which doesn't, is never offered.
+#: Agent and plan are Copilot's modes. Auto is The Chat Place's stricter,
+#: folder-limited policy, enabled only after a warning and before the first send.
 COPILOT_SESSION_MODES = _copilot_session_modes()
 
 
@@ -391,16 +396,6 @@ def copilot_mode_name(mode: str) -> str:
     """A Copilot mode in words: "agent mode", "plan mode" or "another mode"."""
     from ..providers.copilot_runtime import AGENT_MODE, PLAN_MODE
     return {AGENT_MODE: "agent mode", PLAN_MODE: "plan mode"}.get(mode, "another mode")
-
-
-#: Change Permission Mode's third choice for a Copilot chat (copilot_folder,
-#: #426): not one of Copilot's modes, but agent mode with The Chat Place
-#: answering for you what only reads, or edits files, inside the chat's
-#: folder. Never offered in New Session: it comes with a warning, for a chat
-#: already open.
-COPILOT_AUTO = "auto"
-COPILOT_AUTO_LABEL = ("Auto: reads, and changes files, in the chat's folder without asking; "
-                      "asks before running anything else")
 
 
 def copilot_auto_warning(folder: str) -> str:
@@ -425,11 +420,11 @@ COPILOT_NOTE = ("Copilot uses your GitHub Copilot sign-in, and each message uses
                 "your Copilot plan. Model lists the models Copilot offered your last Copilot "
                 "chat here, each with the premium requests a message costs; Copilot's own "
                 "choice is first. Change Model, in Chat, Chat Settings, changes it later. "
-                "Effort is Copilot's "
-                "own. Permission mode chooses agent mode, which can change your files, or "
-                "plan mode, which plans first and doesn't edit them; Change Permission "
-                "Mode, in Chat, Chat Settings, switches it later. In both, Copilot asks before it runs a command or "
-                "changes a file: "
+                "Effort is Copilot's own. Permission mode chooses agent, plan, or Auto. Auto "
+                "needs a warning and only answers for checked reads and file changes inside "
+                "this folder; other actions still ask. Change Permission Mode, in Chat, Chat "
+                "Settings, switches it later. In agent and plan modes, Copilot asks before it "
+                "runs a command or changes a file: "
                 "each request appears in Answer, where you can allow it once or deny it. "
                 "The Chat Place won't send to Copilot in a folder whose Copilot hooks could act "
                 "without asking you.")
@@ -1402,8 +1397,7 @@ class NewSessionDialog(wx.Dialog):
         return folder, title, mode, message, model
 
     def copilot_mode(self) -> str:
-        """Copilot's mode to start in, agent or plan, asked for even when it's
-        agent: Copilot's own default needn't be (#424). "" for another provider."""
+        """Copilot's start choice: agent, plan, or The Chat Place's guarded Auto."""
         if self.provider() != "copilot":
             return ""
         index = max(self.mode.GetSelection(), 0)
@@ -1524,7 +1518,7 @@ class NewSessionDialog(wx.Dialog):
             found = self._set_model_entries(
                 [("", "Copilot's configured model")] + list(self._copilot_models), model)
             self.model.Enable(bool(self._copilot_models) or not found)
-            # Agent or plan mode; both ask before acting (copilot_runtime).
+            # Copilot modes and The Chat Place's folder-limited Auto choice.
             self.mode.Set([label for _value, label in self._copilot_modes])
             self.mode.SetSelection(min(mode_index, len(self._copilot_modes) - 1))
             self.mode.Enable(len(self._copilot_modes) > 1)
