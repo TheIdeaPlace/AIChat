@@ -22,9 +22,9 @@ app (none of this is documented, so every caller treats it as best effort):
 * The Chat Place's own files: ``%APPDATA%\\TheChatPlace\\``
 
 On a Mac the ``%APPDATA%`` folders are in ``~/Library/Application Support``,
-and on Linux in ``$XDG_CONFIG_HOME`` (``~/.config``). Anthropic makes no
-Claude desktop app for Linux, so there its folders are usually missing and
-the list has terminal sessions and The Chat Place's own.
+and on Linux in ``$XDG_CONFIG_HOME`` (``~/.config``). The desktop app's Linux
+beta writes the same ``claude-code-sessions`` layout there (checked with
+20.12914.0 on Ubuntu 26.04, #1025).
 """
 from __future__ import annotations
 
