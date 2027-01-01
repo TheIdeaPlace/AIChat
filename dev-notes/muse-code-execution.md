@@ -208,13 +208,15 @@ Workers weren't the whole of it. Only one chat is read at a time
 `_refresh_chat` now starts the next chat's read without waiting for a Muse Code
 chat you've left; what the old read ends with is dropped (`_left_reads`), and
 one still waiting for a worker isn't made. Each chat is still read one read at
-a time: back in a chat whose old read is still running, it's read again once
-that ends.
+a time: back in a chat whose old read is still running, what that ends with is
+shown, and then it's read again for anything newer.
 
 Stop's own workers mean it can run before a message sent just before it, which
 would then go with nothing left to stop it. So Stop first withdraws that chat's
 messages still waiting for a worker and gives them back
-(`_muse_withdraw_sends`); one a worker has begun is stopped as before.
+(`_muse_withdraw_sends`); one a worker has begun is stopped as before. Any Stop
+of the chat does this, as any gives back your queued messages there. An agent
+conversation being stopped takes its own back with its Stop.
 
 Still on the shared workers, as each holds one at most: Export Chats,
 which reads its chats in turn, and Muse Code's sign-in.

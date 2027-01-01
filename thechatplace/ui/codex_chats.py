@@ -2169,6 +2169,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
         not_sent = []  # refused before anything went: its file can go (#625)
         unsaved = []  # a Muse Code send that went, its state not saved (#701)
         behind = []  # a Muse Code message a running turn kept from going (#701)
+        withdrawn = []  # by a Stop, which says what this would have (#701)
+        taken = []  # and the agent conversation being stopped has the text
         cuts = self._muse_cut_short(key) if queues else 0
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
@@ -2196,6 +2198,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 self._muse_put(key, waited or self._muse_item(text, typed, attached), index=0)
             if behind and (waited is not None or self._muse_cut_short(key) != cuts):
                 pass  # still queued, or said already
+            elif taken:
+                pass
             elif error and not restore:
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
@@ -2208,7 +2212,11 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                     note = self._give_back_refused(key, typed, attached, text)
                 else:
                     note = self._give_back_maybe_sent(key, text, attached)
-                self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note + put_back)
+                words = (queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note + put_back
+                if withdrawn:
+                    withdrawn.append(words)
+                else:
+                    self._feedback(words)
             elif waited is not None:
                 self._sound(sound_events.QUEUED_SENT, key, on_its_own=True)
                 self._feedback(announce.sent_text(record.title, text, self.speech.announce, False,
@@ -2247,7 +2255,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 # One that went started a turn, which ends as one (#701).
                 self._poll_muse_owned(record, started=not error and not behind)
             self._update_send_state()
-            if on_result is not None:
+            if on_result is not None and not taken:
                 on_result(queued, error)
         # Rewind to Here's lock is the folder's, whichever AI asks (#468). Agent
         # conversations and relays use this mixin on windows without rewinding.
@@ -2302,10 +2310,23 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 raise
         job = self._codex_work(send, done, **muse_workers.workers(self, record))
         if record.provider == "muse" and job is not None:
-            def withdraw():
+            def withdraw(take_back):
                 not_sent.append(True)
-                done("Not sent, as the chat was stopped. It's back in the reply box." if restore
-                     else "The chat was stopped before it went", True)
+                withdrawn.append("")
+                if on_result is not None and take_back is not None:
+                    taken.append(True)
+                if not restore:
+                    reason = "The chat was stopped before it went"
+                elif self._open is not None and self._open.key == key:
+                    reason = ("Your message wasn't sent, as the chat was stopped. "
+                              "It's back in the reply box.")
+                else:  # from Express, or an agent conversation: which, and where
+                    reason = (f"Your message to {record.title} wasn't sent, as the chat was "
+                              "stopped. It's back in its reply box.")
+                done(reason, True)
+                if taken:
+                    take_back((text,))
+                return " ".join(words for words in withdrawn if words)
             self._muse_keep_send(key, job, withdraw)
 
     def _steer_codex_owned(self, record, text, index=None, attached=None, typed=None):
@@ -2414,31 +2435,39 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
         waiting messages that were its own, and returns the rest. ``yours``:
         your own Stop, which also stops a message of yours whose images are
         being readied; another's (an agent conversation's, a declined
-        question's) leaves it to go (#701)."""
+        question's) leaves that one to go (#701). Any Stop of a Muse Code chat
+        gives back what you have queued there, or waiting for a worker.
+        Returned to ``take_back``'s caller: what to say of those, when this
+        has nothing more to say."""
         # Stop has workers of its own, so it would come before a message still
         # waiting for one, and that message would then go (#701).
-        withdrawn = info.provider == "muse" and self._muse_withdraw_sends(info.key)
-        readied_note = ""
+        withdrawn = (self._muse_withdraw_sends(info.key, take_back)
+                     if info.provider == "muse" else None)
+        readied_note = f" {withdrawn}" if withdrawn else ""
         stop_readying = getattr(self, '_stop_readying', None) if yours else None
         if stop_readying is not None:
             running = self._turn_running(info)
             # Said with the turn's Stop when there's one, not over it (#701).
             waiting = info.provider == "muse" and bool(self._muse_waiting(info.key))
-            left_out = stop_readying(info.key, quiet=running or waiting)
+            left_out = stop_readying(info.key, quiet=running or waiting or bool(withdrawn))
             if left_out is not None:
-                if not running and not waiting:
+                if not running and not waiting and not withdrawn:
                     return  # only a message whose images were being readied
-                readied_note = (" Your message with images wasn't sent: it's back in the reply box."
-                                + left_out)
+                readied_note += (" Your message with images wasn't sent: it's back in the reply box."
+                                 + left_out)
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             if readied_note:
                 self._feedback(readied_note.strip())  # given back quietly (#701)
             return
-        if withdrawn and not self._turn_running(info) and not self._muse_waiting(info.key):
+        if (withdrawn is not None and not self._turn_running(info)
+                and not self._muse_waiting(info.key) and not self._codex_send_pending.get(info.key)):
+            # Only a message that hadn't gone: nothing to ask Muse Code to stop.
+            if take_back is not None:
+                return readied_note.strip()
             if readied_note:
                 self._feedback(readied_note.strip())
-            return  # only a message that hadn't gone, and it's been said
+            return
         name = provider_name(record.provider)
         # Stopped from Express, with no chat open: said by name.
         elsewhere = getattr(self, '_express_open', False) and take_back is None

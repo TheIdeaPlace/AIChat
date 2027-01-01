@@ -83,15 +83,16 @@ class MuseQueue:
             sends = self._muse_sends = {}
         sends[key] = [kept for kept in sends.get(key, ()) if not kept[0].done()] + [(job, withdraw)]
 
-    def _muse_withdraw_sends(self, key) -> bool:
+    def _muse_withdraw_sends(self, key, take_back=None):
         """Keep this chat's messages still waiting for a worker from going,
-        and give them back. Whether there were any. One a worker has begun
-        isn't withdrawn: Stop waits for it, and stops the turn it starts."""
+        and give them back: an agent conversation's to ``take_back(texts)``,
+        when that's what is stopping. What to say of them, or None when there
+        weren't any. One a worker has begun isn't withdrawn: Stop waits for
+        it, and stops the turn it starts."""
         waiting = [withdraw for job, withdraw in getattr(self, "_muse_sends", {}).pop(key, ())
                    if job.cancel()]
-        for withdraw in waiting:
-            withdraw()
-        return bool(waiting)
+        said = [withdraw(take_back) for withdraw in waiting]
+        return " ".join(words for words in said if words) if waiting else None
 
     def _muse_give_back_cut(self, record, item) -> None:
         """One refused after its chat was stopped, or its turn failed."""

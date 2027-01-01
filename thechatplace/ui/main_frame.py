@@ -637,8 +637,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: other read.
         self._muse_read: Optional[tuple] = None
         #: Load -> chat key of Muse Code reads still running when another
-        #: chat's was started without waiting for them: what they end with is
-        #: dropped, and until then their chat isn't read again.
+        #: chat's was started without waiting for them. Their chat isn't read
+        #: again until they end, and what they end with is shown only if
+        #: you're back in it.
         self._left_reads: dict = {}
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
@@ -3622,7 +3623,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._reader_busy = False
         self._chat_refresh_pending = False
         if info.key in self._left_reads.values():
-            return  # back in one still being read: read again once that ends
+            # Back in one still being read: that read is this load's, and
+            # it's read again after, for anything newer.
+            self._chat_refresh_pending = True
+            return
         generation = self._open_generation
         reader = self._reader
         self._reader_busy = True
@@ -3649,10 +3653,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         def work():
             active_reader = reader
-            if asks_muse and generation != self._open_generation:
-                # Left while it waited for a worker: not asked for (#701).
-                wx.CallAfter(self._missing_reader, generation)
-                return
+            if asks_muse:
+                now = self._open
+                if now is None or now.key != info.key:
+                    # Left while it waited for a worker: not asked for (#701).
+                    wx.CallAfter(self._missing_reader, generation, asked=False)
+                    return
             try:
                 active_reader = reader if reader is not None else self.sessions.open_reader(info)
                 if active_reader is None:
@@ -3678,19 +3684,29 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         muse_workers.pool_for(self, info).submit(work)
 
-    def _read_was_left(self, generation) -> bool:
-        """A read another chat's didn't wait for has ended: its result is
-        dropped, as ``_reader_busy`` is that other read's now. If you've come
-        back to its chat, that's read now."""
+    def _load_read(self, generation) -> Optional[int]:
+        """The load that a read begun for ``generation`` is for, now it has
+        ended: that one, or if another chat's didn't wait for it (#701), the
+        one you've come back to its chat with, or None when you haven't (its
+        result is dropped, as ``_reader_busy`` is that other read's now)."""
         key = self._left_reads.pop(generation, None)
         if key is None:
-            return False
-        if not self._gone() and self._open is not None and self._open.key == key:
-            self._refresh_chat()
-        return True
+            return generation
+        if self._gone() or self._open is None or self._open.key != key:
+            return None
+        # As if begun for this load, until its result is applied.
+        self._reader_busy, self._muse_read = True, (self._open_generation, key)
+        return self._open_generation
 
-    def _missing_reader(self, generation):
-        if self._read_was_left(generation):
+    def _missing_reader(self, generation, asked=True):
+        """``asked`` False: its chat had been left, so it wasn't read."""
+        generation = self._load_read(generation)
+        if generation is None:
+            return
+        if not asked and generation == self._open_generation:
+            # Left, and come back to before this was told.
+            self._reader_busy = False
+            self._refresh_chat()
             return
         if generation == self._open_generation and self._chat_arrival.hold(
                 lambda: self._missing_reader(generation)):
@@ -3712,7 +3728,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
 
     def _apply_reader_chat(self, generation, reader, *result, words=None):
-        if self._read_was_left(generation):
+        generation = self._load_read(generation)
+        if generation is None:
             return
         if generation == self._open_generation and self._chat_arrival.hold(
                 lambda: self._apply_reader_chat(generation, reader, *result, words=words)):

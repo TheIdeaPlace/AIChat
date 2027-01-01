@@ -7,6 +7,7 @@ and every other chat. Stop has workers of its own again, so it gets through
 when Muse Code's are all stuck. Synthetic only; no Muse Code runs.
 """
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -123,7 +124,9 @@ def test_stop_withdraws_a_message_still_waiting_for_a_worker(frame, stuck, heard
     frame._stop_codex_owned(record.to_info(), yours=True)
     assert frame._codex_drafts[record.to_info().key] == "Synthetic message."
     assert not frame._codex_send_pending
-    assert heard == ["Not sent, as the chat was stopped. It's back in the reply box."]
+    # Not the chat on screen (Express): which one, and whose reply box.
+    assert heard == ["Your message to Synthetic 0 wasn't sent, as the chat was stopped. "
+                     "It's back in its reply box."]
     let_muse_code_answer(frame, stuck)
     assert stuck.sent == [] and stuck.stopped == []
     frame._send_codex_owned(record, "Synthetic message.")  # and it can be sent again
@@ -153,6 +156,96 @@ def test_stop_withdraws_an_agent_conversations_message_too(frame, stuck, heard):
     frame._stop_codex_owned(record.to_info())
     assert results == [("The chat was stopped before it went", True)]
     assert record.to_info().key not in frame._codex_drafts
+    let_muse_code_answer(frame, stuck)
+    assert stuck.sent == []
+
+
+def test_a_withdrawn_message_of_the_open_chat_is_in_the_reply_box(frame, stuck, heard):  # noqa: F811
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    frame._open = record.to_info()
+    frame._send_codex_owned(record, "Synthetic message.")
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert frame.reply_text.GetValue() == "Synthetic message."
+    assert heard == ["Your message wasn't sent, as the chat was stopped. It's back in the reply box."]
+
+
+def test_a_withdrawn_message_is_said_with_one_whose_images_were_being_readied(  # noqa: F811
+        frame, stuck, heard, monkeypatch):
+    """Stop ended at the second, and never said the first had come back."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    frame._send_codex_owned(record, "Synthetic message.")
+    quiet = []
+    monkeypatch.setattr(frame, "_stop_readying", lambda key, quiet=False: quiet_was(quiet))
+
+    def quiet_was(value):
+        quiet.append(value)
+        return ""
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert quiet == [True]  # said here, once
+    assert heard == ["Your message to Synthetic 0 wasn't sent, as the chat was stopped. It's back in "
+                     "its reply box. Your message with images wasn't sent: it's back in the reply box."]
+
+
+def test_stop_reaches_your_message_when_only_another_was_withdrawn(frame, stuck, heard):  # noqa: F811
+    """Yours has gone to a worker, and no check has seen its turn yet: the
+    agent conversation's behind it is withdrawn, and yours still stopped."""
+    record, *others = muse_chats(frame, 3)
+    frame._send_codex_owned(record, "Yours.")
+    for other in others:
+        frame._prepare_runtime_chat(other.to_info())
+    assert fake_env.pump(lambda: len(stuck.asked) == 3)
+    results = []
+    frame._send_codex_owned(record, "Theirs.", announce_send=False, restore=False,
+                            on_result=lambda reason, error: results.append(error))
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert results == [True]
+    assert fake_env.pump(lambda: stuck.stopped == [record.cli_session_id])
+
+
+@pytest.fixture
+def conversation(frame, stuck, monkeypatch):  # noqa: F811
+    """An agent conversation whose Muse Code member is ``record``, its
+    workers all stuck; ``copied``: what went to the clipboard."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    made = agents.new_conversation("Synthetic conversation", [
+        agents.Member("claude", "c1", "Claude"),
+        agents.Member("muse", record.cli_session_id, "Muse Code")])
+    frame.agents.add(made)
+    copied = []
+    monkeypatch.setattr(frame, "_copy_text", lambda text: copied.append(text) or True)
+    return SimpleNamespace(made=made, record=record, copied=copied,
+                           info=agents.rows([], [made])[0])
+
+
+def test_stopping_an_agent_conversation_takes_its_waiting_message_back(frame, stuck, heard,  # noqa: F811
+                                                                        conversation):
+    """Said once, with the Stop, as a Claude member's is: it isn't a send
+    that failed, and the clipboard is left alone."""
+    made = conversation.made
+    frame._agent_send_codex(made.conversation_id, 1, conversation.record, "Synthetic hand-off.")
+    frame._agent_stop(conversation.info)
+    assert conversation.copied == []
+    assert [note.text for note in frame.agents.get(made.conversation_id).notes] == ["Stopped Muse Code."]
+    assert frame._codex_drafts[conversation.info.key] == "Synthetic hand-off."
+    assert heard == ["Synthetic conversation: Stopping Muse Code. The relay is stopped. "
+                     "A message that hadn't gone yet is back in its reply box."]
+    let_muse_code_answer(frame, stuck)
+    assert stuck.sent == []
+
+
+def test_stopping_an_agent_conversation_says_your_own_message_is_back_too(frame, stuck, heard,  # noqa: F811
+                                                                           conversation):
+    """Any Stop of a Muse Code chat gives back what you have waiting there;
+    where it is, is said with the conversation's Stop, not talked over by it."""
+    frame._send_codex_owned(conversation.record, "Yours.")
+    frame._agent_stop(conversation.info)
+    assert frame._codex_drafts[conversation.record.to_info().key] == "Yours."
+    assert heard == ["Synthetic conversation: Stopping Muse Code. The relay is stopped. "
+                     "Your message to Synthetic 0 wasn't sent, as the chat was stopped. "
+                     "It's back in its reply box."]
     let_muse_code_answer(frame, stuck)
     assert stuck.sent == []
 
@@ -266,11 +359,39 @@ def test_going_back_to_a_stuck_chat_waits_for_the_read_it_has(frame, stuck, read
         frame.open_session(record.to_info())
         fake_env.pump(lambda: reader.reads > 1, timeout=0.3)
     assert reader.reads == 1
-    stuck.answer.set()
-    assert fake_env.pump(lambda: reader.reads == 2)
-    if error is None:
-        assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
+    # What it ends with is shown at once: the next read, for anything newer,
+    # can take as long again.
+    reader.wait = again = threading.Event()
+    try:
+        stuck.answer.set()
+        if error is None:
+            assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
+        else:
+            assert fake_env.pump(lambda: frame._chat_loaded and not frame._history_known)
+            assert "Couldn't load this Muse Code chat" in frame.chat_list.GetString(0)
+        assert fake_env.pump(lambda: reader.reads == 2)
+    finally:
+        again.set()
     assert fake_env.pump(lambda: not frame._reader_busy)
+
+
+def test_back_in_a_chat_whose_read_waits_for_a_worker_it_keeps_its_place(frame, stuck, readers):  # noqa: F811
+    """It was skipped as its chat had been left, and asked for again behind
+    everything else waiting."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    reader = readers[record.cli_session_id] = Reader("Muse Code's reply")
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    frame.open_session(claude)
+    assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+    frame.open_session(record.to_info())
+    stuck.answer.set()
+    deadline = time.monotonic() + 3
+    while not reader.reads and time.monotonic() < deadline:
+        time.sleep(0.01)  # the window does nothing meanwhile: no new read is asked for
+    assert reader.reads == 1
+    assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
 
 
 def test_a_read_left_waiting_for_a_worker_isnt_made_once_its_chat_is_left(frame, stuck, readers):  # noqa: F811
