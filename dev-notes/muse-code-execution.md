@@ -213,7 +213,7 @@ a time: back in a chat whose old read is still running, it's read again once tha
 ends. What the old read found isn't shown, as it may be from before the newest
 reply: you landed on an older message, and the next read spoke that reply a second
 time. It's kept, and shown if the next read fails; the good read after that only
-says how many messages it added, and the reply of a turn that ended with the chat
+says how many messages it added, and the reply of a turn that finished with the chat
 open (`_muse_turn_done`), which the turn's end leaves to the reader to say. The next read carries on with the old one's reader, so a
 compacted chat's raw log isn't read from the start again. That the old read failed
 is shown, unless another chat's read is running or you're to land on a message, as

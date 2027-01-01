@@ -4855,7 +4855,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"Still reading the properties of {first.title}. "
                            f"{provider_name(info.provider)} chats are read one at a time.")
             return
-        self._properties_busy[info.key] = info
+        key = info.key  # kept: Claude can give the open chat another as it starts
+        self._properties_busy[key] = info
         # Read here, on the window's thread, where the store is kept.
         copied_from = (subagents.source_transcripts(self.store, info)
                        if info.provider == "claude" else [])
@@ -4882,16 +4883,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 except Exception:  # noqa: BLE001 - Properties without them, not an error
                     branch_facts = []
             wx.CallAfter(self._session_properties_read, info, transcript, path, size, error,
-                         returning_to, subagent_count, branch_facts)
+                         returning_to, subagent_count, branch_facts, key)
 
         try:
             muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
-            self._properties_busy.pop(info.key, None)
+            self._properties_busy.pop(key, None)
 
     def _session_properties_read(self, info, transcript, path, size, error, returning_to,
-                                 subagent_count=None, branch_facts=()):
-        self._properties_busy.pop(info.key, None)
+                                 subagent_count=None, branch_facts=(), key=None):
+        self._properties_busy.pop(key or info.key, None)
         if self._gone() or self._closing:
             return
         if self._open_modal() is not None:

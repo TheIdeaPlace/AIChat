@@ -914,9 +914,11 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             self._say(f"{record.title}: Muse Code didn't get your last message. Send it again "
                       "if you still want it.", interrupt=False)
             return
-        if not quiet and _is_open(self, record):
+        if (not quiet and _is_open(self, record) and terminal not in ("failed", "cancelled")
+                and not _no_reply_of_its_own(update)):
             # Its reader says the reply, even one catching up after an
-            # outage, which is otherwise quiet (_apply_chat).
+            # outage, which is otherwise quiet (_apply_chat). Not for a turn
+            # that may have none: the newest would be an earlier one's.
             self._muse_turn_done = self._open_generation
         if terminal == "ended":
             # It ran, but Muse Code didn't say how it ended (its host was

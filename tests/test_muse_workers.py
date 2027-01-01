@@ -559,10 +559,10 @@ def test_the_read_after_that_isnt_read_out_as_new(frame, heard, back_in_slow_cha
     assert "Just come." in slow.spoken[0]
 
 
-def turn_ends(frame, slow, quiet=False):  # noqa: F811
+def turn_ends(frame, slow, quiet=False, stopped=False, **update):  # noqa: F811
     record = frame.store.get(slow.info.cli_session_id, provider="muse")
-    frame._muse_turn_ended_sounds(record, {"state": "completed", "terminal": "completed"},
-                                  slow.info.key, quiet, stopped=False)
+    frame._muse_turn_ended_sounds(record, {"state": "completed", "terminal": "completed", **update},
+                                  slow.info.key, quiet, stopped=stopped)
 
 
 def replies_said(slow):
@@ -590,6 +590,27 @@ def test_the_reply_of_a_turn_that_ended_during_an_outage_is_said(frame, heard, b
     fake_env.pump(lambda: False, timeout=0.3)
     assert len(replies_said(slow)) == 1 and "Newest reply." in replies_said(slow)[0]
     assert heard[-1] == "Synthetic 0: 2 more messages."
+
+
+@pytest.mark.parametrize("ending, said", [
+    ({"state": "failed", "terminal": "failed"}, False),
+    ({"terminal": "cancelled"}, False),
+    ({"terminal": "cancelled", "stopped": True}, False),
+    ({"terminal": "ended"}, False),
+    ({"terminal": "ended", "ran": True}, True)])
+def test_an_earlier_reply_isnt_said_for_a_turn_that_gave_none(frame, heard, back_in_slow_chat,  # noqa: F811
+                                                             ending, said):
+    """One you'd heard sounded like the answer to a turn that failed."""
+    slow = back_in_slow_chat
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    turn_ends(frame, slow, **ending)
+    slow.reader.text, slow.reader.error = ["First reply.", "Older reply.", "Heard reply."], None
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: heard[-1] == "Synthetic 0: 1 more message.")
+    fake_env.pump(lambda: False, timeout=0.3)
+    assert len(replies_said(slow)) == said
 
 
 @pytest.mark.parametrize("has_it", [False, True])
@@ -862,6 +883,21 @@ def test_properties_hold_one_shared_worker_for_each_provider(frame, stuck, heard
     assert heard == ["Still reading the properties of Codex 0. Codex chats are read one at a time."] * 2
     stuck.answer.set()
     assert fake_env.pump(lambda: properties_of.opened == ["Properties of Codex 0"])
+
+
+def test_a_chat_given_a_new_id_as_its_properties_are_read_holds_up_no_other(frame, stuck, heard,  # noqa: F811
+                                                                            properties_of):
+    """Claude can name a chat anew as it starts, on the open chat itself: its
+    mark was never cleared, and no other chat's Properties opened again."""
+    first, other = (record.to_info() for record in muse_chats(frame, 2))
+    properties_of.press(first)
+    assert fake_env.pump(lambda: properties_of.workers)
+    first.key = "muse:synthetic-new-id"
+    stuck.answer.set()
+    assert fake_env.pump(lambda: properties_of.opened == ["Properties of Synthetic 0"])
+    properties_of.press(other)
+    assert fake_env.pump(lambda: properties_of.opened[1:] == ["Properties of Synthetic 1"])
+    assert heard == [] and not frame._properties_busy
 
 
 def test_alt_enter_again_on_a_chat_still_being_read_says_so(frame, stuck, heard, properties_of):  # noqa: F811
