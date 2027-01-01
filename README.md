@@ -512,10 +512,13 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   terminal, or carry it on here with Continue Here; Open in Claude isn't offered, since the
   desktop app doesn't list it. Sessions run by scripts with `claude -p`, and those of the VS Code
   extension, aren't listed.
-- **Claude sessions that aren't listed.** The list has the sessions saved on the computer The Chat
-  Place is running on. It doesn't have ordinary Claude chats or Code sessions that run in the
-  cloud, which are on Anthropic's computers, or sessions running on another computer that you reach
-  through Remote Control (`claude remote-control`), even when the desktop app shows them.
+- **Claude sessions that aren't listed.** The Chat Place reads sessions from the computer it's
+  running on. These are kept somewhere else, so they aren't listed, even when the desktop app shows
+  them:
+  - Ordinary Claude chats.
+  - Code sessions that run in the cloud.
+  - Sessions running on another computer that you reach through Remote Control, such as ones started
+    there with `claude remote-control`.
 - **Continue Here** (Ctrl+Shift+N, or the Continue Here button after the reply box's note) carries a desktop
   app or terminal session on in The Chat Place, as a copy: a new Chat Place session in the same
   folder, with the whole conversation so far in its messages, that you reply to here. You type its
@@ -2805,8 +2808,8 @@ Everything it reads is on your own computer, so reading costs nothing.
 
 | What | Where |
 |---|---|
-| The desktop app's sessions | `%APPDATA%\Claude\claude-code-sessions\<id>\<org>\local_<id>.json` (on a Mac, `~/Library/Application Support/Claude/claude-code-sessions/<id>/<org>/local_<id>.json`): title, folder, last activity, archived, and sometimes a summary of the last turn that says whether it needs you. Archived sessions are left out. The Microsoft Store version of the desktop app keeps the same files in `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude-code-sessions`, or in `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\claude-code-sessions` if it hasn't moved them there yet. All of these places are read, and a session in more than one is read from the newer copy. |
-| The desktop app's Cowork sessions | `%APPDATA%\Claude\local-agent-mode-sessions\<id>\<org>\local_<id>.json` (on a Mac, `~/Library/Application Support/Claude/local-agent-mode-sessions/<id>/<org>/local_<id>.json`), and the same in the Store version's folders. The `local_<id>` folder beside each is that session's own Claude Code home: its conversation is in `.claude\projects\<folder>\<session>.jsonl` and its busy or idle file in `.claude\sessions`, not in `%USERPROFILE%\.claude` (on a Mac, `~/.claude`). Those paths are longer than Windows' usual 260-character limit, so on Windows they're read with the `\\?\` long-path form. |
+| The desktop app's sessions | `%APPDATA%\Claude\claude-code-sessions\<id>\<org>\local_<id>.json` (on a Mac, `~/Library/Application Support/Claude/claude-code-sessions/<id>/<org>/local_<id>.json`; on Linux, `~/.config/Claude/claude-code-sessions/<id>/<org>/local_<id>.json`): title, folder, last activity, archived, and sometimes a summary of the last turn that says whether it needs you. Archived sessions are left out. The Microsoft Store version of the desktop app keeps the same files in `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude-code-sessions`, or in `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\claude-code-sessions` if it hasn't moved them there yet. All of these places are read, and a session in more than one is read from the newer copy. |
+| The desktop app's Cowork sessions | `%APPDATA%\Claude\local-agent-mode-sessions\<id>\<org>\local_<id>.json` (on a Mac, `~/Library/Application Support/Claude/local-agent-mode-sessions/<id>/<org>/local_<id>.json`; on Linux, `~/.config/Claude/local-agent-mode-sessions/<id>/<org>/local_<id>.json`), and the same in the Store version's folders. The `local_<id>` folder beside each is that session's own Claude Code home: its conversation is in `.claude\projects\<folder>\<session>.jsonl` and its busy or idle file in `.claude\sessions`, not in `%USERPROFILE%\.claude` (on a Mac, `~/.claude`). Those paths are longer than Windows' usual 260-character limit, so on Windows they're read with the `\\?\` long-path form. |
 | Terminal sessions | Every `%USERPROFILE%\.claude\projects\<folder>\<session>.jsonl` (on a Mac, `~/.claude/projects/<folder>/<session>.jsonl`) that no desktop app or Chat Place session claims and whose records say Claude Code was started interactively (`"entrypoint": "cli"`, where `claude -p` writes `sdk-cli` and the desktop app `claude-desktop`). Its folder and title come from the transcript too. Each is read once, at its start and its last megabyte, and then only what's added to it. |
 | Whether a session is working | `%USERPROFILE%\.claude\sessions\<pid>.json` (on a Mac, `~/.claude/sessions/<pid>.json`), which says busy or idle while Claude Code runs it. Files whose process has gone are ignored. |
 | The conversation | `%USERPROFILE%\.claude\projects\<folder>\<session>.jsonl` (on a Mac, `~/.claude/projects/<folder>/<session>.jsonl`), where `<folder>` is the session's folder with every character that isn't a letter or digit turned into `-`. If it ever misses, the app searches all the project folders for the session id instead. |
