@@ -41,7 +41,7 @@ class Stuck:
                 return True  # asked on the window's thread; reads nothing
             if action == "stop":
                 self.stopped.append(record.cli_session_id)
-                return "cancelling"
+                return "cancelling" if record.cli_session_id in self.sent else "idle"
             self.asked.append(action)
             if action == "send":
                 self.sent.append(record.cli_session_id)
@@ -124,11 +124,15 @@ def test_stop_withdraws_a_message_still_waiting_for_a_worker(frame, stuck, heard
     frame._stop_codex_owned(record.to_info(), yours=True)
     assert frame._codex_drafts[record.to_info().key] == "Synthetic message."
     assert not frame._codex_send_pending
-    # Not the chat on screen (Express): which one, and whose reply box.
+    # Said at once, not once Muse Code answers the Stop. Not the chat on
+    # screen (Express): which one, and whose reply box.
     assert heard == ["Your message to Synthetic 0 wasn't sent, as the chat was stopped. "
                      "It's back in its reply box."]
+    # Asked all the same: a turn may have started that no check has seen.
+    assert fake_env.pump(lambda: heard[1:] == ["Nothing is running in Synthetic 0."])
+    assert stuck.stopped == [record.cli_session_id]
     let_muse_code_answer(frame, stuck)
-    assert stuck.sent == [] and stuck.stopped == []
+    assert stuck.sent == []
     frame._send_codex_owned(record, "Synthetic message.")  # and it can be sent again
     assert fake_env.pump(lambda: stuck.sent == [record.cli_session_id])
 
@@ -170,6 +174,21 @@ def test_a_withdrawn_message_of_the_open_chat_is_in_the_reply_box(frame, stuck, 
     assert heard == ["Your message wasn't sent, as the chat was stopped. It's back in the reply box."]
 
 
+def test_stop_reaches_a_turn_just_started_that_no_check_has_seen(frame, stuck, heard):  # noqa: F811
+    """Your first message went, so nothing is on its way, and the window still
+    has the chat as idle: your second was withdrawn, and the first's turn
+    ran on."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    stuck.sent.append(record.cli_session_id)  # the first, its turn running
+    frame._send_codex_owned(record, "Second.")
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert frame._codex_drafts[record.to_info().key] == "Second."
+    assert fake_env.pump(lambda: stuck.stopped == [record.cli_session_id])
+    assert fake_env.pump(lambda: heard[1:] == [
+        "Stop requested for Synthetic 0. Send again once it has stopped."])
+
+
 def test_a_withdrawn_message_is_said_with_one_whose_images_were_being_readied(  # noqa: F811
         frame, stuck, heard, monkeypatch):
     """Stop ended at the second, and never said the first had come back."""
@@ -184,7 +203,7 @@ def test_a_withdrawn_message_is_said_with_one_whose_images_were_being_readied(  
         return ""
     frame._stop_codex_owned(record.to_info(), yours=True)
     assert quiet == [True]  # said here, once
-    assert heard == ["Your message to Synthetic 0 wasn't sent, as the chat was stopped. It's back in "
+    assert heard[:1] == ["Your message to Synthetic 0 wasn't sent, as the chat was stopped. It's back in "
                      "its reply box. Your message with images wasn't sent: it's back in the reply box."]
 
 
@@ -232,8 +251,28 @@ def test_stopping_an_agent_conversation_takes_its_waiting_message_back(frame, st
     assert frame._codex_drafts[conversation.info.key] == "Synthetic hand-off."
     assert heard == ["Synthetic conversation: Stopping Muse Code. The relay is stopped. "
                      "A message that hadn't gone yet is back in its reply box."]
+    assert fake_env.pump(lambda: stuck.stopped == [conversation.record.cli_session_id])
     let_muse_code_answer(frame, stuck)
     assert stuck.sent == []
+
+
+def test_what_you_send_next_goes_to_the_agent_the_message_came_back_from(frame, stuck, heard,  # noqa: F811
+                                                                           conversation):
+    """Both were stopped. The text comes back without its @name, and went to
+    Claude, which had it already."""
+    frame.store.add(OwnSession("c1", "Synthetic Claude", r"C:\work", started=True))
+    made = frame.agents.get(conversation.made.conversation_id)
+    made.next_index = 0
+    frame.agents.put(made)
+    frame._runners["c1"] = SimpleNamespace(cancel=lambda: None)
+    try:
+        frame._agent_send_codex(made.conversation_id, 1, conversation.record, "For Muse Code.")
+        frame._agent_stop(conversation.info)
+    finally:
+        frame._runners.pop("c1", None)
+    assert heard[0].startswith("Synthetic conversation: Stopping Claude and Muse Code.")
+    assert frame._codex_drafts[conversation.info.key] == "For Muse Code."
+    assert frame.agents.get(made.conversation_id).next_index == 1
 
 
 def test_stopping_an_agent_conversation_says_your_own_message_is_back_too(frame, stuck, heard,  # noqa: F811
@@ -373,6 +412,63 @@ def test_going_back_to_a_stuck_chat_waits_for_the_read_it_has(frame, stuck, read
     finally:
         again.set()
     assert fake_env.pump(lambda: not frame._reader_busy)
+
+
+def test_back_in_a_chat_while_anothers_read_runs_its_still_read_once_at_a_time(  # noqa: F811
+        frame, stuck, readers):
+    """The old read's result was taken while the other chat's read ran, and
+    that one's end then let a second read of this chat start beside it."""
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader("Muse Code's reply", stuck.answer)
+    claude = claude_chat(frame, readers)
+    claudes, again = threading.Event(), threading.Event()
+    readers[claude.cli_session_id].wait = claudes
+    try:
+        frame.open_session(record.to_info())
+        assert fake_env.pump(lambda: reader.reads == 1)
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: readers[claude.cli_session_id].reads == 1)
+        frame.open_session(record.to_info())
+        reader.wait = again
+        stuck.answer.set()
+        fake_env.pump(lambda: reader.reads == 2, timeout=0.5)
+        claudes.set()
+        assert fake_env.pump(lambda: reader.reads == 2)
+        fake_env.pump(lambda: reader.reads > 2, timeout=0.5)
+        assert reader.reads == 2
+    finally:
+        claudes.set()
+        again.set()
+    assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
+
+
+@pytest.mark.parametrize("target", ["_select_on_load", "_land_on_load"])
+def test_the_old_read_doesnt_use_up_the_message_youre_to_land_on(frame, stuck, readers, target):  # noqa: F811
+    """Back from a search, a favorite or Express: a read that failed, or from
+    before that message, would leave the next with nowhere to land."""
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader(
+        "Muse Code's reply", stuck.answer, RuntimeError("Synthetic time limit."))
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: reader.reads == 1)
+    frame.open_session(claude)
+    assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+    frame.open_session(record.to_info())
+    key = record.to_info().key
+    wanted = (SimpleNamespace(key=key, message_key="k-Muse Code's reply", text="") if target == "_select_on_load"
+              else (key, "k-Muse Code's reply", 0))
+    setattr(frame, target, wanted)
+    reader.wait = again = threading.Event()
+    try:
+        stuck.answer.set()
+        assert fake_env.pump(lambda: reader.reads == 2)
+        assert getattr(frame, target) is wanted  # still there for the read that's fresh
+    finally:
+        setattr(frame, target, None)
+        reader.error = None
+        again.set()
+    assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
 
 
 def test_back_in_a_chat_whose_read_waits_for_a_worker_it_keeps_its_place(frame, stuck, readers):  # noqa: F811

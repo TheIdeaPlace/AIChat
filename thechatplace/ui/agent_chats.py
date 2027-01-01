@@ -1204,9 +1204,11 @@ class AgentChats:
         if conversation is None:
             return
         stopped, taken_back, stopped_at, notes = [], [], [], []
+        back_from = set()
 
         def take_back(index, texts):
             """Messages that hadn't gone to member ``index``."""
+            back_from.add(index)
             for text in texts:
                 if agents.SETUP_END in text:
                     # The setup never reached it: it goes again.
@@ -1271,6 +1273,9 @@ class AgentChats:
             # What you type next goes to the agent you stopped, not on past
             # it: its turn never finished (bug bash).
             conversation.next_index = stopped_at[0]
+        elif len(back_from) == 1:
+            # It comes back without its @name, so it goes to the same one.
+            conversation.next_index = next(iter(back_from))
         dropped = conversation.pending is not None
         conversation.pending = None
         self._agent_note(conversation, "Stopped." if not stopped

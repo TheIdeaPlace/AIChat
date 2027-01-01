@@ -639,7 +639,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: Load -> chat key of Muse Code reads still running when another
         #: chat's was started without waiting for them. Their chat isn't read
         #: again until they end, and what they end with is shown only if
-        #: you're back in it.
+        #: you're back in it (_load_read).
         self._left_reads: dict = {}
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
@@ -3623,8 +3623,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._reader_busy = False
         self._chat_refresh_pending = False
         if info.key in self._left_reads.values():
-            # Back in one still being read: that read is this load's, and
-            # it's read again after, for anything newer.
+            # Back in one still being read: what that ends with is shown if
+            # it can be, and it's read again after, for anything newer.
             self._chat_refresh_pending = True
             return
         generation = self._open_generation
@@ -3687,12 +3687,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _load_read(self, generation) -> Optional[int]:
         """The load that a read begun for ``generation`` is for, now it has
         ended: that one, or if another chat's didn't wait for it (#701), the
-        one you've come back to its chat with, or None when you haven't (its
-        result is dropped, as ``_reader_busy`` is that other read's now)."""
+        one you've come back to its chat with. None when its result isn't
+        used: you haven't; another read is still running, whose end is for
+        that one; or you're to land on a message it may not have."""
         key = self._left_reads.pop(generation, None)
         if key is None:
             return generation
         if self._gone() or self._open is None or self._open.key != key:
+            return None
+        if (self._reader_busy or self._select_on_load is not None
+                or self._land_on_load is not None):
+            self._refresh_chat()
             return None
         # As if begun for this load, until its result is applied.
         self._reader_busy, self._muse_read = True, (self._open_generation, key)

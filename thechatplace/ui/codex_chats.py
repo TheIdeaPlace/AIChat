@@ -2436,9 +2436,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
         your own Stop, which also stops a message of yours whose images are
         being readied; another's (an agent conversation's, a declined
         question's) leaves that one to go (#701). Any Stop of a Muse Code chat
-        gives back what you have queued there, or waiting for a worker.
-        Returned to ``take_back``'s caller: what to say of those, when this
-        has nothing more to say."""
+        gives back what you have queued there, or waiting for a worker; what
+        to say of the last is returned to ``take_back``'s caller."""
         # Stop has workers of its own, so it would come before a message still
         # waiting for one, and that message would then go (#701).
         withdrawn = (self._muse_withdraw_sends(info.key, take_back)
@@ -2449,9 +2448,9 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             running = self._turn_running(info)
             # Said with the turn's Stop when there's one, not over it (#701).
             waiting = info.provider == "muse" and bool(self._muse_waiting(info.key))
-            left_out = stop_readying(info.key, quiet=running or waiting or bool(withdrawn))
+            left_out = stop_readying(info.key, quiet=running or waiting or withdrawn is not None)
             if left_out is not None:
-                if not running and not waiting and not withdrawn:
+                if not running and not waiting and withdrawn is None:
                     return  # only a message whose images were being readied
                 readied_note += (" Your message with images wasn't sent: it's back in the reply box."
                                  + left_out)
@@ -2460,14 +2459,13 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             if readied_note:
                 self._feedback(readied_note.strip())  # given back quietly (#701)
             return
-        if (withdrawn is not None and not self._turn_running(info)
-                and not self._muse_waiting(info.key) and not self._codex_send_pending.get(info.key)):
-            # Only a message that hadn't gone: nothing to ask Muse Code to stop.
-            if take_back is not None:
-                return readied_note.strip()
-            if readied_note:
-                self._feedback(readied_note.strip())
-            return
+        given_back = ""
+        if withdrawn is not None:
+            # Said now, not once Muse Code answers. It's asked to stop all the
+            # same: a turn just started may not have been seen here yet.
+            given_back, readied_note = readied_note.strip(), ""
+            if take_back is None and given_back:
+                self._feedback(given_back)
         name = provider_name(record.provider)
         # Stopped from Express, with no chat open: said by name.
         elsewhere = getattr(self, '_express_open', False) and take_back is None
@@ -2585,6 +2583,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             # nothing, is taken to have cancelled.
             return False, (tuple(stopped) if isinstance(stopped, tuple) else ()), None
         self._codex_work(stop_or_recover, done, **muse_workers.workers(self, record, stop=True))
+        return given_back
 
     def _codex_watch_stop(self, key, name):
         """After a Codex Stop's "Stopping." (#915): if Codex hasn't ended the
