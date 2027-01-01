@@ -2501,8 +2501,8 @@ limits without opening a chat or sending a message. It is available when Codex i
 
   Never a session's title, folder or messages, a group's name, an account, a path, or an
   error's raw text. **Open on GitHub** copies the whole report and opens GitHub's new-issue
-  page with it filled in; **Copy Report** only copies it. Filing on GitHub needs access to the
-  repository; anyone else can Copy Report and email it to support@theideaplace.net.
+  page with it filled in; **Copy Report** only copies it. Filing on GitHub needs a GitHub
+  account; without one, Copy Report and email it to support@theideaplace.net.
 
 ## Install
 
