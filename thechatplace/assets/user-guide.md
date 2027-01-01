@@ -4811,8 +4811,8 @@ includes before it goes anywhere: version numbers and settings, whether Claude, 
 are turned on and signed in, on Windows whether Muse Code chats use Git's OpenSSL connection,
 their recent errors and how long ago they happened, and how many
 chats of each it lists. Never your chats' titles, folders or messages, or your account. It checks
-each sign-in first, which takes a moment. Open on GitHub files it; Copy Report copies it, to email to
-support@theideaplace.net.
+each sign-in first, which takes a moment. Open on GitHub files it, with your GitHub account; Copy
+Report copies it, to email to support@theideaplace.net.
 
 ## Good to know
 

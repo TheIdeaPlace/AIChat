@@ -6021,7 +6021,7 @@ class BugReportDialog(wx.Dialog):
                                         "What the report includes", min_height=90)
         outer.Add(self.included, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         outer.Add(WrappingText(self, (
-            "Open on GitHub needs access to the app's repository on GitHub. Without it, "
+            "Open on GitHub needs a GitHub account. Without one, "
             "use Copy Report and email the report to support@theideaplace.net.")),
             0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
