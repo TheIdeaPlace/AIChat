@@ -333,7 +333,8 @@ def test_process_start_matches_for_this_process():
 
 
 def test_unavailable_state_has_explicit_order_and_never_counts_as_idle():
-    from thechatplace.sessions import STATUS_UNAVAILABLE, VIEW_IDLE, in_view, sort_sessions, SORT_STATUS
+    from thechatplace.sessions import STATUS_UNAVAILABLE, sort_sessions, SORT_STATUS
+    from old_views import VIEW_IDLE, in_view
     unknown = _info('unknown', STATUS_UNAVAILABLE, 100)
     idle = _info('idle', IDLE, 1)
     assert [s.key for s in sort_sessions([unknown, idle], SORT_STATUS)] == ['idle', 'unknown']
@@ -369,3 +370,44 @@ def test_a_sentence_that_already_ends_in_punctuation_gets_no_full_stop_after_it(
     assert end_sentence(state_with_detail("working", "Done!")) == "working: Done!"
     assert end_sentence(state_with_detail("idle", "Saved.")) == "idle: Saved."
     assert end_sentence("idle") == "idle."
+
+
+def test_what_ends_a_sentence_already():
+    """0.6.7 bld12's acceptance test: Turn Status said "…on every push?.
+    Ctrl+Shift+A answers." Every mark that ends a sentence, a quote or
+    bracket closing after one, and a line cut short with "…"."""
+    from thechatplace.sessions import end_sentence
+    from thechatplace.ui_text import end_sentence as the_same
+    assert end_sentence is the_same
+    for whole in ("Which test should run on every push?", "Stop!", "Done.", "git push --force…",
+                  'Claude asks: Did you mean "main"?', "Run it (again?)", "He said “no.”",
+                  "Pick one of these:", "どれですか？", "終わり。", "Wait...  "):
+        assert end_sentence(whole) == whole.rstrip()
+    assert end_sentence("Claude wants to run git push") == "Claude wants to run git push."
+    assert end_sentence("Which test? (and 2 more)") == "Which test? (and 2 more)."
+    assert end_sentence('Edit "notes.txt"') == 'Edit "notes.txt".'
+    assert end_sentence("") == "."
+
+
+def test_what_claude_asks_is_a_sentence_once_in_the_request_read_by_line():
+    """The Answer dialog's text began "Claude asks: Which test?." too."""
+    from thechatplace.claude_cli import PermissionRequest
+    asks = PermissionRequest("q1", "AskUserQuestion", {"questions": [
+        {"question": "Which test should run on every push?"}]})
+    assert asks.detail().splitlines()[0] == "Claude asks: Which test should run on every push?"
+    runs = PermissionRequest("r1", "Bash", {"command": "git push"})
+    assert runs.detail().splitlines()[0] == "Claude wants to run git push."
+    long = PermissionRequest("r2", "Bash", {"command": "echo " + "word " * 80})
+    first = long.detail().splitlines()[0]
+    assert first.endswith("…") and not first.endswith("….")
+
+
+def test_a_connected_tools_long_question_is_cut_at_a_word_with_an_ellipsis():
+    from thechatplace.claude_mcp import ElicitationRequest
+    request = ElicitationRequest(
+        "e1", "elicitation", {}, server="notes",
+        message="Which of the release branches should the notes be written for " * 4)
+    said = request.summary()
+    assert said.endswith("…") and "..." not in said
+    assert said[:-1].rsplit(" ", 1)[1] in {"Which", "of", "the", "release", "branches", "should",
+                                           "notes", "be", "written", "for"}

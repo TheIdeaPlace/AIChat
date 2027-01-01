@@ -18,8 +18,9 @@ from .claude_cli import EFFORT_LABELS, mode_label, model_label, model_spoken
 from .codeblocks import find_code_blocks
 from .export import message_moment
 from .message_links import find_links
-from .sessions import STATUS_UNAVAILABLE, WORKING, NEEDS_YOU, SessionInfo, how_long_ago, state_with_detail
-from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING,
+from .sessions import (STATUS_UNAVAILABLE, WORKING, NEEDS_YOU, SessionInfo, how_long_ago,
+                       state_with_detail, provider_label)
+from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING, TOPIC,
                          TOOL, USER, ChatMessage, Transcript)
 from . import tasklist, usage
 from .ui_text import CODEX_DEFAULT, codex_effort_label
@@ -62,7 +63,8 @@ def session_kind(info: SessionInfo) -> str:
 
 def _conversation(transcript: Transcript) -> List[ChatMessage]:
     """The messages the list shows with Show Tool Activity off."""
-    return [m for m in transcript.messages if not m.is_activity and m.kind not in TAIL_KINDS]
+    return [m for m in transcript.messages
+            if not m.is_activity and m.kind not in TAIL_KINDS and m.kind != TOPIC]
 
 
 def saved_rule_lines(count=None, error='', *, pending=False):
@@ -92,7 +94,8 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                        own=None, reported_window: int = 0,
                        now_ms: Optional[int] = None, read_error: str = "", saved_rule_count=None,
                        subagent_count: Optional[int] = None, running_model: str = "",
-                       api_spent: Optional[float] = None, api_cost: str = '') -> List[str]:
+                       api_spent: Optional[float] = None, api_cost: str = '',
+                       waits: str = "") -> List[str]:
     """The session's properties. ``transcript`` is None when it isn't on
     disk, or couldn't be read (``read_error`` says why); ``own`` is its
     ``OwnSession`` for one of The Chat Place's own; ``reported_window`` the
@@ -100,10 +103,12 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
     ``subagent_count`` how many subagents' transcripts it has (#468), None
     when that isn't known; ``running_model`` the model a Codex chat is on
     now, named for one that follows Codex's default (#596); ``api_spent``
-    what a chat on API credits has spent in all (#658)."""
+    what a chat on API credits has spent in all (#658); ``waits`` what a
+    Claude chat kept open for Claude's checks for later is waiting for
+    (#749: "Scheduled check at 2:00 PM.")."""
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     # A restored chat (#436) or an agent conversation names its AI here.
-    name = info.provider_label or info.provider.capitalize()
+    name = info.provider_label or provider_label(info.provider)
     lines = [f"Title: {info.title or 'Untitled session'}",
              f"Provider: {name}",
              f"Kind: {session_kind(info)}"]
@@ -117,6 +122,8 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
     state = "unavailable" if info.state == STATUS_UNAVAILABLE else info.state
     status = state_with_detail(state, info.detail)
     lines.append(f"Status: {status[:1].upper()}{status[1:]}")
+    if waits:
+        lines.append(f"Waiting for: {waits}")
     lines.append(f"Started: {describe_ms(info.created_ms, now_ms)}")
     lines.append(f"Last activity: {describe_ms(info.last_activity_ms, now_ms)}")
     if transcript is not None and transcript.model:
@@ -170,6 +177,10 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
         lines.append(f"Permission mode: {mode_label(mode)}")
     if transcript is not None:
         conversation = _conversation(transcript)
+        # Each topic (#780) has a context of its own, and this is the current one's.
+        whose = f" of topic {info.topics[-1].number}" if info.topics else ""
+        if info.topics:  # what follows counts them all
+            lines.append(f"Topics: {len(info.topics):,}")
         lines.append(f"Messages: {len(conversation):,}")
         lines.append(f"Your messages: {sum(1 for m in conversation if m.kind == USER):,}")
         lines.append(f"{name}'s replies: "
@@ -195,12 +206,14 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                       if info.provider == "claude" else 0)
             if window:
                 share = round(usage.context_share(tokens, window) * 100)
-                lines.append(f"Context: {share}% full, {tokens:,} of {window:,} tokens")
+                lines.append(f"Context{whose}: {share}% full, {tokens:,} of {window:,} tokens")
             else:
-                lines.append(f"Context: {tokens:,} tokens used (the window's size isn't "
+                lines.append(f"Context{whose}: {tokens:,} tokens used (the window's size isn't "
                              "known yet)")
         if transcript.compactions:
-            lines.append(f"Times compacted: {transcript.compactions:,}")
+            lines.append(f"Times compacted: {transcript.compactions:,}" if not whose else
+                         f"Times topic {info.topics[-1].number} was compacted: "
+                         f"{transcript.compactions:,}")
         if transcript.unreadable_lines:
             lines.append(f"Unreadable transcript lines: {transcript.unreadable_lines:,}")
     lines.append(f"Groups: {', '.join(info.groups) if info.groups else 'none'}")
@@ -228,7 +241,7 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                      + ("" if transcript is not None else " (unavailable)"))
     elif info.provider != "claude":
         lines.append(f"History: {'read' if transcript is not None else 'unavailable'} "
-                     f"from {info.provider.capitalize()}")
+                     f"from {provider_label(info.provider)}")
     else:
         lines.append("Transcript: not on disk")
     return lines
@@ -253,7 +266,9 @@ def message_properties(message: ChatMessage, position: int, total: int,
     lines.append(f"Characters: {len(text):,}")
     lines.append(f"Links: {len(find_links([message])):,}")
     lines.append(f"Code blocks: {len(find_code_blocks(text)):,}")
-    if message.kind == QUEUED:
+    if message.kind == QUEUED and message.key.startswith("sent:"):
+        lines.append("Queued: sent, not in the chat yet")  # #822: kept as your row
+    elif message.kind == QUEUED:
         lines.append("Queued: yes, sent when Claude's turn ends")
     elif message.kind == STEERING:
         lines.append(f"Steered into the running turn: {message.sender or 'yes'}")

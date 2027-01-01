@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('wx')
 from thechatplace import agents
-from thechatplace.agents import (MODE_AUTO, AgentConversationStore, Member, Pending)
+from thechatplace.agents import (MODE_APPROVE, MODE_AUTO, AgentConversationStore, Member, Pending)
 from thechatplace.own_store import OwnSession
 from thechatplace.sessions import NEEDS_YOU, WORKING
 from thechatplace.ui.agent_chats import AgentChats
@@ -72,6 +72,24 @@ class Window(AgentChats):
     def _modal_open(self):
         return False
 
+    # favorites (FavoritesHost's, #312): none
+    def _favorites_kept_note(self, info):
+        return ''
+
+    def _favorites_to_members(self, info, conversation):
+        pass
+
+    def _own_key(self, session_id):
+        own = self.store.get(session_id)
+        return own.list_key if own is not None else f"own:{session_id}"
+
+    # MainFrame's, for the open conversation
+    def _command_chat(self):
+        return self._open
+
+    def _usage_still_for(self, info):
+        return self._open is not None and self._open.key == info.key
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))
@@ -116,6 +134,10 @@ class Window(AgentChats):
 
     def _codex_work(self, action, done):
         self.work.append((action, done))
+
+    def _ask_then(self, text, title, act, warning=False):
+        from thechatplace.ui.dialogs import ask_yes_no
+        ask_yes_no(text, title, self, warning=warning, on_yes=act)
 
     def _feedback(self, text):
         self.feedback.append(text)
@@ -440,6 +462,22 @@ def test_stop_stops_running_members_and_the_relay(tmp_path):
     assert w.saved.stop_reason == 'Stopped.'
 
 
+def test_status_ends_what_a_member_asks_once(tmp_path):
+    """"Claude is waiting for you: Claude asks: Which test?." had a full
+    stop after the question mark (0.6.7 bld12's acceptance test)."""
+    from thechatplace.claude_cli import PermissionRequest
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+    w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
+    w._pending['c1'] = [PermissionRequest('q1', 'AskUserQuestion', {'questions': [
+        {'question': 'Which test should run on every push?'}]})]
+    text = w._agent_status_text(w._open)
+    assert ('Claude is waiting for you: Claude asks: Which test should run on every push? '
+            'Codex is idle.') in text
+    w._pending['c1'] = [PermissionRequest('r1', 'Bash', {'command': 'git push'})]
+    assert ('Claude is waiting for you: Claude wants to run git push. Codex is idle.'
+            in w._agent_status_text(w._open))
+
+
 def test_status_says_who_is_doing_what_and_where_your_words_go(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
     w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
@@ -463,15 +501,28 @@ def test_a_new_claude_chats_id_change_is_followed(tmp_path):
     assert w.saved.pending.text == 'Built it.'
 
 
+def test_a_rename_that_cant_be_saved_says_why_without_file_paths(tmp_path, monkeypatch):
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+
+    def refused(conversation):
+        raise PermissionError(13, 'Access is denied', 'C:\\data\\agents-x1.tmp')
+    monkeypatch.setattr(w.agents, 'put', refused)
+    assert w._agent_rename(w._open, 'New name') == (
+        "Couldn't save the agent conversation: Access is denied")
+
+
 def test_rename_and_properties(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
-    assert w._agent_rename(w._open, '  Fix   248 ')
+    assert w._agent_rename(w._open, '  Fix   248 ') == ''
     assert w.saved.title == 'Fix 248'
     lines = w._agent_properties(w._open)
     assert lines[:4] == ['Title: Fix 248', 'Kind: agent conversation', 'Hand-offs: automatic',
                          'Turn limit: 3 exchanges (0 so far)']
     assert 'Claude: Builder chat; role: Build' in lines
     assert 'Codex: Reviewer chat; role: Review' in lines
+    # Each agent's settings, in the app's usual words (#885).
+    assert 'Claude: the default model, the default effort' in lines
+    assert "Codex: Codex's default, Codex's default effort" in lines
 
 
 def test_the_mixin_never_answers_a_request(tmp_path):
@@ -527,14 +578,25 @@ def test_stop_ends_a_waiting_reply(tmp_path):
     assert w.feedback[-1].endswith("The waiting reply wasn't passed on.")
 
 
-def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("express_open", "sessions_focused", "refocus"), [
+    (True, False, False), (True, True, True), (False, True, True)])
+def test_deleting_a_conversation_forgets_what_waits_for_codex(
+        tmp_path, monkeypatch, express_open, sessions_focused, refocus):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
-    w.session_list = SimpleNamespace(SetFocus=lambda: None)
-    w.unload_session = lambda: None
+    from thechatplace.ui.express import ExpressView
+    w._express_open = express_open
+    w.session_list = object()
+    monkeypatch.setattr(agent_chats.wx.Window, "FindFocus",
+                        lambda: w.session_list if sessions_focused else None)
+    w._express_command_target = lambda: ExpressView._express_command_target(w)
+    left = []
+    w._leave_list = lambda info, **how: left.append(how)
+    w._agent_members_back = lambda info: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)
+    assert left == [dict(refocus=refocus, deleted=True)]
     action, done = w.work.pop()
     done(None, False)
     assert w.codex_sent == []
@@ -1010,13 +1072,55 @@ def test_automatic_can_say_only_stops(tmp_path):
 def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
-    picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None: next(picks)
+    w._ask_hand_offs = lambda conversation: ("stops", 3)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved
     assert saved.mode == MODE_AUTO and saved.turn_limit == 3 and saved.announce_each is False
     assert w.feedback[-1].endswith("you'll hear when it stops or needs you.")
+
+
+def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
+    """Automatic is off in Settings: choosing it opens Settings on Agent
+    conversations itself, not six Tab stops before it (#939's review)."""
+    w = Window(tmp_path, auto_setting=False)
+    w._selected_session = lambda: None
+    w._ask_hand_offs = lambda conversation: ("settings", 6)
+    opened = []
+    w.on_settings = lambda **kwargs: opened.append(kwargs)
+    w.on_agent_mode()
+    assert opened == [{"focus": "agent_auto"}]
+
+
+@pytest.mark.parametrize("mode, each, opens_on", [
+    (MODE_APPROVE, True, "approve"), (MODE_AUTO, True, "each"), (MODE_AUTO, False, "stops")])
+def test_hand_offs_opens_on_what_it_is_and_cancel_changes_nothing(tmp_path, monkeypatch, mode, each,
+                                                                  opens_on):
+    from thechatplace.ui import agent_chats
+    w = Window(tmp_path, mode=mode, auto_setting=True)
+    w._selected_session = lambda: None
+    conversation = w.agents.get(w.cid)
+    conversation.announce_each, conversation.turn_limit = each, 9
+    w.agents.put(conversation)
+    opened = []
+
+    class Cancelled:
+        choice, turn_limit = "stops", 2  # chosen, then Escape
+
+        def __init__(self, parent, title, choice, turn_limit, auto_allowed):
+            opened.append((choice, turn_limit, auto_allowed))
+
+        def ShowModal(self):
+            return agent_chats.wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(agent_chats, "HandOffsDialog", Cancelled)
+    said = len(w.feedback)
+    w.on_agent_mode()
+    assert opened == [(opens_on, 9, True)]
+    assert (w.saved.mode, w.saved.announce_each, w.saved.turn_limit) == (mode, each, 9)
+    assert len(w.feedback) == said
 
 
 def test_automatic_asks_first_near_a_limit(tmp_path, monkeypatch):
@@ -2056,3 +2160,106 @@ def test_text_you_queued_in_the_member_chat_keeps_the_reply_sound(tmp_path):
     assert w._agent_queued_is_ours('claude', 'c1', ['My own note\n\n' + sent.strip()])
     w.member_replied('claude', 'c1', 'Part one.', more_queued=True, queued_ours=False)
     assert w.sounds == [('reply', 'own:c1')]
+
+
+# -- Muse Code members (#701) ----------------------------------------------------------------
+
+
+def _with_muse(w, index=1):
+    """Make member ``index`` a Muse Code chat, as one started here."""
+    w.records[('muse', 'm1')] = OwnSession('m1', 'Muse chat', '/work', provider='muse')
+    conversation = w.agents.get(w.cid)
+    conversation.members[index] = Member('muse', 'm1', 'Muse Code', 'Review')
+    w.agents.remove(w.cid)
+    w.agents.add(conversation)
+    return conversation
+
+
+def test_a_muse_code_member_is_sent_to_and_hands_its_reply_on(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    w.send('@Muse Code review this')
+    native, text, _on_result = w.codex_sent[-1]
+    assert native == 'm1' and text.startswith(agents.SETUP_START)
+    assert w._agent_awaiting[('muse', 'm1')] == (w.cid, True)
+    w._agent_turn_ended('muse', 'm1', 'One bug in a.py.', False)
+    assert w.saved.pending.text == 'One bug in a.py.'
+    assert 'Muse Code' in agents.relay_text(w.saved, w.saved.pending.from_index, w.saved.pending.text)
+
+
+def test_a_muse_code_members_state_is_its_monitors(tmp_path):
+    """Working and waiting come from Muse Code's monitor, not the runtime
+    state Codex's and Copilot's come from."""
+    w = Window(tmp_path)
+    _with_muse(w)
+    w._muse_runtime = {'m1': {'state': 'running'}}
+    w._muse_approvals = {}
+    assert w._agent_send_state(w._open) == 'Muse Code is working.'
+    assert 'Muse Code is working.' in w._agent_status_text(w._open)
+    w._muse_approvals = {('m1', 'permission-1'): object()}
+    assert w._agent_send_state(w._open).startswith('Muse Code is waiting for you.')
+    assert 'Muse Code is waiting for you.' in w._agent_status_text(w._open)
+    w._muse_approvals, w._muse_runtime = {}, {'m1': {'state': 'idle', 'background': True}}
+    assert w._agent_send_state(w._open) == 'Muse Code is working.'  # work left running
+    w._muse_runtime = {'m1': {'state': 'idle'}}
+    assert 'Muse Code is idle.' in w._agent_status_text(w._open)
+
+
+def test_stop_reaches_a_muse_code_member_the_conversation_is_waiting_on(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    calls = []
+    w._stop_codex_owned = lambda info, take_back=None: calls.append(info.key)
+    w.send('@Muse Code review this')  # awaited, though the window may still show it idle
+    w._agent_stop(w._open)
+    assert calls == ['muse:m1']
+    assert w.feedback[-1] == 'Stopping Muse Code. The relay is stopped.'
+
+
+def test_stop_reaches_a_muse_code_member_whose_last_check_failed(tmp_path):
+    """Its turn may still be running: the conversation's Stop stops it, as
+    the window's own Stop does (#701). Stopping an idle chat costs nothing."""
+    w = Window(tmp_path)
+    _with_muse(w)
+    calls = []
+    w._stop_codex_owned = lambda info, take_back=None: calls.append(info.key)
+    w._muse_runtime, w._muse_approvals = {'m1': {'state': 'unknown'}}, {}
+    w._agent_stop(w._open)  # not one the conversation is waiting on
+    assert calls == ['muse:m1']
+
+
+def test_a_muse_code_member_whose_last_check_failed_isnt_said_idle(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    w._muse_runtime, w._muse_approvals = {'m1': {'state': 'unknown'}}, {}
+    status = w._agent_status_text(w._open)
+    assert 'Muse Code is idle.' not in status
+    assert "Muse Code's state couldn't be confirmed." in status
+
+
+@pytest.mark.parametrize('chosen', [':ask-me', ':read-only'])
+def test_a_new_muse_code_member_starts_on_the_profile_chosen(tmp_path, chosen):
+    w = Window(tmp_path)
+    added, created = [], []
+    w.store.add = added.append
+    w._store_write = lambda method, *a, **k: method(*a, **k) or True
+    w._agent_open = lambda conversation: None
+
+    def create(provider, folder, title, **options):
+        created.append((provider, title, options))
+        return OwnSession('new-m', title, folder, provider=provider)
+    w.sessions.create_owned = create
+    plan = SimpleNamespace(
+        title='Pair', folder=str(tmp_path), mode='approve', turn_limit=6, message='',
+        first=0, to_all=False,
+        members=[SimpleNamespace(info=None, provider='claude', role='', permission='plan'),
+                 SimpleNamespace(info=None, provider='muse', role='', permission=chosen,
+                                 approval_policy='on-request', approvals_reviewer='user')])
+    w._agent_create(plan)
+    while w.work:
+        action, done = w.work.pop(0)
+        done(action(), False)
+    assert created == [('muse', 'Pair: Muse Code', {'profile': chosen})]
+    made = next(c for c in w.agents.all() if c.title == 'Pair')
+    assert [(m.provider, m.name) for m in made.members] == [('claude', 'Claude'),
+                                                            ('muse', 'Muse Code')]

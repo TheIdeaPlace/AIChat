@@ -1,11 +1,12 @@
-"""Groups (#31) and which sessions the list shows (#32)."""
+"""Groups (#31) and which sessions the list shows (#32, now the filter, #548)."""
 import json
 
 import pytest
 
 from thechatplace.groups import GroupStore, clean_name
 from thechatplace.sessions import (DESKTOP, IDLE, NEEDS_YOU, OWN, WORKING, SessionInfo,
-                                   group_view, in_view, load_desktop_sessions, view_spoken)
+                                   load_desktop_sessions)
+from old_views import in_view
 
 
 def test_groups_round_trip_and_keep_their_order(tmp_path):
@@ -102,18 +103,16 @@ SESSIONS = [
     ("ungrouped", ["needs", "working", "idle", "own", "remote"]),
     ("hidden", ["hid"]),  # a hidden session, ungrouped or not, is only in Hidden
     ("archived", ["old", "old-grouped"]),
-    ("group:Work", ["old-grouped", "grouped"]),  # a group shows what you put in it
+    # A group shows what you put in it, but not what's archived unless the
+    # filter's Show includes it, the same rule as everywhere (#548).
+    ("group:Work", ["grouped"]),
     ("group:Nobody", []),
 ])
 def test_views(view, expected):
-    assert [s.key for s in SESSIONS if in_view(s, view)] == expected
+    assert [s.key for s in SESSIONS if in_view(s, view, groups=["Work", "Home"])] == expected
 
 
-def test_view_names_and_row_text():
-    assert view_spoken("active") == "needs you or working"
-    assert view_spoken("ungrouped") == "ungrouped sessions"
-    assert view_spoken(group_view("Work")) == "group Work"
-    assert view_spoken("bogus") == "all sessions"
+def test_row_text_says_archived_and_groups():
     line = _info("x", archived=True, groups=("Work", "Home")).list_line(0)
     assert line.endswith(", archived, groups Work, Home")
     assert _info("y", groups=("Work",)).list_line(0).endswith(", group Work")

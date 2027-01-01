@@ -1,4 +1,5 @@
-"""Speak through Orca from The Chat Place's own process (Linux).
+"""Speak through Orca, or a screen reader that answers as Orca does, from
+The Chat Place's own process (Linux).
 
 The Linux counterpart of ``screen_readers.py``. Orca has two ways in, and
 neither covers every case (see ``dev-notes/linux-port.md``):
@@ -21,12 +22,22 @@ second voice over the screen reader): speech-dispatcher speaks one message
 at a time, so the two never talk at once, and Orca's next words cut the
 announcement off, as they would its own speech.
 
+Another screen reader can answer Orca's D-Bus service in Orca's place, as
+Linda does (#1026). So with no Orca process, the bus is asked whether anyone
+has that service, and whoever does speaks, in their own voice. Which reader it
+is isn't looked at. Only D-Bus is used for it: whether it reads ATK
+notifications isn't known, and one it ignored would be lost. It may not speak
+through speech-dispatcher, so if it doesn't take the text, the
+speech-dispatcher voice can overlap it; better that than nothing said.
+
 Calls happen on the speaker's worker thread, never the UI thread. No wx here.
 """
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
@@ -53,6 +64,13 @@ CALL_TIMEOUT = 2
 DEADLINE = 1.5
 
 NAME = "Orca"
+#: A screen reader that isn't Orca but answers its D-Bus service (#1026).
+OTHER = "another screen reader"
+
+#: Seconds the bus may take to say whether either service is there, in all.
+#: With DEADLINE it's within the speaker's 3 s; the window announcer's 1 s
+#: isn't needed, as only Orca is asked that way.
+OWNER_DEADLINE = 1.0
 
 
 @dataclass
@@ -62,9 +80,10 @@ class Outcome:
 
     #: How Orca took the text ("D-Bus", "the window"), else None.
     spoke: Optional[str] = None
-    #: ["orca"] when Orca is running.
+    #: ["orca"] when Orca is running, [OTHER] when another screen reader
+    #: answers its service.
     running: List[str] = field(default_factory=list)
-    #: Why Orca didn't take it, when it's running.
+    #: Why it didn't take it, when it's running.
     problem: str = ""
 
     @property
@@ -75,14 +94,16 @@ class Outcome:
 
     @property
     def voice_allowed(self) -> bool:
-        """A system voice may speak: Orca isn't running, or couldn't take it."""
+        """A system voice may speak: no screen reader is running, or it
+        couldn't take the text."""
         return not self.spoke
 
     def describe(self) -> str:
+        name = OTHER if OTHER in self.running else NAME
         if self.spoke:
-            return f"spoke through {NAME} ({self.spoke})"
+            return f"spoke through {name} ({self.spoke})"
         if self.running:
-            return f"{NAME} is running but {self.problem or 'did not take it'}, so speech-dispatcher"
+            return f"{name} is running but {self.problem or 'did not take it'}, so speech-dispatcher"
         return "no screen reader running"
 
 
@@ -95,7 +116,7 @@ _gio = None
 
 
 def _load_gio():
-    """libgio with the calls ``_gio_present`` makes declared, or False."""
+    """libgio with the calls ``_gio_call`` makes declared, or False."""
     global _gio
     if _gio is None:
         _gio = False
@@ -131,31 +152,62 @@ class _GError(ctypes.Structure):
 
 
 _bus = None
+_bus_error = ""
+_connecting: Optional[threading.Thread] = None
+
+
+def _session_bus(gio, glib, timeout: float):
+    """The session bus, or None (``_bus_error`` says why). libgio has no
+    time limit for connecting, so it's done on a thread of its own: one that
+    hangs is left to finish, and is "not connected yet" until it does."""
+    global _connecting
+
+    def connect():
+        global _bus, _bus_error
+        error = ctypes.c_void_p()
+        bus = gio.g_bus_get_sync(2, None, ctypes.byref(error))  # G_BUS_TYPE_SESSION
+        _bus_error = "" if bus else _error_message(error, glib)
+        _bus = bus or None
+
+    if _bus:
+        return _bus
+    if _connecting is None or not _connecting.is_alive():
+        _connecting = threading.Thread(target=connect, name="session-bus", daemon=True)
+        _connecting.start()
+    _connecting.join(timeout)
+    return _bus
 
 
 def _gio_present(name: str, path: str, interface: str, text: str, timeout: float):
-    """Call PresentMessage through libgio, with the text passed in memory,
-    not on a command line. ``(True, "")`` when Orca returned true, ``(False,
-    output)`` otherwise (``output`` is the D-Bus error), or None when libgio
-    can't be used. Blocks up to ``timeout``."""
-    global _bus
+    """Have ``text`` presented: ``_gio_call`` of PresentMessage."""
+    return _gio_call(name, path, interface, "PresentMessage", text, timeout)
+
+
+def _gio_call(name: str, path: str, interface: str, method: str, text: str, timeout: float):
+    """Call a D-Bus method that takes a string and returns true or false,
+    through libgio, with the text passed in memory, not on a command line.
+    ``(True, "")`` when it returned true, ``(False, output)`` otherwise
+    (``output`` is the D-Bus error), or None when libgio can't be used.
+    Never starts a service that isn't running. Blocks up to ``timeout``,
+    connecting included."""
     libs = _load_gio()
     if not libs:
         return None
     gio, glib = libs
     vp = ctypes.c_void_p
     try:
+        ends = time.monotonic() + timeout
+        bus = _session_bus(gio, glib, timeout)
+        if not bus:
+            return False, _bus_error or "The session bus isn't connected yet"
+        timeout = max(0.05, ends - time.monotonic())
         error = vp()
-        if not _bus:
-            _bus = gio.g_bus_get_sync(2, None, ctypes.byref(error))  # G_BUS_TYPE_SESSION
-        if not _bus:
-            return False, _error_message(error, glib)
         data = text.replace("\0", "").encode("utf-8", "replace")
         child = (vp * 1)(glib.g_variant_new_string(data))
         params = glib.g_variant_new_tuple(child, 1)
         reply = gio.g_dbus_connection_call_sync(
-            _bus, name.encode(), path.encode(), interface.encode(), b"PresentMessage",
-            params, None, 0, int(timeout * 1000), None, ctypes.byref(error))
+            bus, name.encode(), path.encode(), interface.encode(), method.encode(),
+            params, None, 1, int(timeout * 1000), None, ctypes.byref(error))  # 1: NO_AUTO_START
         if not reply:
             return False, _error_message(error, glib)
         spoke = False
@@ -178,6 +230,28 @@ def _error_message(error, glib) -> str:
     return (message or b"").decode("utf-8", "replace")
 
 
+def _session_bus_there() -> bool:
+    """Whether there's a session bus to ask. Without one, libgio would try to
+    start one."""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return True
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    return bool(runtime) and os.path.exists(os.path.join(runtime, "bus"))
+
+
+def _has_owner(name: str, timeout: float) -> Optional[bool]:
+    """Whether a running program has the D-Bus name ``name``; None when the
+    bus didn't say."""
+    if not _session_bus_there():
+        return False
+    answer = _gio_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                       "NameHasOwner", name, timeout)
+    if answer is None:
+        return False  # no libgio: no service can be reached
+    owned, problem = answer
+    return None if problem else owned
+
+
 NO_SERVICE = "has no D-Bus remote controller (Orca 49 and later have one)"
 
 
@@ -196,13 +270,32 @@ class OrcaClient:
     announcement makes one call, not two."""
 
     def __init__(self, orca_pids: Optional[Callable[[], set]] = None, gio=_gio_present,
-                 clock=time.monotonic):
+                 clock=time.monotonic, has_owner=_has_owner):
         self._gio = gio
+        self._has_owner = has_owner
+        #: Whether the service was there when the bus last said.
+        self._service_seen = False
         self._clock = clock
         self.orca_pids = orca_pids or (lambda: platform_paths.process_ids("orca"))
         self._without_service: set = set()
         #: The service name that last worked.
         self._working: Optional[str] = None
+
+    def service_running(self) -> bool:
+        """Whether any screen reader answers Orca's service (#1026). A bus
+        too busy to say leaves the last answer standing: it isn't a no."""
+        ends = self._clock() + OWNER_DEADLINE
+        said = True
+        for name, _path, _interface in SERVICES:
+            left = ends - self._clock()
+            owned = self._has_owner(name, left) if left > 0 else None
+            if owned:
+                self._service_seen = True
+                return True
+            said = said and owned is not None
+        if said:
+            self._service_seen = False
+        return self._service_seen
 
     def present(self, text: str, pids: Optional[set] = None) -> Optional[str]:
         """None when Orca took the text, else why not. Never takes longer
@@ -236,7 +329,8 @@ class OrcaClient:
 
 class Orca:
     """Hands an announcement to Orca, if it's running: through D-Bus, else
-    through the app's window while it's active."""
+    through the app's window while it's active. Without Orca, to the screen
+    reader that answers its D-Bus service, if there is one (#1026)."""
 
     def __init__(self, client: Optional[OrcaClient] = None,
                  processes: Optional[Callable[[], set]] = None):
@@ -259,6 +353,13 @@ class Orca:
             pids = self._client.orca_pids()
         outcome = Outcome(running=["orca"] if (pids if pids is not None else self.running()) else [])
         if not outcome.running:
+            if self._client.service_running():
+                outcome.running = [OTHER]
+                problem = self._client.present(text, set())
+                if problem is None:
+                    outcome.spoke = "D-Bus"
+                else:
+                    outcome.problem = problem
             return outcome
         problem = self._client.present(text) if pids is None else self._client.present(text, pids)
         if problem is None:

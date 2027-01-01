@@ -1,0 +1,197 @@
+{
+ "title": "About models: Copilot",
+ "class": "ModelDetailsDialog",
+ "size": [
+  740,
+  620
+ ],
+ "client": [
+  724,
+  581
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Models:",
+   "rect": [
+    10,
+    10,
+    43,
+    16
+   ],
+   "best": [
+    43,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ListBox",
+   "name": "Models",
+   "label": "",
+   "rect": [
+    12,
+    28,
+    704,
+    130
+   ],
+   "best": [
+    187,
+    130
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "items": [
+    "Copilot's configured model"
+   ],
+   "selection": 0
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Model &details:",
+   "rect": [
+    10,
+    166,
+    75,
+    16
+   ],
+   "best": [
+    75,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Model details",
+   "label": "",
+   "rect": [
+    12,
+    184,
+    704,
+    256
+   ],
+   "best": [
+    127,
+    160
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "Copilot's configured model\nIdentifier: none (the default)\n\nCopilot's default: whichever model Copilot is set to use. Which one is known when the chat starts.\n\nAbout effort: more effort means more thinking before the answer, so it's slower and uses more of your plan or credits. It doesn't guarantee a better answer. Low suits a quick question or small edit; high suits a hard bug or a plan with many "
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "List &status:",
+   "rect": [
+    10,
+    448,
+    56,
+    16
+   ],
+   "best": [
+    56,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "List status",
+   "label": "No Copilot model list is saved yet, so only Copilot's configured model is offered. Copilot lists its models when a chat starts: start a Copilot chat, then Refresh here.",
+   "rect": [
+    12,
+    466,
+    704,
+    74
+   ],
+   "best": [
+    127,
+    143
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "No Copilot model list is saved yet, so only Copilot's configured model is offered. Copilot lists its models when a chat starts: start a Copilot chat, then Refresh here."
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Use selected model",
+   "rect": [
+    377,
+    548,
+    123,
+    23
+   ],
+   "best": [
+    123,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Refresh model list",
+   "rect": [
+    508,
+    548,
+    115,
+    23
+   ],
+   "best": [
+    115,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Close",
+   "rect": [
+    631,
+    548,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

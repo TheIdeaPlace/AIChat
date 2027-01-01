@@ -17,11 +17,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional
+from typing import TYPE_CHECKING, Callable, Iterable, List, Optional
 
 from .export import message_moment
 from .transcript import Transcript, TranscriptReader
 from .ui_text import markdown_as_text
+
+if TYPE_CHECKING:
+    from .favorites import FavoriteMessage
 
 #: Enough to choose from; past it the list says there were more.
 MAX_RESULTS = 500
@@ -53,6 +56,9 @@ class Match:
     snippet: str
     #: The message's place among the session's messages, oldest first.
     index: int = 0
+    #: The favorite message it stands for (#312), found in the chat by that
+    #: rather than by ``index``, which is only its place when it was searched.
+    favorite: Optional["FavoriteMessage"] = None
 
     def row(self, now: Optional[datetime] = None) -> str:
         """"Build, Claude, yesterday 10:42: …the database migration ran…"."""
@@ -88,7 +94,8 @@ class Results:
         """What's said when the search ends."""
         searched = f"{self.searched} session{'s' if self.searched != 1 else ''}"
         if self.more:
-            searched = f"{self.searched} of {self.total} sessions before stopping"
+            searched = (f"{self.searched} of {self.total} "
+                        f"session{'s' if self.total != 1 else ''} before stopping")
         skipped = (f" {self.unreadable} had no transcript to read." if self.unreadable else "")
         if not self.matches:
             return f'No messages contain "{self.text}". Searched {searched}.{skipped}'

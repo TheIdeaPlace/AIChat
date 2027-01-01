@@ -7,8 +7,9 @@ import pytest
 from records import assistant_block, lines, other, text_block, user_text
 from thechatplace import claude_cli, hub, links, platform_paths
 from thechatplace.own_store import OwnSession
-from thechatplace.sessions import (IDLE, TERMINAL, VIEW_DESKTOP, VIEW_OWN, VIEW_TERMINAL,
-                                   WORKING, LiveStatus, in_view, load_terminal_sessions)
+from thechatplace.sessions import (IDLE, TERMINAL, WORKING, LiveStatus,
+                                   load_terminal_sessions)
+from old_views import VIEW_DESKTOP, VIEW_OWN, VIEW_TERMINAL, in_view
 from thechatplace.transcript import SessionFactsCache
 
 CWD = "C:\\Users\\someone\\Documents"

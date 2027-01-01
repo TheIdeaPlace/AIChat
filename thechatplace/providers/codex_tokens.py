@@ -1,6 +1,8 @@
 """Reported Codex token counters; never infer a window from a model name."""
 from dataclasses import dataclass
 
+from ..usage import cache_line
+
 
 @dataclass(frozen=True)
 class CodexTokenUsage:
@@ -55,4 +57,6 @@ def context_lines(tokens):
     else:
         lines.append('Codex model context window: not reported.')
     lines.append(f'Cumulative token usage: {tokens.cumulative_total:,}. This is not the current context size.')
-    return lines
+    # Codex reports what it read from the cache, not what it wrote (#978).
+    cached = min(tokens.cumulative_cached_input, tokens.cumulative_input)
+    return lines + cache_line(cached, 0, tokens.cumulative_input - cached)

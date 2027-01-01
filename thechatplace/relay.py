@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
 
 from .sessions import (FIELD_CHARGED, FIELD_FOLDER, FIELD_PROVIDER, FIELD_STATUS, FIELD_TITLE,
-                       SessionInfo)
+                       PROVIDER_LABELS, SessionInfo)
 from .transcript import ASSISTANT, PLAN, ChatMessage
 
 #: What can be sent on: what an agent said, or a plan it proposed. Not
@@ -28,9 +28,9 @@ TARGET_FIELDS = (FIELD_TITLE, FIELD_PROVIDER, FIELD_CHARGED, FIELD_FOLDER, FIELD
 
 
 def provider_name(provider: str) -> str:
-    if provider == 'codex-api':
-        return 'Codex'
-    return (provider or "").capitalize() or "Another agent"
+    """The provider's name as shown everywhere else (sessions' labels):
+    "Muse Code", never "Muse" (#701)."""
+    return PROVIDER_LABELS.get(provider) or (provider or "").capitalize() or "Another agent"
 
 
 def reply_to_send(messages: List[ChatMessage],
@@ -89,8 +89,9 @@ def too_long(provider: str, text: str) -> Optional[str]:
 # -- a new chat, or an agent conversation (#378) -----------------------------------------
 
 #: The providers a reply can start a new chat of, in the order offered,
-#: and that can be in an agent conversation (Copilot since #369).
-NEW_KINDS = ("claude", "codex", "copilot")
+#: and that can be in an agent conversation (Copilot since #369, Muse Code
+#: since #701).
+NEW_KINDS = ("claude", "codex", "copilot", "muse")
 
 
 def new_target_label(provider: str) -> str:
@@ -145,7 +146,7 @@ def joint_problem(source: SessionInfo, *, can_edit: bool, in_conversation: bool,
     if source.is_own and can_edit and source.provider not in NEW_KINDS:
         # Started here, but its provider can't be in one.
         return Problem("this chat can't be in one",
-                       "agent conversations are for Claude, Codex and Copilot chats")
+                       "agent conversations are for Claude, Codex, Copilot and Muse Code chats")
     if not source.is_own or source.provider not in NEW_KINDS or not can_edit:
         return Problem("this chat wasn't started here",
                        f"{source.title} wasn't started in The Chat Place")
@@ -166,7 +167,7 @@ def joint_target_problem(target: SessionInfo, in_conversation: bool,
     charged to API credits (#658)."""
     if target.provider not in NEW_KINDS:
         return Problem("that chat can't join one",
-                       "agent conversations are for Claude, Codex and Copilot chats")
+                       "agent conversations are for Claude, Codex, Copilot and Muse Code chats")
     if api_credits:
         return Problem("that chat is on API credits",
                        f"{target.title} is on API credits, and {_API_CREDITS_WHY}")

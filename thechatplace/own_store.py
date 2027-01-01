@@ -19,9 +19,12 @@ by a build before this is moved out on load, as the mixed format is.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
+import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -118,6 +121,31 @@ class OwnSession:
     #: ``reply_costs``). Kept here, never in Claude Code's or Codex's files;
     #: only the newest ``reply_costs.MAX_REPLY_COSTS``. Older releases ignore it.
     reply_costs: Dict[str, str] = field(default_factory=dict)
+    #: A Claude chat's replies after which Claude's timers or watches ended
+    #: with its process: the line saying which won't run, by the reply it
+    #: follows (#749, ``scheduled_waits``). Kept here, never in Claude
+    #: Code's files; only the newest ``scheduled_waits.MAX_NOTES``. Older
+    #: releases ignore it.
+    reply_notes: Dict[str, str] = field(default_factory=dict)
+    #: When its ``detail`` became "stopped" (#915), in ms; 0 otherwise. A
+    #: turn run elsewhere after it (the transcript or thread written later)
+    #: means the row no longer says how it stands, so "stopped" isn't shown
+    #: then. Older releases ignore it.
+    stopped_ms: int = 0
+    #: Topics (#780): the chat's others, in the order they were last current,
+    #: each a native session that's only read until you send to it again
+    #: (``topics.clean``). ``cli_session_id`` is always the current topic's.
+    #: Claude chats only. Older releases ignore these fields and save them
+    #: back, and show the current topic.
+    topics: List[dict] = field(default_factory=list)
+    #: The current topic's name, if you gave it one, when it began, and its
+    #: number (0: ``topics.every`` works it out).
+    topic_title: str = ""
+    topic_started_ms: int = 0
+    topic_number: int = 0
+    #: The native session ``list_key`` is named for, once the chat has had
+    #: another topic: its first one, which you can go back to or delete.
+    topic_key: str = ""
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -128,11 +156,25 @@ class OwnSession:
         return ChatOptions(self.agent, self.instructions, self.output_style,
                            fresh=self.prompt_fresh)
 
+    @property
+    def list_key(self) -> str:
+        """The chat's key in the lists, groups and hidden sessions. Named for
+        its first native session, so no topic (#780) coming, going or being
+        gone back to ever changes it."""
+        first = self.topic_key or (
+            self.topics[0]["native_id"] if self.topics else self.cli_session_id)
+        return f"own:{first}" if self.provider == "claude" else f"{self.provider}:{first}"
+
+    def native_ids(self) -> List[str]:
+        """Every native session that is this chat's: its other topics'
+        (#780), then the current one's."""
+        return [item["native_id"] for item in self.topics] + [self.cli_session_id]
+
     def to_info(self) -> SessionInfo:
+        from .topics import of_record
         return SessionInfo(
             source=OWN,
-            key=(f"own:{self.cli_session_id}" if self.provider == "claude"
-                 else f"{self.provider}:{self.cli_session_id}"),
+            key=self.list_key,
             title=self.title,
             cwd=self.cwd,
             cli_session_id=self.cli_session_id,
@@ -147,6 +189,7 @@ class OwnSession:
             provider_label='Codex' if self.provider == 'codex-api' else '',
             continued_from=self.forked_from,
             api_credits=self.billing == "api" and self.provider in ('claude', 'codex-api'),
+            topics=of_record(self),
         )
 
 
@@ -154,10 +197,10 @@ _FIELDS = {f.name for f in fields(OwnSession)}
 _TYPES = {f.name: f.type for f in fields(OwnSession)}
 _DEFAULTS = {f.name: f.default for f in fields(OwnSession)}
 #: Every provider a record may name.
-PROVIDERS = ("claude", "codex", "copilot", "codex-api")
+PROVIDERS = ("claude", "codex", "copilot", "codex-api", "muse")
 #: Providers kept in a companion file of their own, never in
 #: provider-sessions.json (see the module docstring).
-SEPARATE_PROVIDERS = ("copilot", "codex-api")
+SEPARATE_PROVIDERS = ("copilot", "codex-api", "muse")
 #: The name Claude's API-credit chats' own file goes by (#663), in the
 #: place a separate provider's would.
 API_CHATS = "claude-api"
@@ -193,6 +236,54 @@ def _valid_codex_extra(name: str, value) -> bool:
     return (isinstance(value, list) and len(value) <= 100
             and len(set(map(str, value))) == len(value)
             and all(is_safe_server_name(n) and n.strip() for n in value))
+
+
+def _valid_muse_options(options: dict) -> bool:
+    """Keep only bounded command recovery state, never a prompt or policy grant."""
+    if not options:
+        return True
+    if not set(options) <= {"muse_command", "muse_profile"}:
+        return False
+    # The permission profile chosen with Change Permission Mode: one of Muse
+    # Code's four, passed when the chat is reopened and checked before sends.
+    if "muse_profile" in options and options["muse_profile"] not in {
+            ":read-only", ":ask-me", ":auto-review", ":unrestricted"}:
+        return False
+    if "muse_command" not in options:
+        return True
+    command = options["muse_command"]
+    if not isinstance(command, dict) or not (
+            {"command_id", "turn_id", "state"} <= set(command)
+            <= {"command_id", "turn_id", "state", "terminal", "steers"}):
+        return False
+    # Steers sent into the turn: Muse makes each its own turn (id = its
+    # commandId), so the turn's end may be a steer's. Bounded UUIDv7 ids only.
+    if "steers" in command:
+        steers = command["steers"]
+        if not isinstance(steers, list) or len(steers) > 16:
+            return False
+        for steer in steers:
+            try:
+                parsed = uuid.UUID(steer)
+            except (ValueError, TypeError, AttributeError):
+                return False
+            if parsed.version != 7 or str(parsed) != steer:
+                return False
+    # How native Muse ended a finished turn, so Stop isn't said as finished.
+    if "terminal" in command and (command["state"] != "completed"
+                                  or command["terminal"] not in {"completed", "cancelled", "failed"}):
+        return False
+    try:
+        ident = uuid.UUID(command["command_id"])
+        if ident.version != 7 or str(ident) != command["command_id"]:
+            return False
+    except (ValueError, TypeError, AttributeError):
+        return False
+    turn = command["turn_id"]
+    return (isinstance(turn, str) and len(turn) <= 128 and not any(ord(c) < 32 for c in turn)
+            and isinstance(command["state"], str)
+            and command["state"] in {"submitting", "running", "waiting", "cancelling",
+                                      "unknown", "completed", "rejected"})
 
 
 def _stored_record(session: "OwnSession") -> dict:
@@ -244,6 +335,11 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
             options = item[name]
             if not isinstance(options, dict):
                 return None
+            if provider == "muse":
+                if not _valid_muse_options(options):
+                    return None
+                values[name] = json.loads(json.dumps(options))
+                continue
             # Separate backend settings; never interpret Codex policy names as
             # Claude permission modes. Runtime model support needs validation.
             allowed = {"model", "effort", "sandbox", "approval_policy", "workspace_root", "approvals_reviewer"}
@@ -277,6 +373,22 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
         if name == "reply_costs":
             from .reply_costs import clean as clean_reply_costs
             values[name] = clean_reply_costs(item[name])
+            continue
+        if name == "topics":
+            from .topics import clean as clean_topics
+            values[name] = [t for t in clean_topics(item[name]) if t["native_id"] != cli_id]
+            continue
+        if name == "topic_key":
+            key = item[name]
+            values[name] = key if platform_paths.is_safe_id(key) else ""
+            continue
+        if name == "topic_title":
+            from .topics import clean_title as clean_topic_title
+            values[name] = clean_topic_title(item[name])
+            continue
+        if name == "reply_notes":
+            from .scheduled_waits import clean_notes
+            values[name] = clean_notes(item[name])
             continue
         if name == "allowed_dirs_at":
             times = item[name] if isinstance(item[name], dict) else {}
@@ -352,13 +464,32 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
         values["allowed_dirs_at"] = {}
         values["disabled_mcp"] = []
         values["permission_mode"] = "auto"
+        values["reply_notes"] = {}  # Claude's waits only (#749)
+        values["topics"], values["topic_title"], values["topic_started_ms"] = [], "", 0
+        values["topic_number"], values["topic_key"] = 0, ""
     if values["billing"] != "api":
         values["reply_costs"] = {}  # only chats on API credits have them (#692)
     return OwnSession(**values)
 
 
+def _one_at_a_time(method):
+    """A change to the store, or a save, with no other under way: Muse Code
+    saves a turn's state from worker and monitor threads (#701), and a save
+    writes every provider's file, so two at once could write an older list
+    over a newer one."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._changing:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class OwnSessionStore:
     def __init__(self, path: Optional[Path] = None) -> None:
+        #: Held by each change and save (_one_at_a_time). Reading (``all``,
+        #: ``get``, ``contains``) never takes it: the window lists chats on
+        #: its own thread, which mustn't wait for a slow disk.
+        self._changing = threading.RLock()
         self.path = Path(path) if path else platform_paths.app_data_dir() / "sessions.json"
         self._files = PartitionedFile(self.path)
         #: provider -> its own companion file (SEPARATE_PROVIDERS).
@@ -376,6 +507,7 @@ class OwnSessionStore:
 
     # -- persistence ----------------------------------------------------------
 
+    @_one_at_a_time
     def load(self) -> None:
         self._sessions = {}
         self._extras = {}
@@ -569,6 +701,7 @@ class OwnSessionStore:
                 records.append(item)
         return {"version": 1, "sessions": records}
 
+    @_one_at_a_time
     def save(self, *, force_legacy: bool = False) -> None:
         if self._save_blocked:
             raise OSError(f"Changes cannot be saved: {self.load_error}")
@@ -610,7 +743,8 @@ class OwnSessionStore:
 
     def all(self, provider: Optional[str] = "claude") -> List[OwnSession]:
         """Legacy callers see only Claude; None explicitly requests all agents."""
-        return [s for s in self._sessions.values()
+        # Copied first, in one step: another thread may add a chat meanwhile.
+        return [s for s in list(self._sessions.values())
                 if provider is None or s.provider == provider]
 
     def get(self, cli_session_id: str, provider: str = "claude") -> Optional[OwnSession]:
@@ -619,6 +753,7 @@ class OwnSessionStore:
     def contains(self, cli_session_id: str, provider: str = "claude") -> bool:
         return (provider, cli_session_id) in self._sessions
 
+    @_one_at_a_time
     def add(self, session: OwnSession) -> None:
         if not platform_paths.is_safe_id(session.cli_session_id):
             raise ValueError("Not a valid session id.")
@@ -631,6 +766,7 @@ class OwnSessionStore:
         self._sessions[session.identity] = session
         self.save()
 
+    @_one_at_a_time
     def rename_id(self, old_id: str, new_id: str, provider: str = "claude") -> None:
         """Claude reported a different session id than the one we asked for."""
         if not platform_paths.is_safe_id(new_id):
@@ -648,6 +784,169 @@ class OwnSessionStore:
             self._extras[session.identity] = extras
         self.save()
 
+    @_one_at_a_time
+    def start_topic(self, old_id: str, new_id: str, title: str = "") -> None:
+        """A Claude chat goes on in a new native session, and the one it had
+        becomes its latest earlier topic (#780). What belongs to the chat
+        stays (its name, folder, model, Chat Options, permissions); what
+        belongs to that session doesn't. If it can't be saved, nothing
+        changes."""
+        from .topics import clean_title, next_number
+        session = self._with_topics(old_id)
+        if not platform_paths.is_safe_id(new_id) or self.contains(new_id) \
+                or new_id in session.native_ids():
+            raise ValueError("Not a new session id.")
+        self._replace(session, self._on_topic(
+            session, new_id, topics=[*session.topics, self._as_earlier(session)],
+            topic_title=clean_title(title), topic_started_ms=int(time.time() * 1000),
+            topic_number=next_number(session), started=False))
+
+    @_one_at_a_time
+    def return_to_topic(self, current_id: str, native_id: str) -> None:
+        """An earlier topic is the current one again, and the one it was
+        becomes the latest of the others (#780). If it can't be saved, nothing
+        changes."""
+        session = self._with_topics(current_id)
+        item = next((t for t in session.topics if t["native_id"] == native_id), None)
+        if item is None:
+            raise ValueError("That topic is no longer in the chat.")
+        others = [t for t in session.topics if t is not item]
+        self._replace(session, self._as_current(
+            session, item, [*others, self._as_earlier(session)]))
+
+    @_one_at_a_time
+    def delete_topic(self, current_id: str, native_id: str) -> str:
+        """A topic leaves the chat's record; its transcript is left alone. The
+        id of the topic that's current now: the last one that was, if it was
+        the current one that went. ValueError for a chat's only topic."""
+        session = self._with_topics(current_id)
+        if native_id not in session.native_ids():
+            raise ValueError("That topic is no longer in the chat.")
+        if not session.topics:
+            raise ValueError("That is the chat's only topic.")
+        if native_id == current_id:
+            changed = self._as_current(session, session.topics[-1], session.topics[:-1])
+        else:
+            changed = replace(session, topics=[t for t in session.topics
+                                               if t["native_id"] != native_id])
+        self._replace(session, changed)
+        return changed.cli_session_id
+
+    @_one_at_a_time
+    def undo_topic(self, current_id: str, before: OwnSession) -> None:
+        """A chat's record as it was (``before``): its message for another
+        topic didn't go."""
+        session = self.get(current_id)
+        if session is None or session.list_key != before.list_key:
+            raise ValueError("That chat is no longer in The Chat Place's list.")
+        self._replace(session, before)
+
+    def _with_topics(self, current_id: str) -> OwnSession:
+        """The chat whose current topic this is, as a copy that says the
+        numbers and the key that were only worked out until now."""
+        from .topics import every
+        session = self.get(current_id)
+        if session is None:
+            raise ValueError("That chat is no longer in The Chat Place's list.")
+        numbers = {topic.native_id: topic.number for topic in every(session)}
+        return replace(session, topic_key=session.list_key.partition(":")[2],
+                       topic_number=numbers[current_id],
+                       topics=[{**item, "number": numbers[item["native_id"]]}
+                               for item in session.topics])
+
+    @staticmethod
+    def _as_earlier(session: OwnSession) -> dict:
+        return {"native_id": session.cli_session_id, "cwd": session.cwd,
+                "title": session.topic_title, "number": session.topic_number,
+                "started_ms": session.topic_started_ms or session.created_ms}
+
+    def _as_current(self, session: OwnSession, item: dict, topics: List[dict]) -> OwnSession:
+        # Its options may have changed while another topic was current, and
+        # Claude Code would keep the prompt it recorded for it, so that's made
+        # afresh (chat_options.py).
+        return self._on_topic(session, item["native_id"], topics=topics,
+                              cwd=item["cwd"] or session.cwd, topic_title=item["title"],
+                              topic_started_ms=item["started_ms"], topic_number=item["number"],
+                              started=True, prompt_fresh=True)
+
+    @staticmethod
+    def _on_topic(session: OwnSession, native_id: str, **changes) -> OwnSession:
+        """``session`` with another native session as its current one: nothing
+        that belonged to the last one is kept."""
+        return replace(session, **{
+            "last_activity_ms": int(time.time() * 1000), "state": IDLE, "detail": "",
+            "stopped_ms": 0,
+            # Copying the source again would bring its history back.
+            "fork_source": "", "fork_at": "", "api_context": "",
+            # Claude Code records a new system prompt for a new session.
+            "prompt_fresh": False, "prompt_note": "",
+            # claude.ai's copy, and the desktop app's, are of the old one.
+            "bridge_session_id": "", "remote_url": "", "desktop_session_id": "",
+            **changes, "cli_session_id": native_id})
+
+    @_one_at_a_time
+    def _replace(self, session: OwnSession, changed: OwnSession) -> None:
+        """``changed`` in the place of the chat ``session`` is, or was copied
+        from, and saved; if it can't be, nothing changes."""
+        old, new = session.identity, changed.identity
+        if new != old and new in self._sessions:
+            raise ValueError("Session identity already exists.")
+        extras = self._extras.get(old)
+        # Rebuilt in order, so the chat keeps its place in the file.
+        before = self._sessions
+        self._sessions = {(new if key == old else key): (changed if key == old else each)
+                          for key, each in before.items()}
+        if extras:
+            self._extras[new] = extras
+        try:
+            self.save()
+        except Exception:
+            self._sessions = before
+            if new != old:
+                self._extras.pop(new, None)
+            raise
+        if new != old:
+            self._extras.pop(old, None)
+
+    @_one_at_a_time
+    def name_topic(self, cli_session_id: str, native_id: str, title: str) -> bool:
+        """Name one of a chat's topics (#780); "", or the name New Topic
+        offered, goes by its first message. False if the chat has no such
+        topic."""
+        from .topics import every, given_title
+        session = self.get(cli_session_id)
+        if session is None or native_id not in session.native_ids():
+            return False
+        title = given_title(title, next(topic.number for topic in every(session)
+                                        if topic.native_id == native_id))
+        if native_id == session.cli_session_id:
+            self._update_name(cli_session_id, topic_title=title)
+        else:
+            self._update_name(cli_session_id, topics=[
+                {**item, "title": title} if item["native_id"] == native_id else item
+                for item in session.topics])
+        return True
+
+    @_one_at_a_time
+    def rename(self, cli_session_id: str, title: str, *, provider: str = "claude") -> None:
+        """The chat's own name, or an OSError with its old one still in place."""
+        self._update_name(cli_session_id, provider=provider, title=title)
+
+    @_one_at_a_time
+    def _update_name(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
+        """``update``, put back if it can't be saved: you're told it wasn't,
+        so the name mustn't turn up at the next read (#1003). Only for names:
+        what a turn reports (its session id) is worth keeping unsaved."""
+        session = self.get(cli_session_id, provider)
+        before = {name: getattr(session, name) for name in changes} if session else {}
+        try:
+            self.update(cli_session_id, provider=provider, **changes)
+        except OSError:
+            for name, value in before.items():
+                setattr(session, name, value)
+            raise
+
+    @_one_at_a_time
     def update(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
         session = self.get(cli_session_id, provider)
         if session is None:
@@ -667,6 +966,7 @@ class OwnSessionStore:
             setattr(session, name, value)
         self.save()
 
+    @_one_at_a_time
     def add_reply_cost(self, cli_session_id: str, key: str, line: str,
                        provider: str = "claude") -> bool:
         """Keep what a reply in a chat on API credits cost (#692), as its
@@ -682,8 +982,25 @@ class OwnSessionStore:
         self.update(cli_session_id, provider=provider, reply_costs=costs)
         return True
 
-    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
-        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+    @_one_at_a_time
+    def add_reply_note(self, cli_session_id: str, key: str, line: str) -> bool:
+        """Keep the line saying which of Claude's waits won't run (#749)
+        with the reply it follows, and save. False when there's no such
+        Claude chat or nothing to keep; the oldest go once there are too many."""
+        from .scheduled_waits import remember_note
+        session = self.get(cli_session_id, "claude")
+        if session is None:
+            return False
+        notes = remember_note(session.reply_notes, key, line)
+        if notes == session.reply_notes:
+            return False
+        self.update(cli_session_id, provider="claude", reply_notes=notes)
+        return True
+
+    @_one_at_a_time
+    def _remove_entry(self, cli_session_id: str, provider: str) -> None:
+        """The entry itself, put back if that can't be saved. The rest of
+        ``remove`` has files and a lock of its own, so it isn't held here."""
         session = self._sessions.pop((provider, cli_session_id), None)
         extras = self._extras.pop((provider, cli_session_id), None)
         if session is not None:
@@ -694,6 +1011,10 @@ class OwnSessionStore:
                 if extras:
                     self._extras[session.identity] = extras
                 raise
+
+    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
+        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+        self._remove_entry(cli_session_id, provider)
         if provider in ('codex', 'codex-api'):
             # What The Chat Place saved for the chat goes with its entry: its
             # task list, its Allow for This Chat rules and its automatic

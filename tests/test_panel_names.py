@@ -4,12 +4,12 @@ probe surface for one left named by wx. This asks Windows, as a screen reader
 does. These tests construct windows: run them in the VM or CI only."""
 import ctypes
 import threading
+import time
 
 import pytest
 
 wx = pytest.importorskip("wx")
 
-from fake_env import pump  # noqa: E402
 from markers import msaa  # noqa: E402
 from test_ui_hidden import env, frame  # noqa: F401,E402
 from thechatplace.ui.a11y import set_accessible_name  # noqa: E402
@@ -43,12 +43,36 @@ def _asked_from_outside(hwnds):
             failed.append(repr(exc))
     worker = threading.Thread(target=ask, daemon=True)
     worker.start()
-    assert pump(lambda: not worker.is_alive(), timeout=60), "Windows didn't answer"
+    assert _dispatch_until(lambda: not worker.is_alive(), timeout=60), "Windows didn't answer"
     assert failed == []
     return found
 
 
+def _dispatch_until(condition, timeout):
+    """Run every Windows message for this thread until ``condition()``.
+    A page with an accessible object of its own (a property page, #939)
+    answers through COM, whose calls into this thread come as messages to
+    its OleMainThreadWndClass window. In the tests' wx, with no event loop
+    running, ``pump`` left them in the queue (seen in the test VM: 0x400
+    messages to that window, with timers and others, still waiting after
+    5 seconds), so the asking thread hung in ``AccessibleObjectFromWindow``;
+    dispatching them answered it at once. The app's event loop runs them."""
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    message = wintypes.MSG()
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):  # PM_REMOVE
+            user32.TranslateMessage(ctypes.byref(message))
+            user32.DispatchMessageW(ctypes.byref(message))
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
 CLIENT, PANE = 10, 50033  # ROLE_SYSTEM_CLIENT, UIA_PaneControlTypeId
+PROPERTY_PAGE = 38  # ROLE_SYSTEM_PROPERTYPAGE
 
 
 @msaa
@@ -56,6 +80,26 @@ def test_the_main_windows_panels_have_no_name_in_msaa_or_ui_automation(frame):
     panels = [frame.session_view, frame.own_reply, frame.desktop_reply, frame.express_note_panel]
     found = _asked_from_outside([p.GetHandle() for p in panels])
     assert list(found.values()) == [(CLIENT, "", PANE, "")] * len(panels)
+
+
+@msaa
+def test_settings_tabs_pages_are_named_as_their_tabs(frame):
+    """A tab's page is a property page named as its tab, so opening Settings
+    says which is showing ("Speech property page"), as a Windows property
+    sheet's page is (#939), and never "panel" (#829)."""
+    from thechatplace import speech
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        pages = [dialog.pages[key] for key, _title in SETTINGS_PAGES]
+        found = _asked_from_outside([page.GetHandle() for page in pages])
+        # MSAA's role and name, and UI Automation's name (its control type
+        # is the one Windows gives a property page, whatever that is).
+        assert [found[page.GetHandle()][:2] + found[page.GetHandle()][3:] for page in pages] == [
+            (PROPERTY_PAGE, title, title) for _key, title in SETTINGS_PAGES]
+    finally:
+        dialog.Destroy()
 
 
 @msaa

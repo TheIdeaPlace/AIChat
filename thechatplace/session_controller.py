@@ -11,7 +11,8 @@ import threading
 
 from .providers.base import ConversationProvider, ConversationReader, SessionCapabilities
 from .providers.discovery import DiscoveryRegistry
-from .sessions import OWN, STATUS_UNAVAILABLE, SessionInfo, sort_sessions
+from .sessions import (IDLE, OWN, STATUS_UNAVAILABLE, STOPPED_DETAIL, SessionInfo,
+                       ran_since_stop, sort_sessions)
 from .own_store import OwnSession
 from .transcript import Transcript
 
@@ -42,6 +43,18 @@ class SessionController:
             self._claude_discovery,
             *(p for p in self._providers.values()
               if p.provider_id != "claude" and callable(getattr(p, "collect", None)))])
+
+    def ask_for_new_chats(self) -> None:
+        """You asked for a refresh (F5): each provider that can catch up on
+        chats made elsewhere is told, before the list is gathered (#701:
+        an older Muse Code restarts its history host for it)."""
+        for provider in self._providers.values():
+            ask = getattr(provider, "ask_for_new_chats", None)
+            if callable(ask):
+                try:
+                    ask()
+                except Exception:  # noqa: BLE001 - a refresh goes ahead regardless
+                    pass
 
     def collect(self, claude_collect, order, *, owned=(), last_messages=False):
         """Merge current Claude inputs with registered backend discovery.
@@ -116,7 +129,20 @@ class SessionController:
                 info.state, info.detail = STATUS_UNAVAILABLE, ""
                 snapshot.sessions.append(info)
                 indexed[record.identity] = info
+            # A provider that runs its own chats here can say what one is
+            # doing (Muse: from the app's own host); others stay as listed.
+            owned_state = getattr(self._providers[record.provider], "owned_state", None)
+            if callable(owned_state):
+                info.state, info.detail = owned_state(record), ""
             info.source = OWN
+            if (info.state == IDLE and not info.detail
+                    and record.detail == STOPPED_DETAIL
+                    and not ran_since_stop(record.stopped_ms,
+                                           info.turn_started_ms or info.last_activity_ms)):
+                # A turn you stopped (#915): the provider says only idle, so
+                # the row's "stopped" comes from our record, until the next
+                # turn, here or anywhere else, clears it.
+                info.detail = record.detail
             info.title = record.title
             info.unread = record.unread
             info.continued_from = record.forked_from
@@ -161,9 +187,18 @@ class SessionController:
         open_reader = getattr(backend, "open_reader_with_facts", None)
         return open_reader(session) if callable(open_reader) else (self.open_reader(session), "", 0)
 
+    def has_provider(self, provider):
+        """Whether this app session has the provider registered, without I/O."""
+        return not self._closed and provider in self._providers
+
     def can_create(self, provider):
         backend = self._providers.get(provider)
         return not self._closed and backend is not None and bool(getattr(backend, "can_create", lambda: False)())
+
+    def plan_check(self, provider):
+        """A worker action for an enabled subscription, independent of any chat."""
+        if not self._closed:
+            return getattr(self._providers.get(provider), "check_plan", None)
 
     def usage_lines(self, session):
         backend = self._provider(session)
@@ -227,11 +262,14 @@ class SessionController:
         provider = self._providers.get('codex')
         return provider.session_tool_owner(caller) if provider is not None else None
 
-    def owned_action(self, action, record, *args):
-        if action not in ("prepare", "reopen", "send", "steer", "steer_queued", "stop", "answer", "ready", "prepare_policy", "finish_policy",
+    def owned_action(self, action, record, *args, **kwargs):
+        if action not in ("prepare", "reopen", "send", "steer", "steer_queued", "take_queued", "stop", "answer", "ready", "prepare_policy", "finish_policy",
                           "chat_rule_candidate", "allow_for_chat", "chat_rules", "remove_chat_rule", "review_history",
                           "recover", "set_model", "set_mode", "set_auto", "restart_warning", "restart",
-                          "prepare_settings", "prepare_mode", "prepare_chat_options", "feature", "delete", "api_billing"):
+                          "prepare_settings", "prepare_mode", "prepare_chat_options", "feature", "delete", "api_billing",
+                          "prepare_effort", "set_effort", "skills", "aside", "retry", "branch", "tasks", "stop_task",
+                          "settle", "pending_approvals", "turn_in_flight", "poll", "turn_reply",
+                          "compact", "compaction_state"):
             raise ValueError("Unsupported owned chat action")
         if not isinstance(record, OwnSession) or record.provider == "claude":
             raise ValueError("Foreign owned chat required")
@@ -239,7 +277,7 @@ class SessionController:
         method = getattr(backend, "owned_ready" if action == "ready" else action + "_owned", None)
         if not callable(method):
             raise ValueError("This provider cannot perform that action")
-        return method(record, *args)
+        return method(record, *args, **kwargs)
 
     def close(self):
         """Close every registered backend even if one cleanup fails."""

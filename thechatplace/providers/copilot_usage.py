@@ -239,5 +239,15 @@ def usage_lines(snapshots: dict, *, now=None) -> list:
     return lines
 
 
+#: Where Usage and Spending keeps the latest report (usage_figures).
+SAVED_REPORT = "copilot"
+
+
 def read_usage_lines(start=None, *, now=None) -> list:
-    return usage_lines(read_quota(start), now=now)
+    snapshots = read_quota(start)
+    lines = usage_lines(snapshots, now=now)
+    # Kept for Usage and Spending (Ctrl+Shift+4), which shows it with its age
+    # once no Copilot chat is loaded; only a report that read cleanly.
+    from .usage_figures import save_report
+    save_report(SAVED_REPORT, snapshots)
+    return lines

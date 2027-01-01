@@ -82,6 +82,84 @@ def test_a_reply_starting_with_a_heading_is_announced_with_a_stop_after_it():
         'Uploads: message from Laptop: What changed. The upload test failed one run in ten.')
 
 
+MARKED_ANSWER = ("## Summary\nThe **retry timer** now starts in `on_connect`.\n\n"
+                 "- First point: the socket opens first.\n- Second point: a test covers it.\n\n"
+                 "```python\ntimer.start()\nwait()\n```\n\nDone.")
+
+
+def test_ask_asides_answer_is_spoken_in_the_words_a_reply_is_announced_in():
+    """0.6.7 bld04's acceptance test (#870): Ask Aside's spoken answer kept
+    its list dashes and line breaks and said "Code block omitted", while the
+    reply announcement of the same text was in words."""
+    from thechatplace.announce import aside_text, reply_text
+    full = aside_text(MARKED_ANSWER, 'full')
+    assert full == ('Answer. Summary. The retry timer now starts in on_connect. '
+                    'First point: the socket opens first. Second point: a test covers it. '
+                    'Code block, Python, 2 lines. Done.')
+    # Word for word what the reply announcement says after its own start.
+    assert full[len('Answer. '):] == (
+        reply_text('Uploads', MARKED_ANSWER, 'full')[len('Uploads replied. '):])
+    for mark in ('\n', '- ', '**', '`', '#', 'omitted'):
+        assert mark not in full
+    summary = aside_text(MARKED_ANSWER, 'summary')
+    assert summary.startswith('Answer: Summary. The retry timer now starts in on_connect. ')
+    assert summary[len('Answer: '):] == (
+        reply_text('Uploads', MARKED_ANSWER, 'summary')[len('Uploads replied: '):])
+    # A list first: no dash before its first item.
+    assert aside_text('- One thing.\n- Another.', 'summary').startswith('Answer: One thing. ')
+    assert aside_text('- One thing.\n- Another.', 'full') == 'Answer. One thing. Another.'
+    assert aside_text('  ', 'full') is None and aside_text('Yes.', 'silent') is None
+    # At the summary level a code block is still "Code block omitted"; whole,
+    # it says what it is.
+    code = '```python\ntimer.start()\nwait()\n```'
+    assert aside_text(code, 'summary') == 'Answer: Code block omitted. 4 words.'
+    assert aside_text(code, 'full') == 'Answer. Code block, Python, 2 lines.'
+
+
+def test_an_answer_or_reply_of_only_marks_is_its_start_alone():
+    """#870's review: "---" was spoken as "Answer." with a space after it,
+    and "Answer:  1 words." at the summary level. Nothing is left to say
+    once the marks are gone, so it's the start alone, as for a reply."""
+    from thechatplace.announce import aside_text, reply_text
+    for level in ('full', 'summary'):
+        assert aside_text('---', level) == 'Answer.'
+        assert reply_text('Uploads', '---', level) == 'Uploads replied.'
+        assert reply_text('Uploads', '---', level, woke=True) == 'Uploads, scheduled check.'
+        assert reply_text('Uploads', '---', level, remote=True) == (
+            'Uploads replied over Remote Control.')
+        assert reply_text('Uploads', '---', level, cost='6 cents') == 'Uploads replied, 6 cents.'
+    # One word is one word.
+    assert aside_text('Yes.', 'summary') == 'Answer: Yes. 1 word.'
+    assert reply_text('Uploads', 'Yes.', 'summary') == 'Uploads replied: Yes. 1 word.'
+
+
+def test_a_reply_over_remote_control_and_a_scheduled_checks_answer_are_in_a_replys_words():
+    """#870's review: both, new in 0.6.7, spoke a whole reply as written,
+    list dashes, line breaks and code included, and their first sentence
+    with its marks. They're in the words every other reply is announced in."""
+    from thechatplace.announce import reply_text
+    rest = ('Summary. The retry timer now starts in on_connect. '
+            'First point: the socket opens first. Second point: a test covers it. '
+            'Code block, Python, 2 lines. Done.')
+    assert reply_text('PR 749', MARKED_ANSWER, 'full', woke=True) == (
+        f'PR 749, scheduled check: {rest}')
+    assert reply_text('PR 118', MARKED_ANSWER, 'full', remote=True) == (
+        f'PR 118 replied over Remote Control. {rest}')
+    assert reply_text('PR 118', MARKED_ANSWER, 'full') == f'PR 118 replied. {rest}'
+    first = 'Summary. The retry timer now starts in on_connect.'
+    plain = reply_text('PR 118', MARKED_ANSWER, 'summary')
+    count = plain[len(f'PR 118 replied: {first} '):]
+    assert count.endswith(' words.')
+    assert reply_text('PR 749', MARKED_ANSWER, 'summary', woke=True, cost='6 cents') == (
+        f'PR 749, scheduled check, 6 cents: {first} {count}')
+    assert reply_text('PR 118', MARKED_ANSWER, 'summary', remote=True) == (
+        f'PR 118 replied over Remote Control: {first} {count}')
+    # A list first: no dash before its first item, whole or in summary.
+    for kind in ({'woke': True}, {'remote': True}):
+        assert '- ' not in reply_text('PR 1', '- One thing.\n- Another.', 'full', **kind)
+        assert '- ' not in reply_text('PR 1', '- One thing.\n- Another.', 'summary', **kind)
+
+
 def test_first_sentence_with_a_heading():
     from thechatplace.announce import first_sentence
     # The first sentence after a heading comes with it, if there's room.

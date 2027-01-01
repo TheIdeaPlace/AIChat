@@ -62,6 +62,71 @@ def test_delete_keeps_record_until_codex_confirms(frame, env, chat, monkeypatch,
                                   if error else f'Deleted {info.title} permanently.')
 
 
+@pytest.mark.parametrize('error', [False, True])
+def test_its_row_goes_before_the_question_closes_and_comes_back_if_it_stays(
+        frame, env, chat, monkeypatch, error):
+    """Codex takes a moment, and the row was read as the focus came back to
+    the list, then the next one (0.6.9 bld10, NVDA)."""
+    from thechatplace.ui import main_frame
+    info, work = chat
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert info.key in frame._list_keys
+    seen = []
+
+    def ask(text, title, parent, on_yes=None, **options):
+        said = len(env['feedback'])
+        on_yes()
+        seen.append((info.key in frame._list_keys, len(work), len(env['feedback']) - said))
+        return True
+    monkeypatch.setattr(main_frame, 'ask_yes_no', ask)
+    frame.on_delete_permanently()
+    assert seen == [(False, 0, 0)]
+    assert len(work) == 1 and env['feedback'][-1] == f'Deleting {info.title}.'
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert info.key not in frame._list_keys  # nor does a read bring it back
+    work[0][1]('Codex is busy.' if error else 'deleted', error)
+    settle(frame)
+    assert (info.key in frame._list_keys) is error
+
+
+@pytest.mark.parametrize('moved', [False, True])
+def test_you_go_back_to_a_chat_codex_wouldnt_delete_unless_youve_moved(
+        frame, env, chat, monkeypatch, moved):
+    """You were left on the next chat, and nothing said so (0.6.9 bld11)."""
+    from thechatplace.ui import main_frame
+    info, work = chat
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    before = list(frame._list_keys)
+    at = before.index(info.key)
+    frame._select_session_row(info.key)
+    assert frame._session_row_key() == info.key
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(main_frame, 'ask_yes_no',
+                        lambda text, title, parent, on_yes=None, **options: on_yes() or True)
+    frame.on_delete_permanently()
+    landed = frame._session_row_key()
+    assert landed not in (None, info.key)
+    if moved:
+        landed = next(key for key in frame._list_keys if key not in (landed, 'express'))
+        frame._select_session_row(landed)
+    writes = []
+    update = frame.session_rows.update
+    monkeypatch.setattr(frame.session_rows, 'update',
+                        lambda *a, **k: writes.append(a) or update(*a, **k))
+    work[0][1]('Codex is busy.', True)
+    # One write, so no row between is read on the way (#1011).
+    assert len(writes) == 1
+    settle(frame)
+    assert frame._session_row_key() == (landed if moved else info.key)
+    assert info.key in frame._list_keys
+    # In its own place either way, not at the end as a new chat (#1011).
+    assert frame._list_keys == before and before[at] == info.key
+    assert env['feedback'][-1] == f"Couldn't delete {info.title}. Codex is busy."
+
+
 def _saved_for_later(frame, native_id):
     """The task list, Allow for This Chat rules and review history The Chat
     Place saves for a Codex chat, where its own store keeps them."""
@@ -191,12 +256,18 @@ def test_external_codex_chat_can_only_be_hidden(frame, env, chat, monkeypatch):
 
 @pytest.mark.parametrize('dropped', [False, True], ids=['native', 'selection-dropped'])
 @pytest.mark.parametrize('loaded', [False, True])
-def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
+def test_deletion_selects_the_neighbour_once_and_refocuses_an_unloaded_chat(
         frame, env, chat, monkeypatch, loaded, dropped):
     info, work = chat
     other = frame._snapshot.sessions[0]
-    frame.session_list.Set(['Deleted chat', 'Other chat'])
-    frame._list_keys = [info.key, other.key]
+    from thechatplace.list_model import Row
+    # Focus elsewhere (the loaded chat's messages) from the start, as this
+    # deletion has it: with the list focused, the control would hold your
+    # row's new text and write it during the deletion, a write that isn't the
+    # deletion's (tests/test_list_control.py has what that tells).
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.chat_list))
+    frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
+    assert frame.session_rows.held is None
     frame.session_list.SetSelection(0)
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
     if dropped:
@@ -210,9 +281,6 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
             clear(wx.NOT_FOUND)
         monkeypatch.setattr(frame.session_list, 'Delete', drop)
     frame._open = info if loaded else other
-    frame.on_delete_permanently()
-    if not loaded:
-        frame.session_list.SetSelection(1)  # user moves during the RPC
     focus_rows = []
     monkeypatch.setattr(frame.session_list, 'SetFocus',
                         lambda: focus_rows.append(list(frame._list_keys)))
@@ -229,12 +297,44 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
         reselected.append(row)
         select_now(row)
     monkeypatch.setattr(frame.session_list, 'SetSelection', watch_select)
+    frame.on_delete_permanently()
+    assert frame._list_keys == [other.key] and focus_rows == []  # before Codex has answered
+    # Coming back to the list is a SetFocus, which the list control skips
+    # when it's there already (focus is elsewhere, above).
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
-    assert reselected == ([] if after_delete == [0] else [0])
+    # On Linux moving GTK's cursor can select it before wx has to.
+    assert reselected == ([] if after_delete == [0] else [0]) or (
+        wx.Platform == "__WXGTK__" and reselected == [])
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
+
+
+def test_shift_delete_from_the_session_list_leaves_you_on_the_row_in_its_place(
+        frame, env, chat, monkeypatch):
+    """The list focused throughout: Shift+Delete on its row, and when the
+    chat has gone you're on its neighbour, selected once, with no SetFocus
+    on a list that has the focus."""
+    from thechatplace.list_model import Row
+    from test_ui_hidden import _key
+    info, work = chat
+    other = frame._snapshot.sessions[0]
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.session_list))
+    frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
+    frame.session_list.SetSelection(0)
+    monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
+    focused, selected = [], []
+    monkeypatch.setattr(frame.session_list, 'SetFocus', lambda: focused.append(True))
+    select_now = frame.session_list.SetSelection
+    monkeypatch.setattr(frame.session_list, 'SetSelection',
+                        lambda row: (selected.append(row), select_now(row)))
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_DELETE, shift=True)
+    assert len(work) == 1 and frame._list_keys == [other.key]
+    work[0][1]({}, False)
+    assert frame._list_keys == [other.key] and frame.session_rows.focused_key == other.key
+    assert focused == [] and selected in ([0], [])  # [] where the platform moved it
+    assert frame.session_rows.held is None
 
 
 def test_send_during_deletion_preserves_reply_box(frame, env, chat):
@@ -256,3 +356,24 @@ def test_kept_terminal_chat_has_delete_in_its_menu(frame, env, monkeypatch):
         assert any('Delete Session' in item.GetItemLabel() for item in menu.GetMenuItems())
     finally:
         menu.Destroy()
+
+def test_codex_delete_finishes_after_moving_to_another_express_row(frame, env, chat, monkeypatch):
+    from test_ui_express import open_express, replies, turn_on
+    info, work = chat
+    replies(env)
+    turn_on(frame)
+    # Give the synthetic Codex chat a reply, as the provider's snapshot would.
+    snapshot_info = frame._current_info(info.key)
+    snapshot_info.last_reply = "Ready"
+    open_express(frame)
+    frame.chat_list.SetSelection(frame._express_keys.index(info.key))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *args, **kw: None)
+    frame._express_delete()
+    other = next(key for key in frame._express_keys if key != info.key)
+    frame.chat_list.SetSelection(frame._express_keys.index(other))
+    _, done = work.pop()
+    done("deleted", False)
+    assert info.key not in frame._express_keys
+    assert frame._express_selected().key == other
+    assert wx.Window.FindFocus() is frame.chat_list

@@ -38,6 +38,24 @@ def user_text(text, **extra) -> dict:
     return _base("user", message={"role": "user", "content": text}, **extra)
 
 
+def peer_user(name, body, address="uds:fake-pipe-cc-msg-0001", **origin_extra) -> dict:
+    """A message from another Claude session that starts a turn, as Claude
+    Code 2.1.333 writes it (a real run of 2026-12-14): a user record marked
+    isMeta, with a top-level origin of kind "peer" holding the sending
+    session's name and the message's body, and text with Claude Code's own
+    lines before and after the cross-session-message wrapper."""
+    origin = {"kind": "peer", "from": address, "msg_id": _uuid(), "name": name,
+              "fromMode": "prompting", "body": body, "verifiedLocal": True}
+    origin.update(origin_extra)
+    text = ("Another Claude session sent a message:\n"
+            f'<cross-session-message from="{address}" from-name="{name}" '
+            f'from-mode="prompting">\n{body}\n</cross-session-message>\n\n'
+            "This came from another Claude session - not typed by your user")
+    return _base("user", message={"role": "user", "content": text}, isMeta=True,
+                 origin=origin, promptSource="peer", permissionMode="auto",
+                 version="2.1.333")
+
+
 def user_blocks(blocks, **extra) -> dict:
     return _base("user", message={"role": "user", "content": blocks}, **extra)
 

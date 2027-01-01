@@ -81,6 +81,10 @@ def _load():
             gtk.gtk_key_snooper_install.argtypes = [vp, vp]
             gtk.gtk_widget_get_toplevel.restype = vp
             gtk.gtk_widget_get_toplevel.argtypes = [vp]
+            gtk.gtk_window_get_focus.restype = vp
+            gtk.gtk_window_get_focus.argtypes = [vp]
+            gtk.gtk_widget_is_ancestor.restype = i
+            gtk.gtk_widget_is_ancestor.argtypes = [vp, vp]
             gtk.gtk_widget_list_mnemonic_labels.restype = vp
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
@@ -111,6 +115,17 @@ def _load():
             atk.atk_table_ref_at.argtypes = [vp, i, i]
             atk.atk_table_get_type.restype = ctypes.c_size_t
             gobject.g_object_unref.argtypes = [vp]
+            gtk.gtk_tree_view_get_type.restype = ctypes.c_size_t
+            gtk.gtk_tree_view_get_cursor.restype = None
+            gtk.gtk_tree_view_get_cursor.argtypes = [vp, ctypes.POINTER(vp), vp]
+            gtk.gtk_tree_view_set_cursor.restype = None
+            gtk.gtk_tree_view_set_cursor.argtypes = [vp, vp, vp, i]
+            gtk.gtk_tree_path_new_from_string.restype = vp
+            gtk.gtk_tree_path_new_from_string.argtypes = [cp]
+            gtk.gtk_tree_path_get_indices.restype = ctypes.POINTER(i)
+            gtk.gtk_tree_path_get_indices.argtypes = [vp]
+            gtk.gtk_tree_path_free.restype = None
+            gtk.gtk_tree_path_free.argtypes = [vp]
             # Variadic: its arguments are given types at each call.
             gobject.g_signal_emit_by_name.restype = None
             _libs = (gtk, atk, gobject, glib)
@@ -167,6 +182,25 @@ def _accessible(window, inner: bool = True):
     return ctypes.c_void_p(accessible) if accessible else None
 
 
+def holds_focus(window) -> bool:
+    """Whether the focus in `window`'s own window is on it, by GTK's word. A
+    drop-down's focus is on a button inside it, and wx says nothing has the
+    focus when you came to one with Tab. False off Linux."""
+    if not IS_LINUX:
+        return False
+    try:
+        widget = _widget(window) if _load() else None
+        if widget is None:
+            return False
+        gtk = _load()[0]
+        top = gtk.gtk_widget_get_toplevel(widget)
+        focus = gtk.gtk_window_get_focus(top) if top else None
+        return bool(focus) and (focus == widget.value
+                                or bool(gtk.gtk_widget_is_ancestor(focus, widget)))
+    except Exception:  # noqa: BLE001 - never break the window over its focus
+        return False
+
+
 def set_label(window, label: str) -> bool:
     """Give `window` the name Orca reads. True if it was applied. False,
     never an exception, off Linux or without a native widget."""
@@ -188,13 +222,15 @@ def set_description(window, text: str) -> bool:
     """Give `window` a description Orca reads after its name and role. True
     if it was applied. False, never an exception, off Linux or without a
     native widget."""
-    if not IS_LINUX or not text:
+    if not IS_LINUX:
         return False
     try:
         accessible = _accessible(window)
         if accessible is None:
             return False
-        _load()[1].atk_object_set_description(accessible, text.encode("utf-8"))
+        # Empty text clears it: a description that's no longer true, such as
+        # the session list's filter once cleared (#548), must go.
+        _load()[1].atk_object_set_description(accessible, (text or "").encode("utf-8"))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a description
         return False
@@ -307,6 +343,81 @@ def focus_inside(window) -> bool:
         return False
 
 
+def list_cursor(listbox) -> int | None:
+    """The row GTK's cursor is on in `listbox`: the one the arrow keys move
+    from and Orca follows, and not always the selected one
+    (``set_list_cursor``). None off Linux, or with no cursor."""
+    if not IS_LINUX:
+        return None
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return None
+        path = ctypes.c_void_p()
+        libs[0].gtk_tree_view_get_cursor(tree, ctypes.byref(path), None)
+        if not path:
+            return None
+        try:
+            return libs[0].gtk_tree_path_get_indices(path)[0]
+        finally:
+            libs[0].gtk_tree_path_free(path)
+    except Exception:  # noqa: BLE001 - never break the window over a cursor
+        return None
+
+
+def set_list_cursor(listbox, row: int) -> bool:
+    """GTK's cursor on `row`, already selected. wx's SetSelection moves only
+    the selection, so the arrow keys went on from the row you'd left, and in
+    a list with the focus Orca said nothing (#830). Nothing is done if it's
+    there already. True if it was moved."""
+    if not IS_LINUX or row < 0 or list_cursor(listbox) == row:
+        return False
+    return _put_cursor(listbox, row)
+
+
+def _put_cursor(listbox, row: int) -> bool:
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return False
+        path = ctypes.c_void_p(libs[0].gtk_tree_path_new_from_string(str(row).encode()))
+        try:
+            libs[0].gtk_tree_view_set_cursor(tree, path, None, 0)
+        finally:
+            libs[0].gtk_tree_path_free(path)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def report_row(listbox, row: int) -> bool:
+    """Focus reported on `row` of a list you're already in, whose rows have
+    just come (#954). GTK reports its cursor's move on the row's accessible,
+    which it makes only when something asks for that row, and nothing has asked
+    for a row this new: Orca heard only that the list's selection changed, and
+    read nothing. So the row is asked for, then the cursor put on it. True if
+    it was."""
+    if not IS_LINUX or row < 0:
+        return False
+    try:
+        accessible = _accessible(listbox)
+        libs = _load()
+        if accessible is None or not libs[2].g_type_check_instance_is_a(
+                accessible, libs[1].atk_table_get_type()):
+            return False
+        cell = libs[1].atk_table_ref_at(accessible, row, 0)
+        if not cell:
+            return False
+        libs[2].g_object_unref(ctypes.c_void_p(cell))  # the list keeps it
+    except Exception:  # noqa: BLE001 - never break the window over a report
+        return False
+    return _put_cursor(listbox, row)
+
+
 def label_target_is_inner(label, control) -> bool | None:
     """Whether `label`'s access key goes to `control`'s inner widget (the one
     Orca reads), or None off Linux or without native widgets. For tests."""
@@ -321,6 +432,31 @@ def label_target_is_inner(label, control) -> bool | None:
         return bool(pointed) and pointed == target.value
     except Exception:  # noqa: BLE001
         return None
+
+
+def clear_focus(window) -> bool:
+    """Take the keyboard focus off every widget in `window`'s top-level
+    window, for the moment before Settings changes tab (#939). GtkNotebook,
+    switching pages while a page has the focus, gives it to the control the
+    new page last had, and Orca said that before the page's first setting;
+    with nothing focused it leaves the focus alone. True if done, never an
+    exception."""
+    if not IS_LINUX:
+        return False
+    try:
+        libs = _load()
+        widget = _widget(window) if libs else None
+        if widget is None:
+            return False
+        gtk = libs[0]
+        toplevel = gtk.gtk_widget_get_toplevel(widget)
+        if not toplevel:
+            return False
+        gtk.gtk_window_set_focus.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gtk.gtk_window_set_focus(ctypes.c_void_p(toplevel), None)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def forget_labels(window) -> int:

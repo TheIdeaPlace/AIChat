@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -101,7 +101,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Fix the flaky upload test (needs you: Pick a name for the release branch, read-only):",
+   "label": "&Messages in Fix the flaky upload test:",
    "rect": [
     402,
     47,
@@ -119,7 +119,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Fix the flaky upload test (needs you: Pick a name for the release branch, read-only)",
+   "name": "Messages in Fix the flaky upload test",
    "label": "",
    "rect": [
     404,
@@ -148,7 +148,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     399,

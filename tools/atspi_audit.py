@@ -19,10 +19,12 @@ import argparse
 import json
 import sys
 
-#: Roles that need no name: their text, or what they contain, is read.
+#: Roles that need no name: their text, or what they contain, is read. A page
+#: tab list (Settings' tabs, #939) is read as its tab: "Chats page tab". Named,
+#: Orca took it for context and no longer said the dialog's title on opening.
 _NAMELESS_OK = {"table cell", "list item", "text", "paragraph", "terminal", "document web",
                 "document frame", "scroll bar", "filler", "panel", "viewport", "scroll pane",
-                "menu bar", "separator", "tree item"}
+                "menu bar", "separator", "tree item", "page tab list"}
 
 
 def _name(acc) -> str:

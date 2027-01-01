@@ -41,6 +41,15 @@
 #    app could only make it rarer by opening dialogs later, or have the
 #    control said by moving the focus away and back, which would slow
 #    dialogs or say things twice for everyone.
+#
+# 4. Orca 46 remembers which row each list row was in for up to a minute, and
+#    reads the row at that number. With a row gone from above (Express turned
+#    off), Down moved to "Visual probe", Orca's focus was on it, and Orca read
+#    the chat below it, "Write the release notes" (#954, in the job's debug
+#    log: focus on one cell, coordinates 3 from before for a row now at 2).
+#    The app can't tell Orca to forget. So here the row is asked for each
+#    time. Again for CI's Orca only: people using Orca 46 can still hear the
+#    wrong row for up to a minute after rows come or go above it.
 import os
 
 from orca import debug
@@ -125,3 +134,26 @@ if default is not None and AXObject is not None \
     default.Script.presentKeyboardEvent = presentKeyboardEvent
     debug.printMessage(debug.LEVEL_INFO, "TCP #751: no quiet move of the focus from a window "
                        "on a key", True)
+
+try:
+    from orca.ax_table import AXTable
+except Exception:  # noqa: BLE001 - an Orca laid out differently: leave it alone
+    AXTable = None
+
+if AXTable is not None and hasattr(AXTable, "PHYSICAL_COORDINATES_FROM_CELL") \
+        and hasattr(AXTable, "_get_cell_coordinates_from_table_cell"):
+    _coordinates_from_cell = AXTable._get_cell_coordinates_from_table_cell
+    _coordinates_from_table = AXTable._get_cell_coordinates_from_table
+
+    def _cell_row_now(cell):
+        AXTable.PHYSICAL_COORDINATES_FROM_CELL.pop(hash(cell), None)
+        return _coordinates_from_cell(cell)
+
+    def _table_row_now(cell):
+        AXTable.PHYSICAL_COORDINATES_FROM_TABLE.pop(hash(cell), None)
+        return _coordinates_from_table(cell)
+
+    AXTable._get_cell_coordinates_from_table_cell = staticmethod(_cell_row_now)
+    AXTable._get_cell_coordinates_from_table = staticmethod(_table_row_now)
+    debug.printMessage(debug.LEVEL_INFO, "TCP #954: a list row's number is asked for each time",
+                       True)

@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -102,7 +102,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Copilot history preview (idle, read-only):",
+   "label": "&Messages in Copilot history preview:",
    "rect": [
     402,
     32,
@@ -120,7 +120,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Copilot history preview (idle, read-only)",
+   "name": "Messages in Copilot history preview",
    "label": "",
    "rect": [
     404,
@@ -145,7 +145,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     395,

@@ -58,17 +58,24 @@ def test_missing_original_revokes_sending_even_before_discovery(frame, env):
 
 def test_settings_declared_access_keys_are_unique(frame):
     import re
+    from thechatplace.ui.dialogs import SETTINGS_TAB_LABELS
     dialog=SettingsDialog(frame,speech.SpeechSettings(copilot_enabled=True),speech.default_options())
-    seen={}
-    def visit(window):
+    # Unique on each tab, the tabs' own letters (which work from every tab)
+    # included; another tab may use a letter again (#939's decision).
+    tabs={re.search(r'&(.)',label).group(1).casefold():label for label in SETTINGS_TAB_LABELS.values()}
+    def visit(window,seen):
         label=window.GetLabel() if hasattr(window,'GetLabel') else ''
         for key in re.findall(r'(?<!&)&([^&])',label):
             assert key.casefold() not in seen, (key,seen.get(key.casefold()),label)
             seen[key.casefold()]=label
-        for child in window.GetChildren():visit(child)
+        for child in window.GetChildren():visit(child,seen)
     try:
-        visit(dialog)
-        assert seen['y']=='Histor&y retention and kept copies:'
+        chats={}
+        for key,page in dialog.pages.items():
+            seen=dict(tabs)
+            visit(page,seen)
+            if key=='chats':chats=seen
+        assert chats['y']=='Histor&y retention and kept copies:'
     finally:dialog.Destroy()
 
 

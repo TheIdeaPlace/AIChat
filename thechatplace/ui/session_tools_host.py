@@ -12,8 +12,8 @@ from typing import Callable, Optional
 import wx
 
 from .. import session_tools, updater
+from ..provider_storage import why as save_problem
 from ..sessions import WORKING, SessionInfo
-from ..express import EXPRESS_KEY
 
 
 class SessionToolsHost:
@@ -118,7 +118,7 @@ class SessionToolsHost:
                 own = self.store.get(self_id, provider=provider)
                 if own is not None:
                     current = own.to_info()
-        running = {f"own:{session_id}" for session_id in self._runners}
+        running = {self._own_key(session_id) for session_id in self._runners}
         running.update(key for key, state in getattr(self, "_codex_states", {}).items()
                        if state.outcome == "inProgress" or state.requests or state.queued)
         return session_tools.View(sessions=sessions, hidden=set(self.hidden.keys()),
@@ -146,21 +146,13 @@ class SessionToolsHost:
         try:
             self.hidden.hide(info.key)
         except OSError as exc:
-            return f"The Chat Place couldn't save your hidden sessions: {exc}"
+            return f"The Chat Place couldn't save your hidden sessions: {save_problem(exc)}"
         if info.key in self._list_keys:
-            index = self.session_list.GetSelection()
-            selected = (self._list_keys[index]
-                        if 0 <= index < len(self._list_keys) else None)
-            gone = self._list_keys.index(info.key)
-            self.session_list.Delete(gone)
-            del self._list_keys[gone]
-            if self._list_keys:
-                if selected is not None and selected != info.key:
-                    self.session_list.SetSelection(self._list_keys.index(selected))
-                elif selected is not None:
-                    self.session_list.SetSelection(min(gone, len(self._list_keys) - 1))
-            # The sessions listed, not Express's row (#737).
-            self._update_list_label(sum(1 for key in self._list_keys if key != EXPRESS_KEY))
+            # The list's description without it (#548).
+            self._describe_before_removing(info.key)
+            # You stay on your row; if it was this one, on the row that takes
+            # its place (the list control, #876).
+            self.session_rows.remove(info.key)
             self._announce_if_list_emptied()  # it took the last one, under you (#649)
         self.refresh_sessions()
         self._status(f"Hid {info.title}, archived by a session tool. Session, Bring Back "

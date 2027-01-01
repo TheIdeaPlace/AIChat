@@ -12,7 +12,9 @@ import wx
 from theideaplace_appkit import soundgallery as shared
 
 from .. import sound_events, sound_gallery
-from .a11y import set_accessible_name, set_list_items_accessible
+from ..list_model import FIRST, Landing, ListState, Row
+from .a11y import set_accessible_name
+from .list_control import AccessibleList
 from .sizes import dialog_size, dip
 
 LOADING = "Loading the sound scheme gallery…"
@@ -22,6 +24,8 @@ EMPTY = "The gallery has no schemes yet."
 class SoundGalleryDialog(wx.Dialog):
     """Ends with OK once a scheme has been downloaded and checked: ``result`` is the entry and
     its bytes. ``make_gallery`` gives the gallery; ``say`` speaks."""
+
+    WAIT_ON_RELOAD = wx.Platform != "__WXMAC__"
 
     def __init__(self, parent, schemes: List[sound_events.Scheme],
                  make_gallery: Callable[[], shared.Gallery], say: Callable[..., None]):
@@ -39,11 +43,11 @@ class SoundGalleryDialog(wx.Dialog):
         self.status = wx.StaticText(self, label=LOADING)
         outer.Add(self.status, 0, wx.EXPAND | wx.ALL, 10)
         outer.Add(wx.StaticText(self, label="Sound &schemes:"), 0, wx.LEFT | wx.RIGHT, 10)
-        self.list = wx.ListBox(self, style=wx.LB_SINGLE)
-        set_accessible_name(self.list, "Sound schemes")
-        # Windows takes a list box's name from here, not from SetName (a11y.set_accessible_name).
-        set_list_items_accessible(self.list, lambda: "Sound schemes", lambda index: None,
-                                  empty_text="No sound schemes")
+        self.scheme_rows = AccessibleList(
+            self, ListState("Sound schemes", empty_text="No sound schemes"),
+            on_activate=lambda key: self.on_add(), on_move=lambda key: self._show())
+        #: The list box itself.
+        self.list = self.scheme_rows.window
         outer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         outer.Add(wx.StaticText(self, label="&Details:"), 0, wx.LEFT | wx.RIGHT, 10)
         # Read-only text, not a label, so it's in the Tab order and read by line.
@@ -61,29 +65,37 @@ class SoundGalleryDialog(wx.Dialog):
         self.SetSizer(outer)
         self.SetEscapeId(wx.ID_CANCEL)
 
-        self.list.Bind(wx.EVT_LISTBOX, lambda e: self._show())
-        self.list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.on_add())
-        self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.add.Bind(wx.EVT_BUTTON, lambda e: self.on_add())
         self.reload.Bind(wx.EVT_BUTTON, lambda e: self.on_reload())
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
         self._downloading = False
         self._show()
+        # The focus waits on Reload and comes to the list after its rows. The
+        # list is disabled meanwhile, or Windows gives it the focus as the
+        # dialog opens: with a gallery that answers at once, NVDA then read
+        # the first scheme twice (0.6.9's bld06). Not on a Mac, where Reload
+        # may not take the focus.
+        if self.WAIT_ON_RELOAD:
+            self.list.Disable()
         self.reload.SetFocus()
-        wx.CallAfter(lambda: self and self.load())
+        wx.CallAfter(self._opened)
 
     def _on_destroy(self, event):
         if event.GetEventObject() is self:
             self._generation += 1  # what's still coming in is dropped
         event.Skip()
 
-    def _on_list_key(self, event: wx.KeyEvent) -> None:
-        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-            self.on_add()
-            return
-        event.Skip()
-
     # -- loading -------------------------------------------------------------------
+
+    def _opened(self) -> None:
+        """The dialog is up: the list can take the focus, and is read."""
+        if not self or self.IsBeingDeleted():
+            return
+        if self.WAIT_ON_RELOAD:
+            if not self.reload.HasFocus():
+                self.reload.SetFocus()
+            self.list.Enable()
+        self.load()
 
     def _run(self, work: Callable[[], object], done: Callable[[object, Optional[BaseException]], None]) -> None:
         """``work`` on a thread, then ``done(result, problem)`` back here, unless the dialog has
@@ -134,9 +146,8 @@ class SoundGalleryDialog(wx.Dialog):
             self.reload.SetFocus()
             return
         self._set_status(f"{len(self._entries)} scheme{'s' if len(self._entries) != 1 else ''}.")
-        self.list.SetSelection(0)
         self._show()
-        self.list.SetFocus()  # the row speaks for itself
+        self.scheme_rows.focus()  # the row speaks for itself
 
     def _fail(self, problem: BaseException, entry: Optional[shared.Entry] = None) -> None:
         if isinstance(problem, shared.Unreachable) and entry is not None:
@@ -158,7 +169,8 @@ class SoundGalleryDialog(wx.Dialog):
         self.Layout()
 
     def _fill(self) -> None:
-        self.list.Set([sound_gallery.row_label(e, self._schemes) for e in self._entries])
+        self.scheme_rows.update([Row(i, sound_gallery.row_label(e, self._schemes))
+                                 for i, e in enumerate(self._entries)], Landing(FIRST))
 
     # -- the selected scheme ---------------------------------------------------------
 
@@ -183,8 +195,10 @@ class SoundGalleryDialog(wx.Dialog):
             return
         # Focus off Add first: turning off the focused button leaves focus nowhere on Windows.
         if wx.Window.FindFocus() is self.add:
-            self.list.SetFocus()
+            self.scheme_rows.focus()
         self._busy = self._downloading = True
+        from .dialogs import running_loop
+        self._download_loop = running_loop()  # this dialog's own: Add was pressed in it
         self._show()
         text = f"Downloading {entry.name}…"
         self._set_status(text)
@@ -196,8 +210,10 @@ class SoundGalleryDialog(wx.Dialog):
         if problem is not None:
             self._show()
             self._fail(problem, entry)
-            self.list.SetFocus()
+            self.scheme_rows.focus()
             return
         self.result = (entry, data)
         if self.IsModal():
-            self.EndModal(wx.ID_OK)
+            # Not under a dialog that opened over this one meanwhile (#870).
+            from .dialogs import _end_modal_on_top
+            _end_modal_on_top(self, wx.ID_OK, getattr(self, "_download_loop", None))

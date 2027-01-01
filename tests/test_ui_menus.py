@@ -61,7 +61,7 @@ def test_the_menu_bar_is_the_list(frame):
 
 
 def test_the_window_filled_its_own_submenus(frame):
-    assert frame.sort_items and frame.view_items
+    assert frame.sort_items
     assert sum(item.IsChecked() for item in frame.sort_items.values()) == 1
 
 

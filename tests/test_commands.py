@@ -1,8 +1,17 @@
 """The menu commands, checked without wx (#575, #635)."""
 import re
 
-from thechatplace import commands
+from thechatplace import commands, window_keys
 from thechatplace.commands import Command, Menu, access_key, menu_label
+
+
+def test_muse_sign_in_joins_the_other_providers_under_tools():
+    tools = next(menu for menu in commands.MENU_BAR if menu.label.replace("&", "") == "Tools")
+    sign_in = next(item for item in tools.items
+                   if isinstance(item, commands.Menu) and item.label.replace("&", "") == "Sign In")
+    assert [item.id for item in sign_in.items] == [
+        "claude_sign_in", "codex_sign_in", "copilot_sign_in", "muse_sign_in"]
+    assert commands.command("muse_sign_in").label == "&Muse Code..."
 
 
 def all_menus():
@@ -45,7 +54,7 @@ def test_stock_items_are_the_ones_a_mac_moves_into_its_app_menu():
 
 def test_the_dynamic_submenus_are_named_and_empty():
     named = {m.id: m for m in commands.walk() if isinstance(m, Menu) and m.id}
-    assert set(named) == {"sort_sessions", "show_sessions", "sort_express"}
+    assert set(named) == {"sort_sessions", "sort_express"}
     assert all(not m.items for m in named.values())
 
 
@@ -112,6 +121,7 @@ GOLDEN = [
     ('Session', '&Load Session'),
     ('Session', '&Open in Claude\tCtrl+O'),
     ('Session', '&Properties...\tAlt+Enter'),
+    ('Session', 'Fa&vorite\tCtrl+D'),
     ('Session', 'Copy Session Lin&k...\tCtrl+Shift+L'),
     ('Session', 'Re&name Session...\tF2'),
     ('Session', 'Remote &Control...'),
@@ -142,14 +152,23 @@ GOLDEN = [
     ('Chat', 'Retr&y from Here...\tCtrl+Shift+Z', 'Retr&y from Here...'),
     ('Chat', 'Branch &from Here'),
     ('Chat', 'Continu&e on API Credits...'),  # #658
+    ('Chat', 'Continue on S&ubscription...'),  # #707
     ('Chat', '---'),
+    ('Chat', 'T&opics'),  # #780
+    ('Chat > Topics', '&New Topic\tCtrl+Shift+M'),
+    ('Chat > Topics', 'Ne&xt Topic\tF8'),
+    ('Chat > Topics', '&Previous Topic\tShift+F8'),
+    ('Chat > Topics', '&Go to Topic...'),
+    ('Chat > Topics', 'Reply &in This Topic'),
+    ('Chat > Topics', '&Rename Topic...'),
+    ('Chat > Topics', '&Export Topic...'),
+    ('Chat > Topics', '&Delete Topic...'),
     ('Chat', 'Chat Setti&ngs'),
     ('Chat > Chat Settings', 'Change &Model...'),
     ('Chat > Chat Settings', 'Change &Effort...'),
     ('Chat > Chat Settings', 'Change &Permission Mode...\tCtrl+Shift+O'),
     ('Chat > Chat Settings', '&Chat Permissions...\tCtrl+Shift+H'),
     ('Chat > Chat Settings', 'Chat &Options...'),
-    ('Chat', 'Other &Machines...\tCtrl+Shift+M'),
     ('View', 'Go to &Sessions\tCtrl+1'),
     ('View', 'Go to &Messages\tCtrl+2'),
     ('View', 'Go to &Reply\tCtrl+3'),
@@ -158,7 +177,10 @@ GOLDEN = [
     ('View', '---'),
     ('View', 'S&ort Sessions'),
     ('View', 'S&how Sessions'),
+    ('View > Show Sessions', '&Filter Sessions...\tCtrl+Shift+V'),
+    ('View > Show Sessions', '&Clear Filter'),
     ('View', 'Session List &Columns...'),
+    ('View', 'Message List Col&umns...'),
     ('View', 'E&xpress'),
     ('View', 'Sort Ex&press'),
     ('View', 'Show &Tool Activity\tCtrl+T'),
@@ -175,8 +197,11 @@ GOLDEN = [
     ('Tools', 'L&inks...\tCtrl+L'),
     ('Tools', '&Tasks...\tCtrl+Shift+J'),
     ('Tools', 'Suba&gents...'),
+    ('Tools', '&Favorite Messages...\tCtrl+B'),
     ('Tools', 'Change&d Files...\tCtrl+Shift+D'),
     ('Tools', '&Usage and Context...\tCtrl+Shift+U'),
+    # Cmd+Shift+4 takes a screenshot on a Mac: Cmd+Option+4 there.
+    ('Tools', 'Usag&e and Spending...\tCtrl+Shift+4', 'Usag&e and Spending...\tCtrl+Alt+4'),
     ('Tools', '---'),
     ('Tools', 'What AI Knows &About You...\tCtrl+Shift+K'),
     ('Tools', '&Connected Tools (MCP)...'),
@@ -184,6 +209,7 @@ GOLDEN = [
     ('Tools > Sign In', '&Claude Code...'),
     ('Tools > Sign In', 'C&odex...'),
     ('Tools > Sign In', 'Co&pilot...'),
+    ('Tools > Sign In', '&Muse Code...'),
     ('Tools', 'A&PI Keys...'),  # #658
     ('Tools', '---'),
     ('Tools', 'S&ounds...'),
@@ -236,10 +262,10 @@ def test_every_item_has_an_access_key():
 
 #: Access keys of controls always in the main window, or on one of the reply
 #: areas (Your message, Send, Stop, Commands, Attach Files; Open in Claude,
-#: Continue Here).
-#: A visible control's key wins over the menu bar's (#575), so no menu may
-#: share one. tests/test_ui_menus.py checks this list against the window.
-WINDOW_ACCESS_KEYS = set("lmydpoinera")
+#: Continue Here): window_keys' table, which the window takes itself (#795).
+#: No menu may share one (#575). tests/test_ui_menus.py checks this list
+#: against the window.
+WINDOW_ACCESS_KEYS = set(window_keys.LETTERS)
 
 
 def test_no_menu_shares_a_letter_with_a_control_in_the_window():

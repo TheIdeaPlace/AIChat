@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -26,7 +26,7 @@
     630
    ],
    "best": [
-    552,
+    540,
     530
    ],
    "depth": 0,
@@ -37,15 +37,15 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "Session &list, GitHub Copilot chats, 1 of 5:",
+   "label": "Session &list:",
    "rect": [
     8,
     8,
-    213,
+    61,
     16
    ],
    "best": [
-    213,
+    61,
     16
    ],
    "depth": 1,
@@ -55,7 +55,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Session list, GitHub Copilot chats, 1 of 5",
+   "name": "Session list",
    "label": "",
    "rect": [
     10,
@@ -98,7 +98,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Copilot history preview (idle, read-only):",
+   "label": "&Messages in Copilot history preview:",
    "rect": [
     402,
     32,
@@ -116,7 +116,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Copilot history preview (idle, read-only)",
+   "name": "Messages in Copilot history preview",
    "label": "",
    "rect": [
     404,
@@ -125,7 +125,7 @@
     339
    ],
    "best": [
-    200,
+    3882,
     49
    ],
    "depth": 1,
@@ -134,14 +134,14 @@
    "problems": [],
    "items": [
     "You: Explain the upload test.",
-    "Copilot: ## What changed"
+    "Copilot: What changed. The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer to say it's done. uploader.py: flush and close before signalling. test_upload.py: wait on the signal, not on a sleep. Code block, Python, 4 lines. File Lines added Lines removed. uploader.py 4 1 test_upload.py 6 3. See the issue for the history. A long line follows so wrapping shows: wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping."
    ],
    "selection": 1
   },
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     395,

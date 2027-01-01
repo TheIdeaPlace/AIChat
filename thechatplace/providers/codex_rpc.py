@@ -13,6 +13,8 @@ import queue
 import re
 import threading
 
+from theideaplace_appkit import codex_app_server
+
 from .. import __version__, platform_paths
 from .codex_billing import account_matches, config_matches
 from .codex_events import decode_event, CodexTokenUsageEvent, CodexEvent, _text
@@ -24,8 +26,15 @@ class CodexRpcError(RuntimeError):
     """Public diagnostics never include raw RPC payloads or stderr."""
 
 
-class CodexRuntimeProblem(CodexRpcError):
-    """A latched, app-written runtime reason that may be shown to the user."""
+class CodexNotSent(CodexRpcError):
+    """Refused before anything was written: the chat needs reopening, or the
+    connection isn't ready. Nothing went, so the window gives back what was
+    attached (#701). Fixed, app-written words."""
+
+
+class CodexRuntimeProblem(CodexNotSent):
+    """A latched, app-written runtime reason that may be shown to the user.
+    Raised before anything is sent, so it's a CodexNotSent too (#701)."""
 
 
 class CodexApprovalNotSent(CodexRpcError):
@@ -66,6 +75,10 @@ class CodexConnectionFailure(CodexRpcError):
 
 #: One Codex message, at most; longer is refused before anything is sent.
 MAX_MESSAGE_CHARS = 32_000
+#: How long The Chat Place waits for Codex to answer a request, Stop's
+#: turn/interrupt included, before treating it as unanswered. Also how long
+#: after a Stop Codex may take to end the turn before that's said (#915).
+REQUEST_SECONDS = 20.0
 
 #: Every source a chat can come from, for thread/list (it defaults to
 #: interactive sources only).
@@ -195,6 +208,56 @@ _UNKNOWN_METHOD = re.compile(r'unknown variant|unknown method|method not found',
 #: rollout" answers don't count: thread/resume refuses an archived chat, and
 #: a chat that exists mustn't be taken for gone.
 _MISSING_THREAD = re.compile(r'thread not found: ([A-Za-z0-9_-]{1,128})')
+#: Why mcpServer/oauth/login refused, as Codex 0.163 words it, so Sign In can
+#: say a fixed sentence of the app's own rather than "could not start" (#729).
+#: A server with no dynamic client registration (GitHub's): -32603 "...
+#: Dynamic client registration not supported". A stdio server: -32600
+#: "OAuth login is only supported for streamable HTTP servers."
+_SIGN_IN_REFUSALS = (
+    ('no_registration', re.compile(r'dynamic client registration not supported', re.IGNORECASE)),
+    ('not_needed', re.compile(r'oauth login is only supported for streamable http', re.IGNORECASE)),
+)
+
+
+class CodexSignInRefused(CodexRpcError):
+    """Why Sign In for a configured server can't go ahead, in the app's own
+    words (#729). Never Codex's or the server's text."""
+    REASONS = {
+        'no_registration': ("This service doesn't support signing in through Codex. Give Codex a "
+                            "token for it instead: set one in an environment variable and add the "
+                            "server with codex mcp add and --bearer-token-env-var, or follow the "
+                            "service's own instructions for Codex."),
+        'not_needed': ("This tool doesn't need signing in: Codex starts it on this computer "
+                       "without an account."),
+        'token': ("This tool signs in with a token set up in Codex's configuration, so there's "
+                  "nothing to sign in to here. To change the token, change its environment variable."),
+        'not_configured': "This server is no longer configured for the chat folder.",
+    }
+
+    def __init__(self, code):
+        self.code = code if code in self.REASONS else 'not_configured'
+        super().__init__(self.REASONS[self.code])
+
+
+class CodexReconnectRefused(CodexRpcError):
+    """Why Reconnect in Connected Tools didn't reconnect a server, in the
+    app's own words, each with a next step (#729's acceptance test). Never
+    Codex's or the server's text, which can carry the server's own."""
+    REASONS = {
+        'not_own': ("This chat wasn't started in The Chat Place, so its tools aren't connected "
+                    "here and there's nothing to reconnect. Sign In still works. To use a tool "
+                    "here, start a Codex chat in The Chat Place and turn the tool on for it."),
+        'not_enabled': ("This tool is off for this chat, so there's nothing to reconnect. Copy "
+                        "with Tool On makes a copy of the chat with it on."),
+        'timeout': ("Codex took too long to reconnect its tools. Press Reconnect to try again; "
+                    "a server that has to be downloaded first can take a while the first time."),
+        'failed': ("Codex couldn't reconnect its tools. Check the server's settings in Codex "
+                   "(codex mcp list, in a terminal, shows them), then press Reconnect again."),
+    }
+
+    def __init__(self, code):
+        self.code = code if code in self.REASONS else 'failed'
+        super().__init__(self.REASONS[self.code])
 
 
 class CodexDeleteUnanswered(CodexRpcError):
@@ -254,11 +317,9 @@ def check_startable(connection, native_id, thread, *, not_loaded=False, check_tu
         raise CodexTurnRejected('status_unclear', f'{said}, no turns')
 
 
-def is_chatgpt_account(result):
-    """Whether an ``account/read`` answer is the account turns accept."""
-    return (isinstance(result, dict) and isinstance(result.get("account"), dict)
-            and result["account"].get("type") == "chatgpt"
-            and result.get("requiresOpenaiAuth") is True)
+#: Whether an ``account/read`` answer is the account turns accept: a ChatGPT
+#: sign-in with the default model provider (app-kit's, #910).
+is_chatgpt_account = codex_app_server.is_chatgpt_account
 
 
 def verify_codex_rule_layers(result):
@@ -328,7 +389,7 @@ class ReadOnlyCodexConnection:
     MAX_PENDING = 32
     MAX_EVENTS = 32
 
-    def __init__(self, executable=None, *, timeout=20.0, start=None, initialize=True,
+    def __init__(self, executable=None, *, timeout=REQUEST_SECONDS, start=None, initialize=True,
                  receive_events=False, receive_requests=False):
         if timeout <= 0:
             raise ValueError("Codex request timeout must be positive")
@@ -344,9 +405,7 @@ class ReadOnlyCodexConnection:
         self._display_events = {}
         self._display_truncated = {}
         self._deferred_event = None
-        self._abandoned = set()
         self._retired_turns = {}
-        self._abandoned_before = 0
         self._timeout = timeout
         self._lock = threading.Lock()
         self._initialize_lock = threading.Lock()
@@ -361,6 +420,10 @@ class ReadOnlyCodexConnection:
         self._process = (start or platform_paths.start_codex_server)(executable)
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._writer = threading.Thread(target=self._write, daemon=True)
+        if hasattr(self._process, "reader_thread"):
+            # app-kit's CodexServerProcess waits for this reader before
+            # closing the pipe it reads, rather than hang on its lock (#910).
+            self._process.reader_thread = self._reader
         self._reader.start()
         self._writer.start()
         if initialize:
@@ -403,7 +466,7 @@ class ReadOnlyCodexConnection:
         if method not in self.METHODS:
             raise ValueError("Method is not supported by the read-only Codex connection")
         if not self._initialized:
-            raise CodexRpcError("Codex connection is not initialized")
+            raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
         return self._request(method, params, on_sent=on_sent)
 
     def pop_event(self):
@@ -446,6 +509,8 @@ class ReadOnlyCodexConnection:
             category = 'reply' if event.kind in ('text_delta', 'text_completed') else event.kind
             key = (event.thread_id, event.turn_id, event.item_id, category, event.part)
             previous = pending.get(key)
+            if previous is not None and previous.tool:
+                event = replace(event, tool=True)  # completed activity must retain its tool-start sound
             if event.kind in ('text_delta', 'reasoning_delta') and previous is not None:
                 if previous.kind == 'text_completed':
                     return
@@ -457,6 +522,9 @@ class ReadOnlyCodexConnection:
                     cuts.pop(next(iter(cuts)))
                 cuts[(old.thread_id, old.turn_id)] = True
             pending[key] = event
+
+    def _prepare_event(self, event):
+        return event
 
     def _bind_server_request(self, request):
         return request
@@ -524,15 +592,14 @@ class ReadOnlyCodexConnection:
         # request half-registered if it raises.
         if on_sent is not None:
             on_sent()
-        if not pending.ready.wait(self._timeout):
+        # Account app discovery can spend longer fetching the remote catalog.
+        # Keep the ordinary budget for chat/history requests on this connection.
+        timeout = self._timeout * 3 if method == "app/list" else self._timeout
+        if not pending.ready.wait(timeout):
             with self._lock:
+                # Its late answer, if one comes, is dropped by _receive: an
+                # id already sent that nothing waits for (#910).
                 expired = self._pending.pop(request_id, None) is pending
-                if expired:
-                    self._abandoned.add(request_id)
-                    if len(self._abandoned) > 1024:
-                        oldest = min(self._abandoned)
-                        self._abandoned.remove(oldest)
-                        self._abandoned_before = max(self._abandoned_before, oldest)
             if expired:
                 # Only an uncertain inference send can poison other turns.
                 if method in ('turn/start', 'turn/steer'):
@@ -648,6 +715,7 @@ class ReadOnlyCodexConnection:
                     event = decode_event(message["method"], message.get("params"))
                 if event is not None:
                     if isinstance(event, CodexEvent):
+                        event = self._prepare_event(event)
                         if getattr(self, 'billing_route', '') == 'api' and event.kind not in ('text_delta', 'reasoning_delta'):
                             from ..billing import scrub
                             event = replace(event, text=scrub(event.text),
@@ -692,11 +760,15 @@ class ReadOnlyCodexConnection:
         with self._lock:
             if self._closed:
                 return
-            if (request_id in getattr(self, '_abandoned', ())
-                    or request_id <= getattr(self, '_abandoned_before', 0)):
-                return  # a late reply cannot resurrect a timed-out request
             pending = self._pending.get(request_id)
             if pending is None:
+                # Ids only go up, so one already sent that nothing waits for
+                # is a late reply to a timed-out request, and can't resurrect
+                # it. Each is recognized by its id alone: a set of abandoned
+                # ids, trimmed past 1024, once dropped the real answer of a
+                # request still waiting (#910). As in app-kit's CodexAppServer.
+                if request_id <= getattr(self, '_next_id', 0):
+                    return
                 raise ValueError("Unknown response id")
             if "error" in message and "result" not in message:
                 pending.error = CodexRpcError("Codex request failed")
@@ -714,6 +786,9 @@ class ReadOnlyCodexConnection:
                 # the id, which the request already had, and nothing else.
                 missing = _MISSING_THREAD.fullmatch(said) if isinstance(said, str) else None
                 pending.error.missing_thread = missing.group(1) if missing and code == -32600 else None
+                # Which known sign-in refusal it was, if any: a code, not the text.
+                pending.error.sign_in_refusal = next((name for name, pattern in _SIGN_IN_REFUSALS
+                    if isinstance(said, str) and pattern.search(said[:4096])), None)
             elif "error" not in message and isinstance(message.get("result"), dict):
                 pending.result = message["result"]
             else:
@@ -803,5 +878,9 @@ class ReadOnlyCodexConnection:
     def close(self):
         """Wait for process cleanup, including a failure on another worker."""
         self._fail("Codex connection closed")
-        if not self._cleanup_done.wait(10) or self._cleanup_failed:
+        # The cleanup this waits for is app-kit's CodexServerProcess.close,
+        # which can take about 25 seconds: a taskkill (10), two process waits
+        # (5 each) and the reader's (5). Waiting only 10 would call a slow but
+        # successful cleanup a failure; app-kit's own client waits the same (#910).
+        if not self._cleanup_done.wait(codex_app_server.CLOSE_SECONDS) or self._cleanup_failed:
             raise CodexRpcError("Codex process cleanup failed")

@@ -29,8 +29,8 @@ the server reads them from there, so neither is ever on a command line. Each
 tool call is one JSON request over that connection, never pickle.
 
 Archiving one of The Chat Place's own sessions does what Session, Hide Session
-does, through the same store, so the window's list changes at once and View,
-Show Sessions, Hidden and Session, Bring Back Session work on it as usual. A
+does, through the same store, so the window's list changes at once and the
+filter's Show, Hidden and Session, Bring Back Session work on it as usual. A
 desktop app session is never changed (The Chat Place never writes the
 desktop app's files): the answer says so and where to archive it instead.
 
@@ -127,7 +127,9 @@ TOOLS: List[dict] = [
         "description": (
             "Find the sessions whose messages contain some text, ignoring case: like Find "
             "in All Sessions, but across every session, tool activity included. Each match has the session's details and a snippet of the "
-            "newest message that contains it."),
+            "newest message that contains it. A chat can hold several topics, and only its "
+            "current one is in your context: this also searches the earlier topics of "
+            "the chat you are in, for when the user refers back to one."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -321,8 +323,19 @@ def archive_session(view: View, arguments: dict,
         return Result(f"Session {name} was not archived: {problem}", True)
     return Result(
         f"Archived session {name}: The Chat Place has hidden it, as Session, Hide Session "
-        "does. View, Show Sessions, Hidden lists it, and Session, Bring Back Session returns "
-        "it to the list.")
+        "does. To list it, check Hidden under Show in View, Show Sessions, Filter Sessions; "
+        "Session, Bring Back Session then returns it to the list.")
+
+
+def _earlier_topics(view: View) -> List[Tuple[str, SessionInfo]]:
+    """The chat this turn is in, as one session for each topic but its current
+    one (#780), the latest first, with what each is called."""
+    if view.current is None or not view.current.topics:
+        return []
+    from .providers.claude import each_topic
+    named = [(f"topic {topic.number}" + (f": {topic.title}" if topic.title else ""), part)
+             for topic, part in zip(view.current.topics, each_topic(view.current))]
+    return named[-2::-1]
 
 
 def search_transcripts(view: View, arguments: dict) -> Result:
@@ -334,17 +347,40 @@ def search_transcripts(view: View, arguments: dict) -> Result:
     sessions = _listed(view, bool(arguments.get("include_archived")))
     by_key = {info.key: info for info in sessions}
     targets = []
+    topics = {}  # this chat's own come first: they're what "last time" means
+    for name, part in _earlier_topics(view):
+        key = f"{part.key}#{part.cli_session_id}"
+        topics[key] = (name, part)
+        targets.append(Target(key, part.title, part.transcript_path, True,
+                              (lambda session=part: view.read_history(session))
+                              if view.read_history is not None else None))
     for info in sessions:
         read = None
-        if view.read_history is not None and info.provider != "claude":
+        # A chat with topics (#780) is searched in all of them: that's how the
+        # AI finds an earlier one when asked, as it isn't sent them.
+        if view.read_history is not None and (info.provider != "claude" or info.topics):
             read = (lambda session=info: view.read_history(session))
         # Tool calls and their output count, as in the desktop app's search.
         targets.append(Target(info.key, info.title, info.transcript_path, True, read))
     results = search_sessions(targets, query, cancelled=view.cancelled)
     found: List[dict] = []
+    listed = set()
     for match in results.matches:
-        if any(item["sessionId"] == match.key for item in found):
+        if match.key in listed:
             continue  # its newest matching message is already there
+        listed.add(match.key)
+        if match.key in topics:
+            name, part = topics[match.key]
+            item = {"sessionId": view.current.key, "title": part.title, "cwd": part.cwd,
+                    "isCurrentSession": True, "earlierTopic": name}
+            path = part.transcript_path()
+            if path is not None:
+                item["transcriptPath"] = str(path)  # to read more than the snippet
+            item["snippet"] = match.snippet
+            found.append(item)
+            if len(found) >= _limit(arguments, SEARCH_DEFAULT, SEARCH_MAX):
+                break
+            continue
         info = by_key[match.key]
         item = {"sessionId": info.key, "title": info.title, "cwd": info.cwd,
                 "isArchived": is_archived(info, view)}

@@ -4,8 +4,8 @@ Code home."""
 import json
 
 from thechatplace import hub, platform_paths
-from thechatplace.sessions import (DESKTOP, IDLE, VIEW_ALL, VIEW_COWORK, VIEW_DESKTOP, WORKING,
-                                   in_view, load_desktop_sessions)
+from thechatplace.sessions import DESKTOP, IDLE, WORKING, load_desktop_sessions
+from old_views import VIEW_ALL, VIEW_COWORK, VIEW_DESKTOP, in_view
 
 from records import lines, user_text
 

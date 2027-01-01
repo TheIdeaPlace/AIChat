@@ -178,13 +178,16 @@ def set_help(window, text: str) -> bool:
     text beside it, where JAWS and NVDA read a dialog's text as it opens:
     "Use usage credits?" starts on Cancel, so its question is Cancel's help
     on a Mac (#722)."""
-    if not IS_MACOS or not text:
+    if not IS_MACOS:
         return False
     try:
         view = _target_view(window)
         if view is None or not _responds(view, "setAccessibilityHelp:"):
             return False
-        _send(view, "setAccessibilityHelp:", ctypes.c_void_p(_nsstring(text)),
+        # Empty text clears it (nil): a description that's no longer true,
+        # such as the session list's filter once cleared (#548), must go.
+        _send(view, "setAccessibilityHelp:",
+              ctypes.c_void_p(_nsstring(text) if text else None),
               argtypes=(ctypes.c_void_p,))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a hint
@@ -266,6 +269,81 @@ def activate_app() -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def app_is_in_front() -> bool | None:
+    """Whether one of The Chat Place's windows has the keyboard: the main one,
+    a dialog or a native alert. Both are asked: the app is active with no
+    window of its own open, and Apple says only that the key window "might be"
+    nil while it isn't active. None where macOS can't be asked
+    (``wx.GetActiveWindow`` can't say on a Mac: it's always None there, #143)."""
+    if not IS_MACOS or _runtime() is None:
+        return None
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        if not app:
+            return None
+        return bool(_send(app, "isActive", restype=ctypes.c_bool) and _send(app, "keyWindow"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def native_alert_open() -> bool:
+    """Whether a native alert or panel (wx.MessageBox, a file picker) is up,
+    which isn't among wx's windows. False off macOS."""
+    if not IS_MACOS or _runtime() is None:
+        return False
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        return bool(app and _send(app, "modalWindow"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def pasteboard_files(name: str = "") -> list[str]:
+    """The paths of the files and folders on the clipboard, copied in the
+    Finder, say, or [] for none (#653).
+
+    Read from macOS, never through ``wx.FileDataObject``: the Finder puts a
+    file on the clipboard as a reference (``file:///.file/id=...``), and
+    wx 3.3.4 crashed the app turning one into a path. ``filePathURL`` is
+    macOS's own way from a reference to a path, and has no answer for a file
+    that's gone, which is then left out.
+
+    ``name``: another pasteboard than the clipboard, for tests.
+    """
+    if not IS_MACOS or _runtime() is None:
+        return []
+    objc = _runtime()
+    pointer = ctypes.c_void_p
+    try:
+        board = (_send(objc.objc_getClass(b"NSPasteboard"), "pasteboardWithName:",
+                       _nsstring(name), argtypes=(pointer,)) if name
+                 else _send(objc.objc_getClass(b"NSPasteboard"), "generalPasteboard"))
+        if not board:
+            return []
+        classes = _send(objc.objc_getClass(b"NSArray"), "arrayWithObject:",
+                        objc.objc_getClass(b"NSURL"), argtypes=(pointer,))
+        appkit = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+        only_files = _send(objc.objc_getClass(b"NSDictionary"), "dictionaryWithObject:forKey:",
+                           _send(objc.objc_getClass(b"NSNumber"), "numberWithBool:", True,
+                                 argtypes=(ctypes.c_bool,)),
+                           _appkit_constant(appkit, "NSPasteboardURLReadingFileURLsOnlyKey"),
+                           argtypes=(pointer, pointer))
+        urls = _send(board, "readObjectsForClasses:options:", classes, only_files,
+                     argtypes=(pointer, pointer))
+        if not urls:
+            return []
+        paths = []
+        for index in range(_send(urls, "count", restype=ctypes.c_ulong)):
+            url = _send(urls, "objectAtIndex:", index, argtypes=(ctypes.c_ulong,))
+            by_path = _send(url, "filePathURL")
+            path = _to_str(_send(by_path, "path")) if by_path else None
+            if path:
+                paths.append(path)
+        return paths
+    except Exception:  # noqa: BLE001 - nothing to attach; the paste carries on as text
+        return []
 
 
 #: NSEventModifierFlagCommand, in a key equivalent's modifier mask.

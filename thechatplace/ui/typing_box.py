@@ -32,8 +32,9 @@ class TypingBox(wx.TextCtrl):
     box reports (the caret, a selection, ``GetLastPosition``) is the same in
     the text read.
 
-    ``GetRange`` and ``GetLineText`` are left as wx's: nothing reads them,
-    and wxMSW builds a rich box's whole text from ``GetRange``, which C++
+    ``GetRange`` and ``GetLineText`` are left as wx's: anything that reads
+    them passes the text through ``typed_text`` itself (``ui/paste.py``
+    does), and wxMSW builds a rich box's whole text from ``GetRange``, which C++
     could call on an override here and so hand ``raw_value`` (and a screen
     reader) the changed text.
 

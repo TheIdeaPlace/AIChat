@@ -417,6 +417,9 @@ CANCELLED = "cancelled"
 ALREADY_ASKED = "already asked"
 #: The cancel couldn't be sent for a reason of this app's own.
 COULDNT_ASK = "couldn't ask"
+#: Reports where Stop reached a running turn, which then ends as
+#: interrupted (or is closed): the window ties the Stop to it (#915).
+STOPPED_A_TURN = (BEFORE_SENDING, CANCELLED, ALREADY_ASKED)
 
 
 def _stop_report(prompt: str, before: str, after: str) -> str:
@@ -443,6 +446,10 @@ class Stopped(NamedTuple):
     #: NOT_ANSWERING, CANCELLED, ALREADY_ASKED or COULDNT_ASK): the window
     #: says only this, through said().
     report: str = NOTHING_RUNNING
+    #: The turn it was for, as the chat's state names turns
+    #: (CopilotChatState.turn_id); "" when no turn was running. The window
+    #: ties the Stop to it, so only that turn's ending is "stopped" (#915).
+    turn_id: str = ""
 
     def said(self, title: str, name: str, waiting: tuple = ()) -> str:
         """The window's words for this Stop, for chat ``title`` on provider
@@ -459,8 +466,10 @@ class Stopped(NamedTuple):
         if self.report == ALREADY_ASKED:
             return f"{title}: Already asked {name} to stop; The Chat Place closes it if it doesn't."
         if self.report == CANCELLED:
-            return (f"Stop requested. If {name} does not stop within "
-                    f"{CANCEL_GRACE_SECONDS:g} seconds, The Chat Place closes it.")
+            # As every chat's Stop says (#915): "<chat>: stopped." follows
+            # when the turn ends. If Copilot doesn't stop within
+            # CANCEL_GRACE_SECONDS, The Chat Place closes it, and says so then.
+            return "Stopping."
         if self.report == COULDNT_ASK:
             return f"{title}: The Chat Place couldn't ask {name} to stop. Press Stop to try again."
         # NOTHING_RUNNING or NOT_ANSWERING: the turn ended meanwhile, Copilot
@@ -662,6 +671,11 @@ class CopilotChatState:
     running: bool = False
     #: One runs in the background: commands ask too, until it ends.
     background: bool = False
+    #: The turn a Stop you pressed ended (#915), as turn_id names it; "" if
+    #: none. Set by the runtime under its lock, so the window needn't guess
+    #: from its own copy of the state, which can lag. An automatic stop
+    #: (hold) isn't yours, and doesn't set it.
+    stopped_turn: str = ""
 
 
 def _text(value, limit: int = MAX_TEXT_CHARS) -> str:
@@ -1185,6 +1199,8 @@ class _Chat:
         self.problem = ""
         self.notice = ""
         self.outcome = ""
+        #: The turn a Stop you pressed ended (CopilotChatState.stopped_turn).
+        self.stopped_turn = ""
         self.activity = ""
         self.tools_started = 0
         self.edits_made = 0
@@ -2381,10 +2397,13 @@ class CopilotChatRuntime:
                               "Open the chat again to carry on.",
                               "Copilot was closed because another chat couldn't be stopped. "
                               "Open this chat again to carry on.")
+            turn_id = str(chat.turns)  # as snapshot() names it
+            if not hold and report in STOPPED_A_TURN:
+                chat.stopped_turn = turn_id
         if close:
             connection.close()
         self._notify(chat)
-        return Stopped(waiting, report)
+        return Stopped(waiting, report, turn_id)
 
     def _closing(self, chat: _Chat, connection, notice: str, others: str) -> None:
         """With the lock held, before ``connection`` is closed to end
@@ -2737,6 +2756,7 @@ class CopilotChatRuntime:
             location_changed=chat.location_changed, answering=chat.answering or chat.auto,
             running=any(folder.live() for folder in self._related(chat)),
             background=any(folder.live_background() for folder in self._related(chat)),
+            stopped_turn=chat.stopped_turn,
             changed_paths=chat.changed_paths, model=chat.model, models=chat.models,
             tools_started=chat.tools_started, edits_made=chat.edits_made,
             token_usage=(ContextReport(min(1.0, chat.context[0] / chat.context[1]), chat.context[1])

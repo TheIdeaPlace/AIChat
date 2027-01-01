@@ -49,6 +49,9 @@ LIMIT = "limit"
 PEER = "peer"
 SUGGESTED = "suggested"
 LIST_END = "list_end"
+TOPIC_NEW = "topic_new"
+TOPIC_TOP = "topic_top"
+TOPIC_BOTTOM = "topic_bottom"
 #: "Message sent on API credits" (#658). Not in EVENTS yet: every event must
 #: be in app-kit's catalog for this app, with its own sound in each pack, so
 #: it's added there first. Until then the window says "Sent on API credits"
@@ -115,6 +118,13 @@ EVENTS: Tuple[SoundEvent, ...] = (
     # moved, and a second press soon after isn't taken for a repeat (#714 review).
     SoundEvent(LIST_END, "ListEnd", "Reached the end of a list", "edge", AMBIENT,
                answers_you=True),
+    # Where you are among a chat's topics (#780) as you arrow through its messages, which a
+    # row's words don't say. At most one for a key, and as the end of a list: at once or not at all.
+    SoundEvent(TOPIC_NEW, "TopicNew", "Moved into another topic", "topicnew", AMBIENT,
+               answers_you=True),
+    SoundEvent(TOPIC_TOP, "TopicTop", "Top of a topic", "topictop", AMBIENT, answers_you=True),
+    SoundEvent(TOPIC_BOTTOM, "TopicBottom", "Bottom of a topic", "topicbottom", AMBIENT,
+               answers_you=True),
 )
 BY_ID: Dict[str, SoundEvent] = {event.id: event for event in EVENTS}
 BY_KEY: Dict[str, SoundEvent] = {event.key: event for event in EVENTS}
@@ -136,6 +146,7 @@ BUILT_IN: Dict[str, str] = {
     "reply": "Rise", "otherreply": "Low rise", "handon": "Pass", "aside": "Aside", "needsyou": "Call",
     "answer": "Answer", "turnfailed": "Fall", "notsent": "Bump", "asidefailed": "Aside fall", "trouble": "Waver",
     "warning": "Alert", "compacted": "Settle", "peer": "Knock", "suggested": "Taps", "edge": "Edge",
+    "topicnew": "Open", "topictop": "Ceiling", "topicbottom": "Floor",
 }
 
 #: Built-in sound names that only 0.5 previews used: the first set's, and then "edit", the Double

@@ -172,7 +172,9 @@ def test_timeout_isolates_waiters_and_does_not_replay_requests(server):
         assert len(owned) == 1 and owned[0].process.poll() is None
         assert not connection.closed
         assert connection.request("thread/list", {}) == {"echo": {}}
-        for request_id in tuple(connection._abandoned):
+        # Late answers to the two that timed out (any id sent that nothing
+        # waits for) are dropped without ending the connection (#910).
+        for request_id in range(1, connection._next_id + 1):
             connection._receive({"id": request_id, "result": {"late": True}})
         assert not connection.closed
 
@@ -317,7 +319,7 @@ def test_native_launch_uses_stdio_process_tree_and_cleans_up_attach_failure(tmp_
         assert argv == [str(executable), "app-server", "--listen", "stdio://"]
         assert kwargs == dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, creationflags=123,
-                              env=platform_paths.codex_child_environment())
+                              env=platform_paths.codex_child_environment(), cwd=None)
         return process
 
     monkeypatch.setattr(platform_paths, "ProcessTree", Tree)
@@ -1218,7 +1220,7 @@ def test_steer_goes_into_the_running_turn_and_never_starts_one(server, tmp_path,
         assert not service.snapshot('owned').steering
         # A queued message steered: out of the queue only once accepted.
         assert service.send(record, 'Queued one')
-        assert service.steer(record, 'Queued one', index=0) == 'turn'
+        assert service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0) == 'turn'
         assert not service.snapshot('owned').queued
         # The checks ran again before each steer (account, route), and no
         # turn/start went: two turn/steer requests only.
@@ -1264,7 +1266,7 @@ def test_steer_racing_the_turns_end_is_refused_and_a_queued_one_stays_queued(ser
         _wait(lambda: service.snapshot('owned').outcome == 'inProgress')
         assert service.send(record, 'Queued one')
         with pytest.raises(CodexSteerRefused) as refused:
-            service.steer(record, 'Queued one', index=0)
+            service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0)
         assert refused.value.code in ('not_running', 'refused')
         assert not service.snapshot('owned').problem
         # Back in its queue, it goes as the next turn once the turn has ended,
@@ -1287,7 +1289,7 @@ def test_steer_with_the_connection_lost_is_unknown_and_a_queued_one_comes_back(s
         _wait(lambda: service.snapshot('owned').outcome == 'inProgress')
         assert service.send(record, 'Queued one')
         with pytest.raises(CodexConnectionFailure):
-            service.steer(record, 'Queued one', index=0)
+            service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0)
         # Maybe taken: never queued to go again, but back to the reply box.
         assert any(u.unsent == ('Queued one',) for u in updates)
         assert not service.snapshot('owned').queued
@@ -1311,7 +1313,7 @@ def test_a_steer_error_that_isnt_a_refusal_is_unconfirmed(server, scenario, tmp_
         _wait(lambda: service.snapshot('owned').outcome == 'inProgress')
         assert service.send(record, 'Queued one')
         with pytest.raises(CodexRpcError, match='did not confirm') as error:
-            service.steer(record, 'Queued one', index=0)
+            service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0)
         assert not isinstance(error.value, CodexSteerRefused)
         assert not service.snapshot('owned').queued  # never sent again on its own
         assert any(u.unsent == ('Queued one',) for u in updates)
@@ -1360,3 +1362,117 @@ def test_a_failed_turn_doesnt_lock_the_chat(server, scenario, tmp_path, monkeypa
             assert 'still working on a turn' in codex_diagnostics.last_failure()
     finally:
         service.close()
+
+
+def test_slow_app_inventory_keeps_its_wait_without_extending_history_timeout(server):
+    start, _ = server
+    queued = threading.Event()
+    with ReadOnlyCodexConnection(start=start) as connection, ThreadPoolExecutor(2) as pool:
+        # After the handshake, so a busy CI runner's Python startup isn't timed.
+        connection._timeout = 1
+        apps = pool.submit(connection.request, "app/list", {"mode": "hang"}, on_sent=queued.set)
+        assert queued.wait(5)
+        app_id = connection._next_id
+        history = pool.submit(connection.request, "thread/read", {"mode": "hang"})
+        with pytest.raises(CodexRpcError, match="timed out"):
+            history.result(timeout=5)
+        assert not apps.done()
+        connection._receive({"id": app_id, "result": {"data": []}})
+        assert apps.result(timeout=5) == {"data": []}
+        assert not connection.closed
+
+
+def test_app_inventory_still_has_a_bounded_wait(server):
+    start, _ = server
+    with ReadOnlyCodexConnection(start=start) as connection:
+        # Do not constrain Python startup time on a busy CI runner.
+        connection._timeout = 0.1
+        with pytest.raises(CodexRpcError, match="timed out"):
+            connection.request("app/list", {"mode": "hang"})
+        assert not connection.closed
+        # The next answer gets a normal wait: 0.1 seconds timed out on a
+        # busy macOS runner too (the release build at c2cfea5b).
+        connection._timeout = 10
+        assert connection.request("thread/list", {}) == {"echo": {}}
+
+
+def test_fresh_discovery_preserves_factory_and_cannot_start_after_owner_close():
+    factory = lambda executable: pytest.fail("No process should start")
+    manager = ManagedCodexConnection("native-exe", factory=factory)
+    with manager.fresh() as discovery:
+        assert discovery._factory is factory and discovery._executable == "native-exe"
+        manager.close()
+        with pytest.raises(CodexRpcError, match="backend closed"):
+            discovery.request("model/list", {})
+    with pytest.raises(CodexRpcError, match="backend closed"):
+        with manager.fresh():
+            pass
+
+
+def test_owner_close_cancels_transient_discovery_handshake(server):
+    start, owned = server
+    handshake = threading.Event()
+    def factory(executable):
+        connection = ReadOnlyCodexConnection("hang-init", start=start, initialize=False)
+        encode = connection._encode
+        def encoded(message):
+            result = encode(message)
+            if message.get("method") == "initialize":
+                handshake.set()
+            return result
+        connection._encode = encoded
+        return connection
+    manager = ManagedCodexConnection(factory=factory)
+    def read():
+        with manager.fresh() as discovery:
+            return discovery.request("model/list", {})
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(read)
+        assert handshake.wait(5)
+        manager.close()
+        with pytest.raises(CodexRpcError, match="closed"):
+            pending.result(timeout=5)
+    assert owned[0].process.poll() is not None and not manager._transient
+
+
+def test_owner_close_waits_for_transient_late_factory_and_disposes_it(server):
+    start, owned = server
+    entered, release = threading.Event(), threading.Event()
+    def factory(executable):
+        entered.set()
+        assert release.wait(5)
+        return ReadOnlyCodexConnection(start=start, initialize=False)
+    manager = ManagedCodexConnection(factory=factory)
+    def read():
+        with manager.fresh() as discovery:
+            return discovery.request("model/list", {})
+    with ThreadPoolExecutor(2) as pool:
+        pending = pool.submit(read)
+        assert entered.wait(5)
+        close = pool.submit(manager.close)
+        try:
+            with manager._condition:
+                assert manager._condition.wait_for(lambda: manager._closed, timeout=5)
+            assert not close.done()
+        finally:
+            release.set()
+        close.result(timeout=5)
+        with pytest.raises(CodexRpcError, match="backend closed"):
+            pending.result(timeout=5)
+    assert owned[0].process.poll() is not None and not manager._transient
+
+
+def test_failed_transient_cleanup_retains_shutdown_ownership():
+    connection = SimpleNamespace(closed=False, initialize=lambda: None,
+        request=lambda method, params: {"ok": True})
+    def failed_close():
+        raise RuntimeError("private cleanup details")
+    connection.close = failed_close
+    manager = ManagedCodexConnection(factory=lambda executable: connection)
+    with pytest.raises(CodexRpcError, match="^Codex backend cleanup failed$"):
+        with manager.fresh() as discovery:
+            discovery.request("model/list", {})
+    assert len(manager._transient) == 1
+    with pytest.raises(CodexRpcError, match="^Codex backend cleanup failed$"):
+        manager.close()
+    assert manager._transient  # cleanup failure must not lose process ownership

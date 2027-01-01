@@ -1,4 +1,5 @@
-"""Every list box gets the app's list accessible (#648), checked in the source so it needs no
+"""Every list box gets one of the app's list accessibles (#648): ``a11y.ListAccessible``, or the
+one list control's (``list_accessible.install``, #876), checked in the source so it needs no
 window: on Windows an empty list box without one reads as "unknown" with NVDA (#621), and one
 with rows reads its row twice on arrival (#616, #647)."""
 import re
@@ -6,8 +7,10 @@ from pathlib import Path
 
 UI = Path(__file__).resolve().parent.parent / "thechatplace" / "ui"
 CREATED = re.compile(r"(self\.\w+)\s*=\s*wx\.ListBox\(")
-#: Any of these gives a list box its ``ListAccessible`` (ui/a11y.py).
-GIVEN = ("set_accessible_name", "set_list_items_accessible", "set_empty_list_text")
+#: Any of these gives a list box its ``ListAccessible`` (ui/a11y.py), or the list control's
+#: (ui/list_accessible.py).
+GIVEN = ("set_accessible_name", "set_list_items_accessible", "set_empty_list_text",
+         "list_accessible.install")
 
 
 def test_every_list_box_gets_a_list_accessible():

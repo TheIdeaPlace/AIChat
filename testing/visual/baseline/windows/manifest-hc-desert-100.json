@@ -225,11 +225,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    938
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with no Codex installation"
+   "about": "Settings, Speech tab"
   },
   "new-session": {
    "kind": "dialog",
@@ -589,11 +589,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    963
+    459
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings once Copilot CLI has a session: its check box shows"
+   "about": "Settings, Chats tab, once Copilot CLI has a session: its check box shows"
   },
   "main-copilot": {
    "kind": "window",
@@ -771,11 +771,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    923
+    419
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with Codex automatically included"
+   "about": "Settings, Chats tab, with Codex automatically included"
   },
   "codex-review-history": {
    "kind": "dialog",
@@ -1275,7 +1275,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    990
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1420,6 +1420,76 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "OpenAI Usage with estimated maximum and unknown spending"
+  },
+  "settings-reading": {
+   "kind": "dialog",
+   "png": "settings-reading-hc-desert-100.png",
+   "json": "settings-reading-hc-desert-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Reading tab"
+  },
+  "settings-chats": {
+   "kind": "dialog",
+   "png": "settings-chats-hc-desert-100.png",
+   "json": "settings-chats-hc-desert-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Chats tab, with no Codex installation"
+  },
+  "settings-claude": {
+   "kind": "dialog",
+   "png": "settings-claude-hc-desert-100.png",
+   "json": "settings-claude-hc-desert-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Claude tab"
+  },
+  "settings-api-credits": {
+   "kind": "dialog",
+   "png": "settings-api-credits-hc-desert-100.png",
+   "json": "settings-api-credits-hc-desert-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, API Credits tab"
+  },
+  "settings-updates": {
+   "kind": "dialog",
+   "png": "settings-updates-hc-desert-100.png",
+   "json": "settings-updates-hc-desert-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Updates tab"
   }
  },
  "seconds": 92.2

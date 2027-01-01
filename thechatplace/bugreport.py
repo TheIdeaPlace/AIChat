@@ -47,7 +47,7 @@ _VERSIONS = {
 CLI_NAMES = {"claude": "Claude Code", "codex": "Codex", "copilot": "Copilot CLI"}
 #: How the session counts name a row's provider and kind.
 _PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "copilot": "Copilot",
-                   "agents": "Agent conversations", "imported": "Imported"}
+                   "muse": "Muse Code", "agents": "Agent conversations", "imported": "Imported"}
 _KIND_NAMES = {"own": "Chat Place", "terminal": "terminal", "kept": "kept",
                "editor": "editor", "command_line": "command line",
                "app_server": "other app", "external": "other app"}
@@ -105,6 +105,25 @@ def cli_version(provider: str) -> str:
     # #463: the launcher behaves differently, and a report can't name the path.
     launcher = provider == "copilot" and platform_paths.is_copilot_launcher(path)
     return f"{match.group(1)} (through VS Code's launcher)" if launcher else match.group(1)
+
+
+def muse_version(provider=None) -> str:
+    """Muse Code's version for a report, when its preview is on: the one
+    that's running for ``provider`` (it updates itself, so that can differ
+    from the one installed), and whether the app was checked with it; with
+    none running, the installed one's; "not found" or "unknown". Only ever a
+    number. Asked as the report is gathered, never kept from start-up."""
+    from .providers.muse_connection import plain_version
+    try:
+        running, checked = provider.running_build() if provider is not None else ("", True)
+        if running:
+            if not plain_version(running):
+                return "unknown"
+            return running + ("" if checked else ", not checked with this version of The Chat Place")
+        path = platform_paths.find_muse().path
+        return (platform_paths.muse_version(path) or "unknown") if path else "not found"
+    except Exception:  # noqa: BLE001 - a report must still open
+        return "unknown"
 
 
 def claude_code_version() -> str:
@@ -249,6 +268,19 @@ def ago(seconds: float) -> str:
     return "just now"
 
 
+def _filter_fact(speech) -> str:
+    """"showing every chat not archived or hidden", or "filtered by AI,
+    Group": the categories the filter narrows (#548), named only."""
+    from . import session_filter as sf
+    flt = sf.SessionFilter.from_json(getattr(speech, "session_filter", None))
+    if flt is None:
+        return f"showing the old view {speech.session_view!r}" if not \
+            str(speech.session_view).startswith("group:") else "showing the old view of a group"
+    narrowed = [c.name for c in sf.CATEGORIES if flt.cleared_in(c.id) != sf.DEFAULT.cleared_in(c.id)]
+    return "filtered by " + ", ".join(narrowed) if narrowed \
+        else "showing every chat not archived or hidden"
+
+
 def _system_name() -> str:
     """The label for the operating system line."""
     return {"win32": "Windows", "darwin": "macOS", "linux": "Linux"}.get(sys.platform, "System")
@@ -304,12 +336,21 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     if api_key is None:
         api_key = claude_api_key_set()
     facts.append(("Claude API key", "set" if api_key else "not set"))
+    # Whether Muse Code's preview is on, so "preview off" reads apart from
+    # "not installed" (#464, #701). Its version only while it's on: off,
+    # nothing of Muse Code's is looked for.
+    facts.append(("Muse Code", "; ".join(filter(None, (versions.get("muse"), "preview on")))
+                  if speech.muse_enabled else "preview off"))
+    # Muse Code chats' git option (Windows only, where it does anything):
+    # it explains git failing in a chat.
+    if sys.platform == "win32":
+        facts.append(("Git's OpenSSL in Muse Code chats",
+                      "on" if speech.muse_git_openssl else "off"))
     facts += [
         ("Announcements", f"{speech.announce}, speech engine {speech.engine}"),
-        # A group's name is yours and may name people or work: never in a report.
-        ("Session list", "showing " + ("a group" if speech.session_view.startswith("group:")
-                                       else speech.session_view)
-         + f", sorted {speech.session_order}"),
+        # Which categories the filter narrows, never what's in them: a
+        # group's name is yours and may name people or work (#548).
+        ("Session list", _filter_fact(speech) + f", sorted {speech.session_order}"),
         ("Reading", "formatted full messages" if speech.formatted_messages else "plain text",),
     ]
     if display:

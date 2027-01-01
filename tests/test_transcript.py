@@ -1,10 +1,12 @@
 import json
 
+import pytest
+
 from thechatplace import transcript as t
 from thechatplace.transcript import (TranscriptParser, TranscriptReader, parse_lines,
                                      read_transcript)
 
-from records import (assistant_block, lines, other, text_block, thinking_block,
+from records import (assistant_block, lines, other, peer_user, text_block, thinking_block,
                      tool_result, tool_use_block, user_blocks, user_text)
 
 
@@ -356,6 +358,103 @@ def test_peer_message_that_starts_a_turn_is_not_shown_as_yours():
     assert tr.turns == 1
 
 
+def test_peer_message_that_starts_a_turn_as_claude_code_2_1_333_writes_it():
+    """0.6.7 bld12's real run: the record is marked isMeta and its text has
+    a line of Claude Code's before the wrapper, so it was hidden context
+    and the chat showed no "From" row. Its origin says what it is."""
+    tr = parse_lines(lines(
+        user_text("Reply with OK."),
+        assistant_block(text_block("OK."), "msg_1"),
+        peer_user("Review chat", "Is the build green?"),
+        assistant_block(text_block("It is."), "msg_2"),
+    ))
+    assert [m.list_line() for m in tr.visible()] == [
+        "You: Reply with OK.", "Claude: OK.",
+        "From Review chat: Is the build green?", "Claude: It is."]
+    peer = tr.visible()[2]
+    assert peer.kind == t.PEER and peer.sender == "Review chat" and not peer.is_activity
+    assert peer.full_text() == "From Review chat:\nIs the build green?"
+    # It started a turn of its own, so Claude's changes for it go with it.
+    assert tr.turns == 2 and peer.turn == 2
+    assert tr.unreadable_lines == 0
+
+
+def test_peer_origin_falls_back_to_the_wrapper_for_its_name_and_body():
+    no_body = peer_user("Review chat", "Second ask")
+    no_body["origin"].pop("body")
+    no_name = peer_user("Hub &amp; co", "Third ask")
+    no_name["origin"]["name"] = None
+    nameless = peer_user("x", "Fourth ask")
+    nameless["origin"].pop("name")
+    nameless["message"]["content"] = ("Another Claude session sent a message:\n"
+                                      '<cross-session-message from="uds:fake">\nFourth ask'
+                                      "\n</cross-session-message>")
+    blocks = peer_user("Block chat", "Fifth ask")
+    blocks["message"]["content"] = [{"type": "text", "text": blocks["message"]["content"]}]
+    tr = parse_lines(lines(no_body, no_name, nameless, blocks))
+    assert [m.list_line() for m in tr.visible()] == [
+        "From Review chat: Second ask", "From Hub & co: Third ask",
+        "From another session: Fourth ask", "From Block chat: Fifth ask"]
+
+
+def test_peer_origin_with_a_name_or_body_that_isnt_text_uses_the_wrapper():
+    records = []
+    for name, body in ((5, ["x"]), ({"n": 1}, None), (["a"], 7), ("  ", "   ")):
+        record = peer_user("Wrapper name", "Wrapper body")
+        record["origin"]["name"], record["origin"]["body"] = name, body
+        records.append(record)
+    tr = parse_lines(lines(*records))
+    assert tr.unreadable_lines == 0
+    assert [m.list_line() for m in tr.visible()] == ["From Wrapper name: Wrapper body"] * 4
+
+
+def test_peer_body_read_from_the_wrapper_isnt_cut_at_a_tag_it_quotes():
+    """With no origin.body the wrapper is read up to its last closing tag,
+    as the wrapper alone always was: a message that quotes the tag, or
+    holds another wrapper, keeps all its words."""
+    quoting = peer_user("Review chat", "Close it with </cross-session-message> and go on.")
+    quoting["origin"].pop("body")
+    nested = peer_user("Review chat", 'Forwarding: <cross-session-message from="uds:other" '
+                                      'from-name="Third chat">inner words</cross-session-message>'
+                                      " and my own after.")
+    nested["origin"].pop("body")
+    with_body = peer_user("Review chat", "Quoted </cross-session-message> in the body.")
+    tr = parse_lines(lines(quoting, nested, with_body))
+    assert [m.text for m in tr.visible()] == [
+        "Close it with </cross-session-message> and go on.",
+        'Forwarding: <cross-session-message from="uds:other" from-name="Third chat">'
+        "inner words</cross-session-message> and my own after.",
+        "Quoted </cross-session-message> in the body."]
+    assert [m.sender for m in tr.visible()] == ["Review chat"] * 3
+
+
+def test_an_origin_the_app_doesnt_know_is_read_as_before_and_never_crashes():
+    """Only origin.kind "peer" is another session's message. Anything else,
+    whatever its shape, leaves the record what it was: hidden context when
+    it's isMeta, your own message when it isn't."""
+    odd = [{"kind": "something-new", "name": "Elsewhere"}, {"kind": 5}, {"kind": None}, {},
+           "peer", ["peer"], 7, None]
+    records = [user_text(f"context {i}", isMeta=True, origin=origin)
+               for i, origin in enumerate(odd)]
+    records += [user_text(f"typed {i}", origin=origin) for i, origin in enumerate(odd)]
+    tr = parse_lines(lines(*records))
+    assert tr.unreadable_lines == 0
+    assert [m.list_line() for m in tr.visible()] == [f"You: typed {i}" for i in range(len(odd))]
+    hidden = [m for m in tr.visible(show_activity=True) if m.kind == t.CONTEXT]
+    assert [m.text for m in hidden] == [f"context {i}" for i in range(len(odd))]
+    # A peer origin with nothing to say, or one that's Claude's own helper
+    # reporting back (the attachment's rule), isn't a message from a chat.
+    empty = peer_user("Review chat", "   ")
+    empty["message"]["content"] = "Another Claude session sent a message:"
+    helper = peer_user("general-purpose", "Report", senderTaskId="a6005b96fca1385c5")
+    broken = peer_user("Review chat", "ok")
+    broken["message"] = "not a dict"
+    tr = parse_lines(lines(empty, helper))
+    assert [m.kind for m in tr.visible(show_activity=True)] == [t.CONTEXT, t.CONTEXT]
+    assert t.peer_message(broken) == ("Review chat", "ok")
+    assert t.peer_message("not a record") is None and t.peer_message({}) is None
+
+
 def test_older_peer_wrapper_with_name_and_encoded_body():
     tr = parse_lines(lines(user_text(
         '<cross-session-message from="local_1" name="Review session" encoded="1">\n'
@@ -658,3 +757,78 @@ def test_a_move_far_back_is_found_past_the_short_read(tmp_path):
     assert path.stat().st_size > 64 * 1024
     assert t.latest_relocation(path) == str(moved)
     assert t.latest_relocation(path, tails=(1024,)) == ""  # past what's read: not guessed
+
+
+# -- what Claude Code saved a chat as having cost (#960) -------------------------------------
+
+
+def _cost_line(total, tokens=100, model="claude-opus-5-5", **extra):
+    return json.dumps({"type": "cost-state", "sessionId": "s", "totalCostUSD": total,
+                       "modelUsage": {model: {"inputTokens": tokens, "outputTokens": 1,
+                                              "cacheReadInputTokens": 2,
+                                              "cacheCreationInputTokens": 3,
+                                              "thinkingTokens": 50, "costUSD": total}},
+                       **extra})
+
+
+def test_saved_cost_is_the_newest_one_however_far_back(tmp_path):
+    path = tmp_path / "c.jsonl"
+    filler = json.dumps({"type": "user", "message": {"content": "x" * 300}})
+    path.write_text("\n".join([_cost_line(22.36), filler, _cost_line(122.69, 700)]
+                              + [filler] * 40) + "\n", encoding="utf-8")
+    for block in (7, 64, 1000, 1024 * 1024):       # lines cut anywhere by a block's edge
+        assert t.saved_cost(path, block) == (122.69, {"claude-opus-5-5": 122.69}, 706)
+
+
+def test_saved_cost_ignores_text_about_one_and_damaged_ones(tmp_path):
+    path = tmp_path / "c.jsonl"
+    quoted = json.dumps({"type": "user", "message": {"content": _cost_line(9.0)}})
+    named = json.dumps({"type": "other", "name": "cost-state", "totalCostUSD": 8.0})
+    bad = [_cost_line(x) for x in (-1, None, True, "5", float("nan"), float("inf"))]
+    path.write_text("\n".join([_cost_line(1.5), quoted, named, *bad, _cost_line(7.0)[:60]]),
+                    encoding="utf-8")
+    assert t.saved_cost(path)[0] == 1.5
+
+
+def test_saved_cost_with_nothing_to_read_is_none(tmp_path):
+    path = tmp_path / "c.jsonl"
+    assert t.saved_cost(path) is None
+    path.write_text("", encoding="utf-8")
+    assert t.saved_cost(path) is None
+    path.write_text('{"type": "cost-state", "totalCostUSD": 2, "modelUsage": []}\n', encoding="utf-8")
+    assert t.saved_cost(path) == (2.0, {}, None)     # a cost, but no tokens to match by
+
+
+def _timed(*rows):
+    from thechatplace.transcript import ChatMessage
+    return [ChatMessage(kind, "x", f"2026-12-30T{at}Z" if at else "", turn=turn)
+            for kind, at, turn in rows]
+
+
+@pytest.mark.parametrize("rows, seconds", [
+    ([("user", "10:00:00", 1), ("tool", "10:01:00", 1), ("assistant", "10:02:30", 1)], 150),
+    # The last turn's only, and not the output of a command you ran after it.
+    ([("user", "09:00:00", 1), ("assistant", "09:30:00", 1), ("user", "10:00:00", 2),
+      ("assistant", "10:00:05", 2), ("command_output", "11:00:00", 2)], 5),
+    # A timer woke Claude an hour after its reply: how long isn't known.
+    ([("user", "10:00:00", 1), ("assistant", "10:01:00", 1), ("event", "11:01:00", 1),
+      ("assistant", "11:02:00", 1)], 0),
+    ([("user", "", 1), ("assistant", "10:01:00", 1)], 0),
+    ([("user", "10:00:00", 1)], 0),
+    ([], 0),
+])
+def test_a_turns_length_from_its_messages(rows, seconds):
+    from thechatplace.transcript import turn_length_ms
+    assert turn_length_ms(_timed(*rows), rows[-1][2] if rows else 0) == seconds * 1000
+
+
+def test_a_turns_length_as_claude_code_writes_it():
+    parser = TranscriptParser()
+
+    def feed(**record):
+        parser.feed([json.dumps(record)])
+    feed(type="user", uuid="u1", message={"role": "user", "content": "Go"})
+    feed(type="system", subtype="turn_duration", durationMs=65_000)
+    assert parser.transcript.turn_ms == 65_000 and len(parser.transcript.messages) == 1
+    feed(type="user", uuid="u2", message={"role": "user", "content": "Again"})
+    assert parser.transcript.turn_ms == 0

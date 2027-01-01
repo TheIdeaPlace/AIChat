@@ -61,6 +61,139 @@ def select(frame, title):
 # -- New Session and the Chat Options dialog ------------------------------------------------
 
 
+def test_new_session_names_each_provider_as_the_session_list_does(frame, folder):
+    """Muse Code, not "Muse" (Orca, #701): the Provider box was each id capitalized."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, folder, providers=("claude", "codex", "copilot", "muse"),
+                              provider="muse")
+    try:
+        choice = dialog.provider_choice
+        assert [choice.GetString(i) for i in range(choice.GetCount())] == [
+            "Claude", "Codex", "Copilot", "Muse Code"]
+        assert choice.GetStringSelection() == "Muse Code"
+    finally:
+        dialog.Destroy()
+
+
+#: Shaped like installed 1.4.24's catalog and profiles (ids synthetic).
+MUSE_CHOICES = {
+    "models": (("synthetic-a", "Synthetic A", ("low", "medium", "high"), "medium"),
+               ("synthetic-b", "Synthetic B", ("minimal", "low", "high", "max"), "max")),
+    "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                 (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+
+
+def _muse_dialog(frame, folder, loaded=MUSE_CHOICES):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    asked = []
+    dialog = NewSessionDialog(frame, folder, providers=("claude", "muse"), provider="muse",
+                              load_muse_choices=lambda done: (asked.append(done),
+                                                              done(loaded, loaded is None)))
+    wx.GetApp().ProcessPendingEvents()  # the CallAfter that asks for the choices
+    return dialog, asked
+
+
+def _strings(choice):
+    return [choice.GetString(i) for i in range(choice.GetCount())]
+
+
+def test_new_session_offers_muse_models_efforts_and_profiles(frame, folder):
+    """Model, Effort and Permission mode are on for Muse Code, so Tab stops on
+    each, and list what Muse offers: they were turned off, and so skipped."""
+    dialog, asked = _muse_dialog(frame, folder)
+    try:
+        assert len(asked) == 1
+        for control in (dialog.model, dialog.effort_choice, dialog.mode):
+            assert control.IsEnabled()
+        assert _strings(dialog.model) == ["Muse Code's default", "Synthetic A", "Synthetic B"]
+        # Muse's own model isn't known until the chat starts: only the tiers
+        # every model has, so whichever it is takes the one chosen.
+        assert _strings(dialog.effort_choice) == ["The model's default", "low", "high"]
+        assert _strings(dialog.mode) == ["Read only", "Ask me", "Auto-review", "Unrestricted"]
+        assert dialog.mode.GetStringSelection() == "Ask me"
+        assert dialog.values()[4] == "" and dialog.effort() == ""
+        assert dialog.muse_profile() == ":ask-me"
+        # Their Alt keys, now they're on (#515).
+        assert dialog.model_label.GetLabel() == "Mo&del:"
+        assert dialog.effort_label.GetLabel() == "&Effort:"
+        assert dialog.mode_label.GetLabel() == "Permission m&ode:"
+    finally:
+        dialog.Destroy()
+
+
+def test_new_session_muse_effort_follows_the_model_and_keeps_your_choice(frame, folder):
+    dialog, _asked = _muse_dialog(frame, folder)
+    try:
+        dialog.effort_choice.SetStringSelection("high")
+        dialog.model.SetSelection(2)  # Synthetic B
+        dialog._on_model()
+        assert _strings(dialog.effort_choice) == [
+            "The model's default (maximum)", "minimal", "low", "high", "maximum"]
+        assert dialog.effort_choice.GetStringSelection() == "high"
+        dialog.mode.SetSelection(0)
+        assert dialog.values()[4] == "synthetic-b" and dialog.effort() == "high"
+        assert dialog.muse_profile() == ":read-only"
+        # Away to Claude and back: Muse's choices are kept.
+        dialog.provider_choice.SetSelection(0)
+        dialog._on_provider()
+        assert dialog.muse_profile() == "" and dialog.values()[4] == ""
+        dialog.provider_choice.SetSelection(1)
+        dialog._on_provider()
+        assert dialog.values()[4] == "synthetic-b" and dialog.effort() == "high"
+        assert dialog.muse_profile() == ":read-only"
+    finally:
+        dialog.Destroy()
+
+
+def test_new_session_muse_without_its_list_still_offers_its_defaults(frame, folder):
+    dialog, _asked = _muse_dialog(frame, folder, loaded=None)
+    try:
+        assert _strings(dialog.model) == ["Muse Code's default"]
+        assert _strings(dialog.effort_choice) == ["The model's default"]
+        assert dialog.mode.GetStringSelection() == "Ask me"
+        assert dialog.model.IsEnabled() and dialog.mode.IsEnabled()
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.parametrize("answer,started", [("yes", True), ("no", False)])
+def test_new_session_confirms_a_muse_profile_you_dont_review(frame, folder, monkeypatch,
+                                                            answer, started):
+    dialog, _asked = _muse_dialog(frame, folder)
+    asked = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+        asked.append(text), wx.YES if answer == "yes" else wx.NO)[1])
+    try:
+        dialog.folder.ChangeValue(folder)
+        dialog.message.SetValue("Synthetic first message")
+        dialog.mode.SetStringSelection("Unrestricted")
+        dialog._on_ok(None)
+        assert len(asked) == 1 and "the new chat runs with no file sandbox" in asked[0]
+        assert (dialog.GetReturnCode() == wx.ID_OK) is started
+        dialog.SetReturnCode(0)
+        asked.clear()
+        dialog.mode.SetStringSelection("Read only")  # you review it: no warning
+        dialog._on_ok(None)
+        assert not asked and dialog.GetReturnCode() == wx.ID_OK
+    finally:
+        dialog.Destroy()
+
+
+def test_new_session_first_message_takes_console_output_as_a_code_block(frame, env, folder):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, folder, feedback=frame._feedback)
+    try:
+        env["pasted"]["text"] = "C:\\work>dir /b\nnotes.txt"
+        dialog.message.SetFocus()
+        skipped = []
+        dialog._on_message_paste(type("Paste", (), {"Skip": lambda self: skipped.append(1)})())
+        assert not skipped
+        assert dialog.message.GetValue() == "```console\nC:\\work>dir /b\nnotes.txt\n```\n"
+        assert env["feedback"][-1] == "Pasted console output as a code block, 2 lines."
+    finally:
+        dialog.Destroy()
+
+
 def test_new_session_keeps_chat_options_separate_by_provider(frame, folder):
     from thechatplace.ui.dialogs import NewSessionDialog
     dialog = NewSessionDialog(frame, folder, providers=("claude", "codex"), provider="claude")
@@ -225,10 +358,10 @@ def test_alt_keys_come_back_once_codexs_models_load(frame, folder):
         assert _keys(dialog)["model"] == "Mo&del:"
         assert _keys(dialog)["effort"] == "Effort:"  # the configured model has no list of its own
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "&Effort:"
         dialog.model.SetSelection(0)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "Effort:"
     finally:
         dialog.Destroy()
@@ -789,6 +922,113 @@ def test_chat_options_change_a_chat_from_its_next_turn(frame, env, tmp_path, mon
     # Unchanged is said, and nothing is written.
     frame.on_chat_options()
     assert env["feedback"][-1] == "Chat options unchanged."
+
+
+def _waiting_with_folder(frame, tmp_path):
+    """Mine, with a folder added, kept open for a check Claude set (#749)."""
+    other = str(tmp_path)
+    frame.store.update("own-1", allowed_dirs=[other], allowed_dirs_at={other: 1})
+    runner = FakeRunner(["claude"], str(tmp_path), "go", lambda e: None)
+    runner.waiting_for_waits = runner.held_for_waits = True
+    frame._runners["own-1"] = runner
+    return runner, other
+
+
+def test_removing_a_folder_ends_a_chat_waiting_for_checks_at_once(frame, env, tmp_path,
+                                                                 monkeypatch):
+    from thechatplace.ui import claude_extras
+    monkeypatch.setattr(claude_extras, "ChatOptionsDialog", _Chosen)
+    runner, _other = _waiting_with_folder(frame, tmp_path)
+    _Chosen.result = (ChatOptions(), [])            # the folder taken away
+    select(frame, "Mine")
+    frame.on_chat_options()
+    assert runner.cancelled
+    assert frame.store.get("own-1").allowed_dirs == []
+    assert env["feedback"][-1].endswith(
+        "; it was open for checks Claude set, so it's stopped now, and they end with it.")
+    # The turn's end: said once, after the confirmation, as a stop for the
+    # options rather than a failure, with the line kept after the reply.
+    import datetime
+    from thechatplace import scheduled_waits
+    from thechatplace.claude_cli import TurnEvent
+    from thechatplace.scheduled_waits import Wait
+    now = datetime.datetime(2026, 11, 27, 13, 0)
+    monkeypatch.setattr(scheduled_waits, "local_now", lambda: now)
+    wait = Wait("cron", tool_use_id="t1", set_at=now.timestamp(), cron="0 14 27 11 *")
+    spoken_before = len(env["spoken"]) + len(env["feedback"])
+    frame._on_turn_event({"id": "own-1"}, "Mine", TurnEvent(
+        "failed", text="Stopped.", is_error=True,
+        data={"waits": [wait.to_dict()], "held": True, "reply_message_id": "m1"}))
+    said = (env["spoken"] + env["feedback"])
+    line = ("Mine stopped for its new chat options. This chat stopped waiting, so the check "
+            "Claude set for 2:00 PM won't run.")
+    assert line in said and len(said) > spoken_before
+    assert not any("the turn failed" in s for s in said[-3:])
+    assert sum(s.count("stopped waiting") for s in said) == 1
+    assert frame.store.get("own-1").reply_notes == {
+        "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
+              "November 27 won't run."}
+
+
+def test_removing_a_folder_mid_answer_stops_the_chat_from_staying_open(frame, env, tmp_path,
+                                                                      monkeypatch):
+    from thechatplace.ui import claude_extras
+    monkeypatch.setattr(claude_extras, "ChatOptionsDialog", _Chosen)
+    runner, _other = _waiting_with_folder(frame, tmp_path)
+    runner.waiting_for_waits = runner.held_for_waits = False   # still answering
+    _Chosen.result = (ChatOptions(), [])
+    select(frame, "Mine")
+    frame.on_chat_options()
+    assert not runner.cancelled and runner.no_hold_for_waits
+    assert env["feedback"][-1].endswith(
+        "; the turn running now carries on as it started, then ends, even if Claude sets a "
+        "check for later.")
+
+
+def test_removing_a_folder_while_a_check_runs_says_its_answer_stops_and_gives_back_the_queue(
+        frame, env, tmp_path, monkeypatch):
+    from thechatplace.ui import claude_extras
+    monkeypatch.setattr(claude_extras, "ChatOptionsDialog", _Chosen)
+    runner, _other = _waiting_with_folder(frame, tmp_path)
+    runner.waiting_for_waits = False                  # a wake turn under way
+    frame._queued["own-1"] = ["after that"]
+    _Chosen.result = (ChatOptions(), [])
+    select(frame, "Mine")
+    frame.on_chat_options()
+    assert runner.cancelled and "own-1" not in frame._queued
+    assert env["feedback"][-1].endswith(
+        "they end with it, and so does the answer Claude was writing. Your queued message is "
+        "back in the message box.")
+
+
+def test_other_changes_leave_a_waiting_chat_waiting_and_say_so(frame, env, tmp_path,
+                                                              monkeypatch):
+    from thechatplace.ui import claude_extras
+    monkeypatch.setattr(claude_extras, "ChatOptionsDialog", _Chosen)
+    runner, other = _waiting_with_folder(frame, tmp_path)
+    _Chosen.result = (ChatOptions("Explore", "", ""), [other])
+    select(frame, "Mine")
+    frame.on_chat_options()
+    assert not runner.cancelled
+    assert env["feedback"][-1].endswith(
+        "it's waiting for checks Claude set, and until they end, they and what you send keep "
+        "the old settings. Stop ends them.")
+
+
+def test_hide_delete_and_put_files_back_on_a_waiting_chat_say_stop_ends_it(frame, env, tmp_path):
+    runner, _other = _waiting_with_folder(frame, tmp_path)
+    select(frame, "Mine")
+    frame.on_hide()
+    assert env["feedback"][-1] == "That chat is waiting for a check Claude set. Stop ends it."
+    frame.on_delete_permanently()
+    assert env["feedback"][-1] == "That chat is waiting for a check Claude set. Stop ends it."
+    assert frame.store.get("own-1") is not None
+    info = frame._selected_session()
+    assert frame._files_reason(info) == (
+        "That chat is waiting for a check Claude set. Stop ends it.")
+    runner.waiting_for_waits = False                 # working: as before
+    frame.on_hide()
+    assert env["feedback"][-1] == "A turn is running in that session. Stop it first."
 
 
 def test_chat_options_only_for_chats_started_here(frame, env, monkeypatch):
@@ -1432,5 +1672,36 @@ def test_codex_chat_options_hide_claude_choices_and_keep_instructions_and_folder
         # No made-up "Folder edits mode" (#596); a new chat has no "next turn" to drop a folder from.
         assert dialog.note.GetValue() == ('Instructions are sent with each Codex turn. Codex can change '
                                           'files in these folders only when its permission mode lets it edit files.')
+    finally:
+        dialog.Destroy()
+
+
+def test_about_models_lists_muse_codes_own_models(frame, folder):
+    """About models (#843) for Muse Code: its default and the models it
+    listed, never Claude's (#701)."""
+    dialog, asked = _muse_dialog(frame, folder)
+    try:
+        details = dialog._model_info_choices()
+        assert [d.model for d in details] == ["", "synthetic-a", "synthetic-b"]
+        assert "Muse Code's default" in details[0].text
+        assert "Offered by Muse Code" in details[2].text and "maximum" in details[2].text
+        assert dialog._model_info_status().startswith("Muse Code's list, read at")
+        # Refresh asks Muse Code again and hands the list back.
+        got = []
+        dialog._refresh_model_info(lambda choices, status: got.append((choices, status)))
+        assert len(asked) == 2 and [d.model for d in got[0][0]] == ["", "synthetic-a", "synthetic-b"]
+        # Use selected model chooses it in Model, with its efforts.
+        dialog._choose_model("synthetic-b")
+        assert dialog.values()[4] == "synthetic-b"
+        assert _strings(dialog.effort_choice)[0] == "The model's default (maximum)"
+    finally:
+        dialog.Destroy()
+
+
+def test_about_models_says_when_muse_codes_list_couldnt_be_read(frame, folder):
+    dialog, _asked = _muse_dialog(frame, folder, loaded=None)
+    try:
+        assert [d.model for d in dialog._model_info_choices()] == [""]
+        assert "couldn't be read" in dialog._model_info_status()
     finally:
         dialog.Destroy()

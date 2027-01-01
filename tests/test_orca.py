@@ -2,6 +2,14 @@
 the app's window, and speech-dispatcher when neither takes the text. Made-up
 D-Bus answers throughout, so these run on every platform."""
 import inspect
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
 
 from thechatplace import orca
 from thechatplace.orca import NO_SERVICE, Orca, OrcaClient
@@ -64,8 +72,11 @@ def test_a_timeout_isnt_taken_for_an_old_orca():
 
 
 class FakeClient:
-    def __init__(self, problem=None):
-        self.problem, self.texts = problem, []
+    def __init__(self, problem=None, service=False):
+        self.problem, self.texts, self.service = problem, [], service
+
+    def service_running(self):
+        return self.service
 
     def present(self, text, pids=None):
         self.texts.append(text)
@@ -153,3 +164,149 @@ def test_orca_is_looked_up_once_per_announcement():
     client.orca_pids = lambda: scans.append(1) or {10}
     outcome = Orca(client).speak("Hello", "auto", True)
     assert outcome.spoke == "D-Bus" and len(scans) == 1
+
+
+# -- another screen reader in Orca's place (#1026) ------------------------------------------
+
+def test_another_screen_reader_that_answers_orcas_service_speaks():
+    client = FakeClient(service=True)
+    outcome = Orca(client, processes=lambda: {"linda"}).speak("Hello", "auto", True)
+    assert client.texts == ["Hello"] and not outcome.voice_allowed
+    assert outcome.describe() == "spoke through another screen reader (D-Bus)"
+
+
+def test_one_that_doesnt_take_it_leaves_it_to_speech_dispatcher_not_the_window():
+    """Whether it reads the window's notifications isn't known, so one could
+    be lost. It's still running, so its speech isn't cancelled."""
+    reader = Orca(FakeClient("didn't answer on D-Bus", service=True), processes=lambda: set())
+    sent = []
+    reader.window_announcer = lambda text, interrupt: sent.append(text) or True
+    outcome = reader.speak("Hello", "auto", True)
+    assert not sent and outcome.running and outcome.voice_allowed
+    assert outcome.describe() == ("another screen reader is running but didn't answer on D-Bus, "
+                                  "so speech-dispatcher")
+
+
+def owner(answers):
+    return lambda name, timeout: answers.get(name)
+
+
+NEW, OLD = "org.gnome.Orca1.Service", "org.gnome.Orca.Service"
+
+
+def test_either_service_name_counts():
+    assert OrcaClient(has_owner=owner({NEW: True})).service_running()
+    assert OrcaClient(has_owner=owner({NEW: False, OLD: True})).service_running()
+    assert not OrcaClient(has_owner=owner({NEW: False, OLD: False})).service_running()
+
+
+def test_a_busy_bus_isnt_a_no():
+    answers = {NEW: False, OLD: True}
+    client = OrcaClient(has_owner=owner(answers))
+    assert client.service_running()
+    answers.clear()  # it says nothing in time
+    assert client.service_running()
+    answers.update({NEW: False, OLD: False})
+    assert not client.service_running()
+    answers.clear()
+    assert not client.service_running()
+
+
+def test_asking_for_both_names_shares_one_deadline():
+    now, asked = [0.0], []
+
+    def slow(name, timeout):
+        asked.append(timeout)
+        now[0] += timeout
+    OrcaClient(has_owner=slow, clock=lambda: now[0]).service_running()
+    assert asked == [orca.OWNER_DEADLINE]
+    from thechatplace import speech
+    assert orca.OWNER_DEADLINE + orca.DEADLINE + 0.2 < speech.SCREEN_READER_TIMEOUT
+
+
+def test_a_timeout_is_told_from_a_no(monkeypatch):
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/made-up")
+    for answer, said in (((True, ""), True), ((False, ""), False),
+                         ((False, "Timeout was reached"), None), (None, False)):
+        monkeypatch.setattr(orca, "_gio_call", lambda *a, answer=answer: answer)
+        assert orca._has_owner(NEW, 1.0) is said
+
+
+def test_with_no_session_bus_none_is_asked_for(monkeypatch, tmp_path):
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(orca, "_gio_call", lambda *a: pytest.fail("asked"))
+    assert orca._has_owner(NEW, 1.0) is False
+    (tmp_path / "bus").touch()
+    monkeypatch.setattr(orca, "_gio_call", lambda *a: (True, ""))
+    assert orca._has_owner(NEW, 1.0) is True
+
+
+def test_a_bus_that_never_connects_doesnt_hold_speech_up(monkeypatch):
+    import threading
+    release = threading.Event()
+
+    class Hangs:
+        @staticmethod
+        def g_bus_get_sync(*args):
+            release.wait(10)
+            return 77
+    monkeypatch.setattr(orca, "_bus", None)
+    monkeypatch.setattr(orca, "_connecting", None)
+    try:
+        assert orca._session_bus(Hangs, None, 0.05) is None
+        thread = orca._connecting
+        assert orca._session_bus(Hangs, None, 0.05) is None
+        assert orca._connecting is thread  # not one more each time
+    finally:
+        release.set()
+    assert orca._session_bus(Hangs, None, 5) == 77
+
+
+def test_a_name_without_an_owner_is_no_service():
+    gone = (False, "GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate")
+    client = OrcaClient(gio=FakeGio(gone, gone), orca_pids=lambda: {10})
+    assert client.present("Hello") == NO_SERVICE
+
+
+SPEAK = """
+import json, sys
+from thechatplace.orca import Orca, OrcaClient
+outcome = Orca(OrcaClient(orca_pids=lambda: set())).speak(sys.argv[1], "auto", True)
+direct = OrcaClient(orca_pids=lambda: {1}).present(sys.argv[1]) if sys.argv[2:] else None
+print(json.dumps([outcome.running, outcome.spoke, outcome.problem, direct]))
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's D-Bus")
+def test_a_real_service_on_a_real_bus_gets_the_text():
+    """The real libgio calls, on a bus of the test's own."""
+    if not shutil.which("dbus-daemon"):
+        assert not os.environ.get("CI"), "the only test of the real calls needs dbus-daemon"
+        pytest.skip("needs dbus-daemon")
+    root = Path(__file__).resolve().parent.parent
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"],
+                           stdout=subprocess.PIPE, text=True)
+    service = None
+    try:
+        env = {**os.environ, "DBUS_SESSION_BUS_ADDRESS": bus.stdout.readline().strip(),
+               "PYTHONPATH": str(root)}
+
+        def speak(*arguments):
+            done = subprocess.run([sys.executable, "-c", SPEAK, *arguments], env=env, cwd=root,
+                                  capture_output=True, text=True, timeout=30)
+            assert done.returncode == 0, done.stderr
+            return json.loads(done.stdout)
+        assert speak("Nobody", "direct") == [[], None, "", NO_SERVICE]
+        service = subprocess.Popen([sys.executable, str(root / "tests" / "orca_service.py")],
+                                   env=env, stdout=subprocess.PIPE, text=True)
+        assert service.stdout.readline().strip() == "ready"
+        text = "Build finished: caf\u00e9."
+        assert speak(text) == [[orca.OTHER], "D-Bus", "", None]
+        assert json.loads(service.stdout.readline()) == text
+    finally:
+        for process in (service, bus):
+            if process is not None:
+                process.kill()
+                process.wait()
+                process.stdout.close()

@@ -29,8 +29,10 @@ from typing import Callable, Optional
 import wx
 
 from .. import billing, claude_cli, platform_paths, spend_ledger, openai_billing
+from ..provider_storage import why as save_problem
 from .a11y import set_accessible_name
-from .dialogs import _fit_width, _read_only_text, press_focused_button_on_a_mac
+from .dialogs import (_fit_width, _read_only_text, ask_yes_no,
+                      press_focused_button_on_a_mac)
 from .sizes import dialog_size, dip
 
 TITLE = "API Keys"
@@ -337,8 +339,7 @@ class ApiKeysDialog(wx.Dialog):
 
     def _ask(self, question: str) -> bool:
         """Yes or No, No the default."""
-        return wx.MessageBox(question, TITLE, wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                             self) == wx.YES
+        return ask_yes_no(question, TITLE, self)
 
     # -- the key ------------------------------------------------------------------
 
@@ -527,7 +528,7 @@ class ApiKeysDialog(wx.Dialog):
             self.overall.SetFocus()
             return False
         except OSError as exc:
-            self._tell(f"The Chat Place couldn't save the limits: {exc}")
+            self._tell(f"The Chat Place couldn't save the limits: {save_problem(exc)}")
             return False
         saved = self._ledger.limits()
         self._shown_limits = (saved.overall, saved.per_message)
@@ -544,7 +545,7 @@ class ApiKeysDialog(wx.Dialog):
         try:
             self._ledger.reset()
         except OSError as exc:
-            self._tell(f"The Chat Place couldn't reset the total: {exc}")
+            self._tell(f"The Chat Place couldn't reset the total: {save_problem(exc)}")
             return False
         self._refresh()
         self._speak("Total reset.")
@@ -568,7 +569,7 @@ class ApiKeysDialog(wx.Dialog):
         try:
             released = self._ledger.release_held()
         except OSError as exc:
-            self._tell(f"The Chat Place couldn't release what was held: {exc}")
+            self._tell(f"The Chat Place couldn't release what was held: {save_problem(exc)}")
             return False
         # Focus first: Release Held is about to be turned off (see on_remove).
         self.totals.SetFocus()

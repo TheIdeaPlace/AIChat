@@ -6,6 +6,7 @@ without holding a lock across app-server RPC calls (#184) (#171).
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import threading
 import time
 
@@ -21,6 +22,7 @@ class ManagedCodexConnection:
         self._connecting = False
         self._closed = False
         self._cleanup_failed = False
+        self._transient = set()
 
     @staticmethod
     def _create(executable):
@@ -86,8 +88,38 @@ class ManagedCodexConnection:
                 self._connecting = False
                 self._condition.notify_all()
 
+    @contextmanager
+    def fresh(self):
+        """An owned discovery connection, independent of history and active turns.
+
+        Preserve the factory: an API route must keep its API-only home and
+        credential checks. Register before yielding so shutdown can cancel it.
+        """
+        with self._condition:
+            if self._closed:
+                raise CodexRpcError("Codex backend closed")
+            temporary = ManagedCodexConnection(self._executable, factory=self._factory)
+            self._transient.add(temporary)
+        try:
+            yield temporary
+        finally:
+            # Retain ownership if cleanup fails, as for the main connection.
+            temporary.close()
+            with self._condition:
+                self._transient.discard(temporary)
+
     def close(self):
         """Run off the UI thread; bound waiting for a slow process factory."""
+        with self._condition:
+            self._closed = True
+            temporary = tuple(self._transient)
+            self._condition.notify_all()
+        for connection in temporary:
+            try:
+                connection.close()
+            except Exception:
+                with self._condition:
+                    self._cleanup_failed = True
         deadline = time.monotonic() + 10
         with self._condition:
             self._closed = True

@@ -6,8 +6,10 @@ and NVDA is checked by hand (see DEVELOPING.md).
 """
 import ctypes
 import dataclasses
+import datetime
 import json
 import os
+import sys
 import threading
 import time
 
@@ -18,14 +20,18 @@ from thechatplace.ui_text import key_name
 wx = pytest.importorskip("wx")
 
 from thechatplace import announce, hub, platform_paths, speech  # noqa: E402
-from thechatplace.claude_cli import TurnEvent  # noqa: E402
+from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent, stopped_event  # noqa: E402
 from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
+from thechatplace.scheduled_waits import Wait  # noqa: E402
 from thechatplace.sessions import IDLE, NEEDS_YOU  # noqa: E402
+from thechatplace.ui.dialogs import CHOICE_DIALOG  # noqa: E402
 
 from records import (assistant_block, lines, text_block, tool_result, tool_use_block,  # noqa: E402
                      user_text)
 from markers import atk, msaa, voiceover, windows_layout, windows_paths  # noqa: E402
+from old_views import show_view  # noqa: E402
+from thechatplace import session_filter as sf  # noqa: E402
 import fake_env  # noqa: E402
 from fake_env import (FAKE_COMMANDS, FakeRunner, add_desktop, add_transcript,  # noqa: E402,F401
                       now_ms, pump, status_field)
@@ -232,6 +238,31 @@ def frame(env):
     fake_env.close_frame(window)
 
 
+def messages_state(frame):
+    """What the messages list says about its chat (#870): its description,
+    never its name ("idle, read-only"; "working, on the default model")."""
+    return frame.chat_rows.state.description
+
+
+def in_messages(frame, monkeypatch):
+    """You're in the messages list: the focus is in it, and the window is the
+    active one, as the list control asks (#876). The tests' windows are never
+    shown, so neither can be true of itself."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+
+
+#: Windows' list box can't change the row you're on without its being read
+#: again, so the list control holds it (``_ListBox.quiet_rewrite``).
+holds_rows = pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="only Windows holds a row")
+
+
+def row_name(frame, row):
+    """What a screen reader is given for a row of the messages list: its text
+    as last given, whether or not it's held on screen."""
+    return frame.chat_rows.rows[row].text
+
+
 def select(frame, title):
     for i in range(frame.session_list.GetCount()):
         if frame.session_list.GetString(i).startswith(title):
@@ -269,6 +300,304 @@ def test_refresh_keeps_selection_on_same_session(frame, env):
     frame.refresh_sessions(force=True)
     assert pump(lambda: frame.session_list.GetCount() == 4)
     assert frame.session_list.GetStringSelection().startswith("Quiet one")
+
+
+def _caret_with_selection(listbox) -> bool:
+    """Windows' caret (the row a screen reader reads, #822) is on the selected
+    row; there's no such caret elsewhere."""
+    caret = platform_paths.list_box_caret(listbox.GetHandle())
+    return caret is None or caret == listbox.GetSelection()
+
+
+def test_a_session_gone_from_above_leaves_the_caret_on_yours(frame, env, monkeypatch):
+    """#822: Windows moves the selection with its row when a row above it is
+    deleted, but not the caret, so Enter and the screen reader meant
+    different sessions. A refresh in place and Hide (_leave_list) alike."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "refresh_sessions", lambda **kwargs: None)
+    by_key = {s.key: s for s in frame._snapshot.sessions}
+    rows = [by_key[k] for k in frame._list_keys]
+    assert len(rows) == 3
+    frame.session_list.SetSelection(2)
+    mine = frame._list_keys[2]
+    frame._write_session_rows(rows[1:], keep_order=True)
+    assert frame._list_keys == [r.key for r in rows[1:]]
+    assert frame._list_keys[frame.session_list.GetSelection()] == mine
+    assert _caret_with_selection(frame.session_list)
+    frame._leave_list(rows[1])
+    assert frame._list_keys == [mine] and frame.session_list.GetSelection() == 0
+    assert _caret_with_selection(frame.session_list)
+
+
+def test_a_message_added_above_your_queued_one_leaves_the_caret_on_it(frame, env, monkeypatch):
+    """#822: new messages go in above the queued ones; on a queued one, the
+    caret was left on the row it was, a message, while Enter meant yours."""
+    from thechatplace.transcript import ASSISTANT, QUEUED, ChatMessage
+    _load_code(frame, env)
+    queued = [ChatMessage(QUEUED, "Next thing", key="queued:a:0")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(queued))
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(3)
+    frame._chat_messages.append(ChatMessage(ASSISTANT, "One more.", key="m-new"))
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetCount() == 5
+    assert frame._chat_keys[frame.chat_list.GetSelection()] == "queued:a:0"
+    assert _caret_with_selection(frame.chat_list)
+
+
+def test_the_session_list_waits_for_a_menu_and_its_command_keeps_your_chat(
+        frame, env, monkeypatch):
+    """#826 on the list control (#876): rows wait for a menu to close, as what
+    the list tells is read over it (#954), and the command chosen acts on the
+    chat you were on as the menu opened, even if a refresh took it away
+    meanwhile."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    # Active, as the window is while you use its menus: on Windows the capture
+    # lasts while it isn't (a native message box of the command's is up).
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    quiet = frame.session_rows.focused_key
+    seen = []
+
+    def choose(menu, position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(force=True)
+        settle(frame)
+        seen.append(frame.session_list.GetCount())  # not written yet
+        frame._apply_session_search("Blocked")  # your chat leaves the list
+        seen.append(quiet in [row.key for row in frame.session_rows.rows])
+        seen.append(frame._selected_session().key)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_session_menu()
+    assert seen == [3, False, quiet] and frame._popups_open == 0
+    frame.session_rows.target.grace_s = 0.0  # a Mac's
+    frame.session_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    frame.session_rows._tick(None)  # the command has finished
+    assert frame._selected_session().key == frame.session_rows.focused_key != quiet
+
+
+def test_a_re_sort_under_a_menu_is_kept_once_it_closes(frame, env, monkeypatch):
+    """F5's re-sort while a context menu is open (#954's walk): a chat that
+    sorts above yours comes in above it once the menu is over, though a
+    refresh that keeps the order came after it, under the menu as well."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    rows = frame.session_rows
+    quiet = rows.focused_key
+
+    def choose(_menu, _position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(resort=True)
+        settle(frame)
+        frame.refresh_sessions()  # the list's timer: keeps the order
+        settle(frame)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_session_menu()
+    rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    rows.target.grace_s = 0.0  # a Mac's
+    rows._tick(None)
+    shown = [r.key for r in rows.shown_rows()]
+    newcomer = next(s.key for s in frame._snapshot.sessions if s.title == "Newcomer")
+    assert shown.index(newcomer) < shown.index(quiet) and rows.focused_key == quiet
+    frame.refresh_sessions()  # and later refreshes keep it there
+    settle(frame)
+    shown = [r.key for r in rows.shown_rows()]
+    assert shown.index(newcomer) < shown.index(quiet)
+
+
+def test_a_repeated_key_is_one_row_and_later_refreshes_still_apply(frame, env):
+    """Discovery gave two sessions with one key (a kept copy of a listed
+    chat): the list raised on it, and never updated again (#954)."""
+    import dataclasses
+    sessions = list(frame._snapshot.sessions)
+    quiet = next(s for s in sessions if s.title == "Quiet one")
+    kept = dataclasses.replace(quiet, source="kept", cli_session_id="cli-old",
+                               title="Quiet one, as kept")
+    frame._write_session_rows(sessions + [kept])
+    keys = [r.key for r in frame.session_rows.rows]
+    assert keys.count(quiet.key) == 1 and len(keys) == len(set(keys))
+    assert "as kept" not in frame.session_rows.row(quiet.key).text
+    add_desktop(env, "local_c", "cli-c", "Newcomer")
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert any("Newcomer" in r.text for r in frame.session_rows.rows)
+
+
+def test_a_draft_put_back_leaves_the_caret_after_it(frame, env):
+    """#954's walk: what you type next goes after the draft, not before it."""
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("draft1")
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    assert frame.reply_text.GetValue() == "draft1"
+    frame.reply_text.WriteText("draft2")   # typed: in at the caret
+    assert frame.reply_text.GetValue() == "draft1draft2"
+
+
+def test_a_right_click_just_after_a_menu_acts_on_the_row_clicked(frame, env, monkeypatch):
+    """Escape from one row's context menu, then right-click another within
+    a moment (#954): the list was still as it was before the first menu,
+    waiting, and the new menu captured the row you'd been on."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    rows = frame.session_rows
+    quiet = rows.focused_key
+
+    def escape(_menu, _position):
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", escape)
+    frame._on_session_menu()
+    held = rows._place_due is not None
+    clicked = next(k for k in frame._list_keys if k != quiet)
+    monkeypatch.setattr(frame.session_list, "HitTest",
+                        lambda _point: frame._list_keys.index(clicked))
+    seen = []
+
+    def chosen(_menu, _position):
+        seen.append((rows.command_key(), frame._session_command_key()))
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", chosen)
+    event = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, frame.session_list.GetId(),
+                                frame.session_list.ClientToScreen(wx.Point(5, 5)))
+    frame._on_session_menu(event)
+    assert seen == [(clicked, clicked)]
+    if wx.Platform == "__WXMSW__":
+        assert held  # the case: the first menu's write was still to come
+
+
+@pytest.mark.parametrize("change", ["moves", "goes"])
+@pytest.mark.parametrize("menu", ["context", "menu bar"])
+def test_hide_from_a_menu_hides_the_chat_it_was_opened_on(frame, env, monkeypatch, menu, change):
+    """#826 to the end, on every platform: a refresh while the menu is open
+    moves your chat's row or takes it out of the list, then you choose Hide.
+    Your chat is hidden, and no other."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    quiet, row = frame.session_rows.focused_key, frame.session_list.GetSelection()
+
+    def rows_change():
+        if change == "moves":
+            add_desktop(env, "local_c", "cli-c", "Newcomer",
+                        postTurnSummary={"status_category": "blocked"})
+            frame.refresh_sessions(force=True, resort=True)
+            settle(frame)
+            assert [r.key for r in frame.session_rows.rows].index(quiet) != row
+        else:
+            frame._apply_session_search("Blocked")
+            assert quiet not in [r.key for r in frame.session_rows.rows]
+    if menu == "context":
+        def choose(items, _position):
+            rows_change()
+            return next(i.GetId() for i in items.GetMenuItems()
+                        if "Hide Session" in i.GetItemLabelText())
+        monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+        frame._on_session_menu()
+    else:
+        open_now = [True]
+        monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: open_now[0])
+        rows = frame.session_rows
+        if wx.Platform == "__WXMSW__":
+            rows._menu_mode(True, frame.GetHandle())
+        rows._menu_opened(wx.MenuEvent(wx.wxEVT_MENU_OPEN))
+        rows_change()
+        rows._menu_closed(wx.MenuEvent(wx.wxEVT_MENU_CLOSE))
+        open_now[0] = False
+        frame._run_command("hide_session")
+    settle(frame)
+    assert [s.key for s in frame._snapshot.sessions if s.key in frame.hidden] == [quiet]
+
+
+def test_a_row_opens_exactly_once_by_enter_a_double_click_or_a_default_action(
+        frame, env, monkeypatch):
+    """The list opens the row on a double click and a screen reader's default
+    action, and leaves Enter to the window's keys."""
+    opened = []
+    monkeypatch.setattr(frame, "open_session", lambda info, **k: opened.append(info.title))
+    select(frame, "Quiet one")
+    enter = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    enter.SetKeyCode(wx.WXK_RETURN)
+    frame.session_rows._backing._key(enter)
+    assert opened == [] and enter.GetSkipped()  # on to the window
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_RETURN)
+    assert opened == ["Quiet one"]
+    event = wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, frame.session_list.GetId())
+    event.SetEventObject(frame.session_list)
+    frame.session_list.GetEventHandler().ProcessEvent(event)
+    assert opened == ["Quiet one"] * 2
+    if wx.Platform == "__WXMSW__":
+        other = next(s for s in frame._snapshot.sessions if s.title == "Hub probe")
+        row = frame.session_rows._backing.acc.row_object(other.key)
+        assert row.DoDefaultAction(0) == wx.ACC_OK
+        settle(frame)
+        assert opened == ["Quiet one", "Quiet one", "Hub probe"]
+
+
+def test_a_right_click_selects_its_row_then_focuses_the_list(frame, env, monkeypatch):
+    """By the list control, so the row's read once: selected and then
+    focused by hand, Windows reported it twice (#933)."""
+    select(frame, "Quiet one")
+    told = []
+    box = frame.session_list
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(box, "HitTest", lambda _point: 0)
+    monkeypatch.setattr(box, "SetFocus", lambda: told.append(frame.session_rows.focused_key))
+    chosen = []
+    monkeypatch.setattr(box, "GetPopupMenuSelectionFromUser", lambda _menu, _at: (
+        chosen.append(frame.session_rows.command_key()), wx.ID_NONE)[1])
+    event = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, box.GetId(), wx.Point(5, 5))
+    frame._on_session_menu(event)
+    first = frame._list_keys[0]
+    assert told == [first] and chosen == [first]
+
+
+def test_express_waits_while_a_menu_is_open(frame, env, monkeypatch):
+    """#826 for Express, on the list control too (#876): a refresh while a
+    menu is open over it waits, and the command chosen acts on the chat you
+    were on as the menu opened, even once that chat has gone."""
+    from thechatplace.express import EXPRESS_KEY
+    for path, name in (("C:\\G\\Repo", "cli-a"), ("C:\\G\\Repo", "cli-b")):
+        add_transcript(env, path, name, [assistant_block(text_block("Done."), name)])
+    frame._express_set(True, say=False)
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    frame.session_list.SetSelection(frame._list_keys.index(EXPRESS_KEY))
+    frame.on_open_session()
+    assert frame._express_open and len(frame._express_keys) == 2
+    in_messages(frame, monkeypatch)
+    before = list(frame.chat_list.GetStrings())
+    yours = frame.chat_rows.focused_key
+    seen = []
+
+    def choose(menu, position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(force=True)
+        settle(frame)
+        frame._apply_session_search("no such chat")  # yours leaves Express
+        seen.append(list(frame.chat_list.GetStrings()) == before)  # not written yet
+        seen.append(yours in frame._express_keys)
+        seen.append(frame._express_selected().key)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_message_menu()
+    assert seen == [True, False, yours] and frame._popups_open == 0
+    frame.chat_rows.target.grace_s = 0.0  # a Mac's
+    frame.chat_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    frame.chat_rows._tick(None)
+    from thechatplace.express import EMPTY_LINE
+    assert list(frame.chat_list.GetStrings()) == [EMPTY_LINE]
+    assert frame._express_selected() is None
 
 
 def test_focused_list_keeps_its_order_until_f5(frame, env, monkeypatch):
@@ -336,9 +665,11 @@ def test_desktop_session_loads_in_the_same_window(frame, env):
     assert frame.session_list.IsShown()
     assert frame.session_list.GetStringSelection().startswith("Quiet one")
     assert not frame.own_reply.IsShown() and frame.desktop_reply.IsShown()
-    # State and read-only are in the list's label, which is its accessible name.
-    assert frame.messages_label.GetLabel() == "&Messages in Quiet one (idle, read-only):"
-    assert frame.chat_list.GetName() == "Messages in Quiet one (idle, read-only)"
+    # The list's label is its accessible name; state and read-only are its
+    # description (#870).
+    assert frame.messages_label.GetLabel() == "&Messages in Quiet one:"
+    assert frame.chat_list.GetName() == "Messages in Quiet one"
+    assert messages_state(frame) == "idle, read-only"
     assert env["feedback"][-1] == "Loaded Quiet one, 2 messages."
     frame.on_send()  # must do nothing for a desktop session
     assert frame._runners == {}
@@ -386,6 +717,9 @@ def test_arrowing_the_session_list_does_not_load(frame):
 def test_escape_and_ctrl_shortcuts_move_between_the_three_parts(frame, monkeypatch):
     select(frame, "Hub probe")
     frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded)  # the focus goes with its messages (#954)
+    # Not in either list: a list that has the focus isn't given it again.
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     focused = []
     for name in ("session_list", "chat_list", "reply_text", "desktop_note"):
         control = getattr(frame, name)
@@ -396,7 +730,6 @@ def test_escape_and_ctrl_shortcuts_move_between_the_three_parts(frame, monkeypat
     frame.focus_reply()
     assert focused == ["session_list", "chat_list", "reply_text"]
     # Escape from the reply box goes to the session list, still on Hub probe.
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(wx.WXK_ESCAPE)
     frame._on_char_hook(event)
@@ -485,10 +818,11 @@ def test_live_refresh_keeps_the_selected_message(frame, env):
     assert frame.chat_list.GetSelection() == 0
 
 
-def test_needs_you_state_is_in_the_label(frame):
+def test_needs_you_state_is_in_the_lists_description(frame):
     select(frame, "Blocked one")
     frame.on_open_session()
-    assert "needs you: Pick a name, read-only" in frame.messages_label.GetLabel()
+    assert messages_state(frame) == "needs you: Pick a name, read-only"
+    assert frame.chat_list.GetName() == "Messages in Blocked one"
 
 
 def test_new_message_in_open_session_is_announced(frame, env):
@@ -563,6 +897,25 @@ def test_tool_activity_is_each_sessions_own_and_remembered(frame, env):
     frame._set_activity(False)
     assert ToolActivityStore().keys() == []
     assert env["feedback"][-1] == "Tool activity hidden in Quiet one."
+
+
+def test_repeat_last_announcement_says_when_theres_nothing_to_repeat_yet(frame, env):
+    """Ctrl+Shift+R said nothing at all before the first announcement, which
+    sounds like a broken key (#729's acceptance test)."""
+    from thechatplace.ui.main_frame import MainFrame
+    frame._last_announcement = ""
+    from thechatplace.speech import ANNOUNCE_SILENT
+    frame.speech.announce = ANNOUNCE_SILENT  # Repeat is asked for, so it speaks even so
+    repeat = frame._command_handlers()["repeat_last_announcement"]
+    repeat(None)
+    assert env["spoken"][-1] == MainFrame.NOTHING_TO_REPEAT == "No announcement to repeat yet."
+    assert frame._status_latest == "No announcement to repeat yet."
+    # It isn't an announcement itself, so it's never what's repeated later.
+    assert frame._last_announcement == ""
+    frame._say("Loaded Hub probe.")
+    repeat(None)
+    assert env["spoken"][-1] == "Loaded Hub probe."
+    assert env["no_resay"][-1] == "Loaded Hub probe."
 
 
 def test_tool_activity_with_no_session_loaded_says_so(frame, env):
@@ -731,7 +1084,8 @@ def test_first_turn_failure_restores_message_and_starts_again(frame, env, fake_r
     assert pump(lambda: frame.session_list.GetCount() == 4)
     select(frame, "Fresh")
     frame.on_open_session()
-    assert frame.chat_list.GetName() == "Messages in Fresh (idle, on Sonnet)"
+    assert frame.chat_list.GetName() == "Messages in Fresh"
+    assert messages_state(frame) == "idle, on Sonnet"
     frame.reply_text.SetValue("Build the thing")
     frame.on_send()
     first = fake_runner.instances[0]
@@ -779,11 +1133,105 @@ def test_stop_cancels_and_stopped_turn_is_reported(frame, env, fake_runner):
     runner = fake_runner.instances[0]
     assert runner.cancelled
     assert env["feedback"][-1] == "Stopping."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5, unread=False)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    # #915: a Stop you asked for isn't a failure. The chat is idle,
+    # "stopped", stays where it was, and doesn't need you.
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    assert not any("failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "stopped")
+    assert saved.last_activity_ms == 5 and not saved.unread
     assert frame.reply_text.GetValue() == ""  # Kelly stopped it: don't refill the box
     assert frame.send_btn.IsEnabled()
+
+
+def test_a_stopped_chat_reads_idle_stopped_and_isnt_counted_as_needing_you(frame, env,
+                                                                          fake_runner):
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    row = next(frame.session_list.GetString(i) for i in range(frame.session_list.GetCount())
+               if frame.session_list.GetString(i).startswith("Hub probe"))
+    assert "idle" in row and "stopped" in row and "needs you" not in row
+    # Only Blocked one needs you, as before the Stop.
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
+
+
+def test_stopping_background_work_keeps_a_problem_already_said(frame, env, fake_runner):
+    # Claude answered with tools refused while background work kept the turn
+    # open (#161); Stop ends the work, not the problem, so it still needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame._said_problems[session_id] = "2 tools were refused"
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (NEEDS_YOU, "2 tools were refused")
+
+
+def test_a_turn_that_dies_without_stop_still_says_it_failed(frame, env, fake_runner):
+    # #915: only a Stop you asked for is "stopped". Claude Code ending by
+    # itself, or a refusal, still says the turn failed, and needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Claude Code ended unexpectedly (exit code 1).", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert saved.state == NEEDS_YOU and saved.detail != "stopped"
+    assert saved.last_activity_ms > 5
+
+
+def test_a_failure_that_comes_as_stop_is_pressed_still_says_it_failed(frame, env, fake_runner):
+    # The runner was cancelled, but the turn ended with an error of its own
+    # (a refusal already on its way): not the Stop's event, so it's said as
+    # the failure it is (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Your Claude API key has no credit left.", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    assert frame.store.get(session_id).state == NEEDS_YOU
+
+
+def test_a_reply_that_wins_the_race_with_stop_is_said_as_a_reply(frame, env, fake_runner):
+    # Stop pressed just as Claude finished: the reply came first, so the
+    # turn finished, and is said and sounded as a reply, not as stopped
+    # (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    assert env["feedback"][-1] == "Stopping."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All done.", session_id=session_id))
+    assert any("All done" in text for text in env["spoken"])
+    assert not any(text.endswith(": stopped.") or "failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "")
 
 
 def test_close_during_turn_asks_and_stops(frame, env, fake_runner):
@@ -967,7 +1415,7 @@ def test_hide_keeps_the_place_and_bring_back_returns_it(frame, env):
     frame.on_hide()
     assert any(k.startswith("local_") for k in frame.hidden.keys())
     # The Hidden view lists them; Bring Back returns one.
-    frame.on_view("hidden")
+    show_view(frame, "hidden")
     settle(frame)
     rows = list(frame.session_list.GetStrings())
     assert len(rows) == 2 and all("hidden" in r for r in rows)
@@ -1020,7 +1468,7 @@ def test_delete_permanently_a_hidden_session(frame, env):
     path = add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("hi")])
     select(frame, "Hub probe")
     frame.on_hide()
-    frame.on_view("hidden")
+    show_view(frame, "hidden")
     settle(frame)
     select(frame, "Hub probe")
     frame.on_delete_permanently()
@@ -1034,7 +1482,7 @@ def test_delete_permanently_refuses_a_desktop_session(frame, env):
     frame.on_delete_permanently()
     assert env["feedback"][-1].startswith("Blocked one is a desktop app session")
     frame.on_hide()
-    frame.on_view("hidden")
+    show_view(frame, "hidden")
     settle(frame)
     select(frame, "Blocked one")
     frame.on_delete_permanently()
@@ -1291,6 +1739,7 @@ def test_enter_on_the_loaded_session_goes_back_without_reloading(frame, env, mon
     assert pump(lambda: frame._chat_loaded)
     frame.chat_list.SetSelection(0)  # Kelly was reading the first message
     generation = frame._open_generation
+    frame.session_list.SetFocus()
     focused = []
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: focused.append("messages"))
     frame.on_open_session()          # Enter on the same session again
@@ -1305,6 +1754,7 @@ def test_hiding_the_loaded_session_moves_focus_to_the_session_list(frame, env,
                                                                        monkeypatch):
     select(frame, "Hub probe")
     frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded)  # the focus goes with its messages (#954)
     focused = []
     monkeypatch.setattr(frame.session_list, "SetFocus", lambda: focused.append("sessions"))
     frame.on_hide()
@@ -1324,13 +1774,16 @@ def test_message_menu_binds_on_the_menu_and_opens_at_the_message(frame, env, mon
     try:
         item = menu.FindItemByPosition(0)
         assert item.GetItemLabelText() == "Read Full Message"
-        event = wx.CommandEvent(wx.wxEVT_MENU, item.GetId())
-        menu.ProcessEvent(event)
+        # The id is kept, not the item: an item goes with its menu. Asked for
+        # its id afterwards, wxPython 4.3.2 read freed memory and gave some
+        # other number, so the check below proved nothing; 4.4.0 raises.
+        item_id = item.GetId()
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item_id))
         assert read == [True]
     finally:
         menu.Destroy()
     # Nothing was bound on the frame, so repeated menus don't pile up handlers.
-    frame.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+    frame.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item_id))
     assert read == [True]
     # Opened from the keyboard: at the selected message, not wherever the mouse is.
     keyboard = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, frame.chat_list.GetId(),
@@ -1380,12 +1833,22 @@ def test_a_turn_ending_in_an_unloaded_session_marks_it_and_leaves_the_loaded_one
 
 
 class FakeUpdates:
-    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None):
+    portable_folder = ""   # not a portable zip, so no What's New record (#747)
+
+    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None,
+                 blocker="", blocker_at_apply=""):
         self.result = result
         self.download_ok = download_ok
         self.apply_ok = apply_ok
         self.during_download = during_download
+        self.blocker = blocker
+        # Found only when applying: the folder changed after the download.
+        self.blocker_at_apply = blocker_at_apply
+        self.refusal = ""
         self.calls = []
+
+    def install_blocker(self):
+        return self.blocker
 
     def check(self, manual=True):
         self.calls.append("check" if manual else "quiet check")
@@ -1402,6 +1865,9 @@ class FakeUpdates:
 
     def apply_and_restart(self):
         self.calls.append("apply")
+        self.refusal = self.blocker_at_apply or self.blocker
+        if self.refusal:
+            return False
         return self.apply_ok
 
 
@@ -1485,6 +1951,215 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
     assert env["spoken"][-1].startswith("Couldn't install the update.")
     assert frame._list_timer.IsRunning()
+
+
+def _record_boxes(frame, monkeypatch, answer=wx.YES, then=None, in_front=True):
+    """wx.MessageBox recorded as (text, caption, style); ``then(text)`` runs
+    as each opens. The download's question gets ``answer``. ``in_front``:
+    the window is the active one (the hidden test window never is)."""
+    monkeypatch.setattr(frame, "IsActive", lambda: in_front)
+    monkeypatch.setattr(frame, "IsIconized", lambda: False)
+    boxes = []
+
+    def box(text, caption="", style=0, *a, **k):
+        boxes.append((text, caption, style))
+        if then is not None:
+            then(text)
+        return answer
+    monkeypatch.setattr(wx, "MessageBox", box)
+    return boxes
+
+
+def _refused_box(boxes):
+    """The update-refused boxes among those recorded (#955)."""
+    return [(text, caption, style) for text, caption, style in boxes
+            if style & wx.ICON_WARNING]
+
+
+def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame, env,
+                                                                          monkeypatch):
+    # #747: the portable folder changed after the download, found only as it
+    # was applied. The next start would refuse too, silently, so no retry is
+    # promised: the reason is given, in a message box (#955) that the screen
+    # reader reads, so it isn't spoken a second time over it.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"),
+                                blocker_at_apply=why)
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
+    text = f"Couldn't install the update: {why}."
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting."]
+    assert _refused_box(boxes) == [(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)]
+    assert frame._status_latest == announce.status_text(text)    # on the status bar too
+    assert frame._last_announcement == text                      # and Repeat Last has it
+    assert frame._list_timer.IsRunning()
+
+
+def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(frame, env,
+                                                                            monkeypatch):
+    # #747: the folder changed between the check and the end of the download.
+    # The reason is given first, and nothing else: no "Restart now?" question
+    # (there's unsent text, which would ask it), no "Installing… and
+    # restarting", no attempt to apply. #955: the reason is in a box.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("half a thought")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+
+    def program_put_beside_the_copy(text):
+        frame.updates.blocker = why
+    boxes = _record_boxes(frame, monkeypatch, then=program_put_beside_the_copy)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "download" in frame.updates.calls and not frame._update_busy
+                and len(boxes) == 2)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert "Install it now?" in boxes[0][0]                    # the check's question
+    assert boxes[1] == (text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)  # no "Restart now?"
+    assert env["spoken"][spoken_before:] == []                  # the box is read instead
+    assert frame._status_latest == announce.status_text(text)
+    assert "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_a_folder_changed_while_installing_is_said_ends_nothing(frame, env, monkeypatch):
+    # #747: something put in the portable folder while "Installing… and
+    # restarting" was said. The gate is asked again before the chats waiting
+    # for checks are ended, so they aren't ended for an update that's refused.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result)
+    real_say = frame._say
+
+    def say(text, *a, **k):
+        if text.startswith("Installing"):
+            frame.updates.blocker = why
+        return real_say(text, *a, **k)
+    monkeypatch.setattr(frame, "_say", say)
+    ended = []
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: ended.append(1))
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, "")
+    assert pump(lambda: not frame._update_busy and boxes)
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting."]
+    assert _refused_box(boxes) == [(f"Couldn't install the update: {why}.",
+                                    "Update The Chat Place", wx.OK | wx.ICON_WARNING)]
+    assert ended == [] and "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkeypatch):
+    # The same for "installed the next time The Chat Place starts".
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it can't change the folder it's running from"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)   # installs later
+    boxes = _record_boxes(frame, monkeypatch)
+    frame._on_update_downloaded(result, True)
+    assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                    f"installed: {why}.", "Update The Chat Place",
+                                    wx.OK | wx.ICON_WARNING)]
+    frame.updates.blocker = ""
+    frame._on_update_downloaded(result, True)
+    assert "installed the next time" in env["spoken"][-1]
+    assert len(boxes) == 1                  # an install at the next start is only said
+
+
+def test_update_refused_with_a_dialog_open_is_spoken_not_boxed(frame, env, monkeypatch):
+    # #955: a box never stacks on a dialog that's already open (Settings, the
+    # update question's own box): the reason is spoken instead, as before.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_modal_open", lambda: True)
+    boxes = _record_boxes(frame, monkeypatch)
+    frame._on_update_downloaded(result, True, why)          # refused before asking
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    # The dialog that opened during "Installing…" holds the install back, so
+    # it's the install-later words, with the reason, that are spoken.
+    frame._apply_update_when_quiet(0.0, result)
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    assert boxes == []
+    assert "apply" not in frame.updates.calls
+
+
+def test_update_refused_while_a_turn_holds_the_install_is_boxed(frame, env, monkeypatch):
+    # #955: a turn sent during "Installing…" holds the install back, and the
+    # folder has changed too: the install-later words with the reason go in
+    # the box, not spoken over it.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    frame._apply_update_when_quiet(0.0, result)
+    assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                    f"installed: {why}.", "Update The Chat Place",
+                                    wx.OK | wx.ICON_WARNING)]
+    assert env["spoken"][spoken_before:] == []
+    assert "apply" not in frame.updates.calls
+
+
+def test_update_refused_with_the_app_behind_another_is_spoken_too(frame, env, monkeypatch):
+    # #955: with another app in front, the box can't come forward and isn't
+    # read until you come back, so the reason is spoken as well, once. On a
+    # Mac, where an open alert can't be told from another app in front, it's
+    # only spoken, so a box never stacks on an alert.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    boxes = _record_boxes(frame, monkeypatch, in_front=False)
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert env["spoken"][spoken_before:] == [text]
+    assert _refused_box(boxes) == ([] if sys.platform == "darwin" else
+                                   [(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)])
+    assert frame._last_announcement == text
+
+
+def test_update_refused_keeps_its_reason_after_other_announcements(frame, env, monkeypatch):
+    # #955: announcements made while the box is up don't take the reason off
+    # the status bar or out of Repeat Last once it closes.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    _record_boxes(frame, monkeypatch, then=lambda text: frame._say("Fix the build: done."))
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert frame._last_announcement == text
+    assert frame._status_latest == announce.status_text(text)
+
+
+def test_update_failure_with_no_reason_is_only_said(frame, env, monkeypatch):
+    # #955: applying failed for no reason it can name: it's tried again at
+    # the next start, so it's said, as before, not boxed.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result, apply_ok=False)
+    boxes = _record_boxes(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: None)
+    frame._apply_update_when_quiet(0.0, result)
+    assert env["spoken"][-1].startswith("Couldn't install the update. It will be tried again")
+    assert boxes == []
 
 
 def test_unsent_text_is_warned_about(frame, env, monkeypatch):
@@ -1587,6 +2262,12 @@ def _start(frame, fake_runner, text="first"):
     return fake_runner.instances[-1]
 
 
+def _until_read(frame):
+    """The chat read: until then its list has no rows, a queued or steered
+    message's included (#954)."""
+    assert pump(lambda: not frame._chat_arrival.loading)
+
+
 def _start_steering(frame, fake_runner, text="first"):
     """_start, for a test that steers. Hub probe has no transcript here, so
     whether its history counts as known depends on whether the first read
@@ -1596,6 +2277,113 @@ def _start_steering(frame, fake_runner, text="first"):
     runner = _start(frame, fake_runner, text)
     frame._history_known = True
     return runner
+
+
+def test_a_queued_message_you_are_on_stays_your_row_once_it_is_sent(frame, env, fake_runner):
+    """0.6.7 bld01 (#822): on a queued message as the turn ended and it was
+    sent, you were left on the reply above it, the row's place once the
+    queued row had gone, and stayed there once your message came in under
+    it. Now its row stays as it was until the chat has your message, then
+    you're on your message, with Windows' caret too."""
+    from thechatplace.transcript import USER
+    path = add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    row = frame._chat_keys.index("queued:own-1:0")
+    frame.chat_list.SetSelection(row)
+    before = list(frame.chat_list.GetStrings())
+    yours = frame._chat_row_keys[row]
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert fake_runner.instances[-1].prompt == "second"
+    pump(lambda: False, timeout=0.5)  # the chat read after the turn lands
+    # Sent, and not in the chat yet: the same row, still yours, so it isn't
+    # read again, but no longer one that Delete or Edit acts on as queued.
+    assert frame._chat_row_keys[row] == yours
+    assert list(frame.chat_list.GetStrings()) == before
+    assert frame.chat_list.GetSelection() == row
+    assert frame._chat_keys[row] == "sent:own-1"
+    assert frame._selected_queued() is None
+    assert frame._queued == {}
+    _append(path, [user_text("second")])
+    frame._refresh_chat()
+    assert pump(lambda: "sent:own-1" not in frame._chat_keys)
+    message = frame._selected_message()
+    assert message is not None and message.kind == USER and message.text == "second"
+    assert frame.chat_list.GetCount() == len(before)
+    assert _caret_with_selection(frame.chat_list)
+
+
+def test_a_sent_queued_row_goes_if_its_own_turn_ends_without_it(frame, env, fake_runner):
+    """Review: the sent message's own turn failing before Claude Code wrote
+    it (a limit, say) gave it back, and its kept row stayed for good."""
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert "sent:own-1" in frame._chat_keys
+    frame._on_turn_event({"id": "own-1"}, "Hub probe",
+                         TurnEvent("failed", text="Usage limit reached.", is_error=True))
+    for _ in range(3):  # the reads after its turn: it isn't in any of them
+        frame._refresh_chat()
+        pump(lambda: False, timeout=0.3)
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
+def test_a_sent_queued_row_waits_for_the_read_after_a_short_turn(frame, env, fake_runner):
+    """Review: a quick reply can end the sent message's turn before the
+    chat's next read brings your message in; you still land on it."""
+    from thechatplace.transcript import USER
+    path = add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    real_refresh = frame._refresh_chat
+    frame._refresh_chat = lambda: None  # the turns end before any read lands
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Yes."))
+    assert "sent:own-1" in frame._chat_keys  # its turn is over, but no read has had it yet
+    frame._refresh_chat = real_refresh
+    _append(path, [user_text("second"), assistant_block(text_block("Yes."), "m2")])
+    frame._refresh_chat()
+    assert pump(lambda: "sent:own-1" not in frame._chat_keys)
+    message = frame._selected_message()
+    assert message is not None and message.kind == USER and message.text == "second"
+
+
+def test_stop_on_a_queued_row_keeps_no_sent_row(frame, env, fake_runner):
+    """Review: Stop gives a queued message back, it doesn't send it."""
+    _start(frame, fake_runner)
+    _until_read(frame)
+    frame.reply_text.SetValue("queued words")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame.on_stop()
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
+def test_a_queued_message_that_doesnt_go_takes_its_row_with_it(frame, env, fake_runner):
+    _start(frame, fake_runner)
+    _until_read(frame)
+    frame.reply_text.SetValue("follow up")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe",
+                         TurnEvent("finished", text="API error", is_error=True))
+    assert frame.reply_text.GetValue() == "follow up"
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
 
 
 def test_send_during_a_turn_queues_and_goes_when_it_ends(frame, env, fake_runner):
@@ -1658,8 +2446,7 @@ def test_stop_gives_the_queued_message_back(frame, env, fake_runner):
     assert frame.reply_text.GetValue() == "queued words\n\nhalf typed"
     assert frame.reply_text.GetInsertionPoint() == frame.reply_text.GetLastPosition()
     assert env["feedback"][-1] == "Stopping. Your queued message is back in the message box."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(fake_runner.instances) == 1  # nothing sent after a stop
 
 
@@ -1671,8 +2458,7 @@ def test_send_while_stopping_keeps_the_text(frame, env, fake_runner):
     assert frame._queued == {}
     assert frame.reply_text.GetValue() == "do this instead"
     assert env["feedback"][-1] == "Still stopping. Send again in a moment."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     frame.on_send()
     assert fake_runner.instances[-1].prompt == "do this instead"
 
@@ -1854,11 +2640,300 @@ def test_settings_dialog_lines_up_its_check_boxes(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(copilot_enabled=True),
                             speech.default_options())
     try:
-        dialog._body.Layout()  # the check boxes live in the scrolled body, not the dialog
+        for page in dialog.pages.values():
+            page.Layout()  # the check boxes live in each tab's scrolling page, not the dialog
         boxes = [dialog.own_messages, dialog.remote_control, dialog.task_list, dialog.chrome,
                  dialog.codex_enabled, dialog.copilot_enabled, dialog.agent_auto,
-                 dialog.update_notice]
+                 dialog.update_notice, dialog.check_updates, dialog.api_confirm]
         assert {box.GetPosition().x for box in boxes} == {10}
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_are_in_tabs_each_setting_on_its_own(frame):
+    """Settings in tabs, as QuickMail's are: each setting on the tab its
+    subject belongs to, and the dialog opening on Speech's Announcements."""
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(copilot_enabled=True),
+                            speech.default_options(), clear_recent=lambda: None)
+    try:
+        assert [dialog.book.GetPageText(i).replace("&", "")
+                for i in range(dialog.book.GetPageCount())] == [
+            "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates", "Codex"]
+        assert [key for key, _title in SETTINGS_PAGES] == list(dialog.pages)
+        if wx.Platform == "__WXMSW__":
+            # Each page has its tab's name, so it's said as Settings opens,
+            # and never wx's "panel" (#829, #939's second review).
+            assert [page.GetLabel() for page in dialog.pages.values()] == [
+                title for _key, title in SETTINGS_PAGES]
+        on = {
+            "speech": [dialog.level, dialog.all_sessions, dialog.own_messages,
+                       dialog.engine_choice, dialog.rate_choice, dialog.notify_choice],
+            "reading": [dialog.formatted, dialog.whole_in_list, dialog.marks_choice],
+            "chats": [dialog.express, dialog.express_count, dialog.recent_limit,
+                      dialog.clear_recent_btn, dialog.copilot_enabled,
+                      dialog.agent_auto, dialog.retention, dialog.retention_settings],
+            "claude": [dialog.remote_control, dialog.about_remote_control, dialog.wait_limit,
+                       dialog.online_hours, dialog.task_list, dialog.chrome, dialog.suggestions],
+            "api-credits": [dialog.api_confirm, dialog.api_cost],
+            "updates": [dialog.check_updates, dialog.update_notice],
+            "codex": [dialog.codex_enabled, dialog.codex_read_only, dialog.codex_remember_model],
+        }
+        for key, controls in on.items():
+            for control in controls:
+                assert control.GetParent() is dialog.pages[key], (key, control.GetName())
+        # In each tab, in the order Tab reaches them.
+        for key, controls in on.items():
+            children = list(dialog.pages[key].GetChildren())
+            assert [children.index(c) for c in controls] == sorted(
+                children.index(c) for c in controls), key
+        assert dialog.current_page() == "speech"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_keys_change_tab_and_land_on_it(frame):
+    """Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Page Down / Up go round the tabs from
+    anywhere, as in Lists, and Ctrl+1 to Ctrl+7 straight to one; on a Mac,
+    Cmd+Shift+] / [ (Control+Tab is the system's). The focus lands on the
+    tab's first control."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    landed = []
+    dialog.show_page = (lambda original: lambda index: (original(index), landed.append(index)))(
+        dialog.show_page)
+    dialog.platform = "win32"
+    try:
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab
+        assert dialog.current_page() == "reading"
+        # Into the page, on its first setting, as a Windows property sheet.
+        assert dialog.focus_asked is dialog._first_control(dialog.pages["reading"])
+        _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)
+        _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)  # wraps to the last
+        assert dialog.current_page() == "codex"
+        _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # Ctrl+Page Down
+        assert dialog.current_page() == "speech"
+        _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
+        assert dialog.current_page() == "codex"
+        _tab_key(dialog, ord("4"), control=False, command=True)  # Ctrl+4
+        assert dialog.current_page() == "claude"
+        _tab_key(dialog, ord("8"), control=False, command=True)  # no eighth tab: typing
+        _tab_key(dialog, ord("2"), control=False)  # a plain digit is just typing
+        assert dialog.current_page() == "claude" and len(landed) == 6
+        dialog.platform = "darwin"
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Control+Tab is left to macOS
+        assert dialog.current_page() == "claude"
+        _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
+        assert dialog.current_page() == "api-credits"
+        # A Mac's tab strip takes no focus: on the tab's first setting.
+        first = dialog.api_notice if dialog.api_notice is not None else dialog.api_confirm
+        assert dialog.focus_asked is first
+        assert wx.Window.FindFocus() in (None, first)
+        _tab_key(dialog, ord("["), control=False, command=True, shift=True)
+        assert dialog.current_page() == "claude"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_opens_on_one_setting_on_its_tab(frame):
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            focus="agent_auto")
+    try:
+        assert dialog.current_page() == "chats" and dialog.focus_asked is dialog.agent_auto
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            focus="no_such_setting")
+    try:
+        assert dialog.current_page() == "speech" and dialog.focus_asked is dialog.level
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_starting_focus_waits_for_no_one_who_has_moved(frame):
+    """Where Settings opens is set before it shows and once more as it's
+    first activated, never after a key: a late activation mustn't pull the
+    focus off a tab you've gone to (#939's review)."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert dialog.focus_asked is dialog.level
+        dialog.focus_asked = None
+        # A plain Tab on the same tab: the key alone holds it back.
+        _tab_key(dialog, wx.WXK_TAB, control=False)
+        dialog._settle_focus()  # what a late activation does
+        assert dialog.focus_asked is None and dialog.current_page() == "speech"
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        dialog.platform = "win32"
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab, to Reading
+        asked = dialog.focus_asked
+        dialog._settle_focus()
+        assert dialog.focus_asked is asked and dialog.current_page() == "reading"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_starting_focus_leaves_a_clicked_setting_alone(frame, monkeypatch):
+    """The activation's correction is only for where the toolkit put the
+    focus (nothing, the tab strip, or another window): a click that brought
+    Settings to the front on a setting stays there (#939's second review)."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        focus = {"on": dialog.all_sessions}
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+        dialog.focus_asked = None
+        dialog._settle_focus()
+        assert dialog.focus_asked is None  # the clicked check box keeps it
+        for where in (None, dialog.book, frame):
+            focus["on"] = where
+            dialog.focus_asked = None
+            dialog._settle_focus()
+            assert dialog.focus_asked is dialog.level, where
+    finally:
+        monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
+        dialog.Destroy()
+
+
+def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypatch):
+    """A tab key goes to the new page's first setting, as a Windows property
+    sheet's does, with the page told that setting first so wxMSW's own move
+    into the page lands there too; from the tab strip, on Windows, the focus
+    stays on the strip, as Windows' does (#939's decision). Linux goes into
+    the page from the strip too. A Mac's
+    strip takes no focus, so there it's always the page, and its notebook
+    moves none, so its page isn't told."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        done, focus = [], {"on": dialog.all_sessions}
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+        for key, page in dialog.pages.items():
+            page.Bind(wx.EVT_CHILD_FOCUS,
+                      lambda e, key=key: (done.append(("told", key, e.GetWindow())), e.Skip()))
+
+        def focus_on(window):
+            done.append(("focus", window))
+            focus["on"] = window
+        monkeypatch.setattr(dialog, "_focus", focus_on)
+        set_selection = dialog.book.SetSelection
+        monkeypatch.setattr(dialog.book, "SetSelection",
+                            lambda index: (done.append(("page", index)), set_selection(index))[1])
+        first = dialog._first_control(dialog.pages["reading"])
+        for platform in ("win32", "linux", "darwin"):
+            dialog.platform = platform
+            dialog.book.ChangeSelection(0)
+            focus["on"] = dialog.all_sessions
+            done.clear()
+            _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # from Speech
+            told = [] if platform == "darwin" else [("told", "reading", first)]  # moves none
+            assert done == told + [("page", 1), ("focus", first)], platform
+        # From the strip on Windows: the new tab, and the focus stays there.
+        dialog.platform = "win32"
+        focus["on"] = dialog.book
+        done.clear()
+        _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)
+        assert [step[0] for step in done] == ["page"]
+        # Elsewhere, into the page regardless.
+        for platform in ("linux", "darwin"):
+            dialog.platform = platform
+            focus["on"] = dialog.book
+            done.clear()
+            _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
+            assert done[-1][0] == "focus" and done[-1][1] is not dialog.book, platform
+    finally:
+        monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
+        dialog.Destroy()
+
+
+def _alt_key(letter):
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(ord(letter.upper()))
+    event.SetAltDown(True)
+    return event
+
+
+def _alt_pressed(dialog, letter, platform="win32"):
+    """Alt and ``letter`` through Settings' own key handler: True if the key
+    went on (skipped) to the toolkit, False if Settings answered it."""
+    dialog.platform = platform
+    event = _alt_key(letter)
+    dialog._on_char_hook(event)
+    return event.GetSkipped()
+
+
+def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
+    """Each tab has an access key, as a property sheet's tabs do (#939's
+    decision): from any tab it goes to that tab and into its page, as
+    Ctrl+Tab does. Linux too (GTK finds no hidden tab's letter); a Mac has
+    no access keys, and shows its tabs without the "&". A setting's letter
+    goes on to Windows' dialog keys or GTK, which find it on the tab
+    showing."""
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SETTINGS_TAB_LABELS, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        shown = [dialog.book.GetPageText(i) for i in range(dialog.book.GetPageCount())]
+        if wx.Platform == "__WXMAC__":
+            assert shown == [title for _key, title in SETTINGS_PAGES]
+        else:
+            assert [text.replace("&", "") for text in shown] == \
+                [title for _key, title in SETTINGS_PAGES]
+        assert [label.replace("&", "") for label in SETTINGS_TAB_LABELS.values()] == \
+            [title for _key, title in SETTINGS_PAGES]
+        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
+        for platform in ("win32", "linux"):
+            for letter, key in (("r", "reading"), ("h", "chats"), ("l", "claude"),
+                                ("a", "api-credits"), ("u", "updates"), ("x", "codex"), ("s", "speech")):
+                dialog.focus_asked = None
+                assert not _alt_pressed(dialog, letter, platform), (platform, letter)
+                assert dialog.current_page() == key, (platform, letter)
+                assert dialog.focus_asked is dialog._first_control(dialog.pages[key])
+        # On the tab already: into its page, as on any other.
+        dialog.focus_asked = None
+        assert not _alt_pressed(dialog, "s")
+        assert dialog.current_page() == "speech" and dialog.focus_asked is not None
+        # From the strip on Windows, as Ctrl+Tab: the tab changes, the
+        # focus stays on the strip.
+        dialog.focus_asked = dialog.book
+        assert not _alt_pressed(dialog, "r")
+        assert dialog.current_page() == "reading" and dialog.focus_asked is dialog.book
+        dialog.show_page(0)
+        for letter in "mketk":  # settings' letters, on Speech and elsewhere
+            assert _alt_pressed(dialog, letter) and _alt_pressed(dialog, letter, "linux")
+        assert dialog.current_page() == "speech"
+        assert _alt_pressed(dialog, "r", "darwin") and dialog.current_page() == "speech"
+        ctrl_alt = _alt_key("r")
+        ctrl_alt.SetControlDown(True)  # AltGr, on some keyboards
+        dialog.platform = "win32"
+        dialog._on_char_hook(ctrl_alt)
+        assert dialog.current_page() == "speech"
+    finally:
+        monkeypatch.undo()
+        dialog.Destroy()
+
+
+def test_settings_opens_on_a_tab_and_keeps_what_the_others_hold(frame):
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(task_list=True, express_count=7),
+                            speech.default_options(), page="claude")
+    try:
+        assert dialog.current_page() == "claude"
+        got = dialog.get_settings()
+        assert got.task_list is True and got.express_count == 7
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            page="no such tab")
+    try:
+        assert dialog.current_page() == "speech"
     finally:
         dialog.Destroy()
 
@@ -1941,6 +3016,46 @@ def test_permission_request_is_announced_and_the_session_needs_you(frame, env):
     assert "needs you: Claude wants to run git push" in row
     frame.on_turn_status()
     assert env["feedback"][-1].startswith("Hub probe is waiting for you: Claude wants to run")
+
+
+def _question(request_id, text):
+    return _request(request_id, "AskUserQuestion", {"questions": [{"question": text}]})
+
+
+def test_a_question_waiting_has_one_mark_after_it_wherever_its_said(frame, env, monkeypatch):
+    """0.6.7 bld12's acceptance test: Turn Status said "…on every push?.
+    Ctrl+Shift+A answers.", and so did the announcement and the notification;
+    the line under the reply box, which the status bar shows, was right.
+    They're one wording now (``ui_text.answer_words``)."""
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)  # so it notifies too
+    _waiting_turn(frame, _question("q1", "Which test should run on every push?"))
+    asked = key_name("Claude asks: Which test should run on every push? Ctrl+Shift+A answers.")
+    assert env["spoken"][-1] == f"Hub probe needs you. {asked}"
+    assert env["notified"][-1][:2] == ("Hub probe needs you", asked)
+    assert frame.turn_status.GetLabel() == f"Waiting for you: {asked}"
+    assert frame.status_parts.get("session").latest() == f"Hub probe: Waiting for you: {asked}"
+    frame.on_turn_status()
+    assert env["feedback"][-1] == f"Hub probe is waiting for you: {asked}"
+    assert not any("?." in said for said in env["spoken"] + env["feedback"])
+
+
+def test_a_command_cut_short_keeps_its_ellipsis_and_gets_no_full_stop(frame, env):
+    _waiting_turn(frame, _request(tool_input={"command": "echo " + "word " * 80}))
+    answers = key_name("Ctrl+Shift+A answers.")
+    assert env["spoken"][-1].endswith(f"word… {answers}")
+    frame.on_turn_status()
+    assert env["feedback"][-1].endswith(f"word… {answers}")
+    assert frame.turn_status.GetLabel().endswith(f"word… {answers}")
+
+
+def test_the_next_question_after_an_answer_has_one_mark_too(frame, env, monkeypatch):
+    from thechatplace.claude_cli import allow_response
+    _waiting_turn(frame, _question("q1", "Which test?"), _question("q2", "Run it now?"))
+    monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
+        allow_response(request), "Answer sent.", {}))
+    frame.on_answer()
+    assert env["feedback"][-1] == key_name("Answer sent. Next: Claude asks: Run it now? "
+                                           "Ctrl+Shift+A answers.")
 
 
 def test_answering_sends_the_response_and_announces_the_next(frame, env, monkeypatch):
@@ -2045,29 +3160,28 @@ def test_answer_later_leaves_it_waiting(frame, env, monkeypatch):
 
 def test_after_an_answer_the_messages_list_says_working_not_needs_you(frame, env, monkeypatch):
     """Orca, coming back to the messages from the Answer dialog, read
-    "Messages in … (needs you …)": the state came with the next snapshot,
-    with you in the list, where a change waits until you leave (#596).
+    "needs you": the state came with the next snapshot, after you were
+    back in the list (#596).
     With another request still waiting, it still needs you."""
     from thechatplace.claude_cli import allow_response
-    # Away from the list while the request comes, so its name says so (on
-    # Linux the hidden list can really have focus).
+    # Away from the list while the request comes (on Linux the hidden list
+    # can really have focus).
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
     _waiting_turn(frame, _request("r1"), _request("r2", tool_input={"command": "git tag v1"}))
     settle(frame)
     assert frame._open.state == "needs you"
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
         allow_response(request), "Allowed.", {}))
     frame.on_answer()
-    assert "needs you" in frame.messages_label.GetLabel()  # r2 is still waiting
+    assert "needs you" in messages_state(frame)  # r2 is still waiting
     frame.on_answer()
-    label = frame.messages_label.GetLabel()
-    assert "needs you" not in label and "(working" in label, label
+    label = messages_state(frame)
+    assert "needs you" not in label and label.startswith("working"), label
     assert frame._open.state == "working"
-    settle(frame)  # the snapshot agrees, so nothing is held back to say on leaving
-    assert "(working" in frame.messages_label.GetLabel()
-    assert frame._pending_messages_label is None
+    settle(frame)  # the snapshot agrees
+    assert messages_state(frame).startswith("working")
 
 
 def test_answer_later_leaves_the_messages_list_saying_needs_you(frame, env, monkeypatch):
@@ -2077,7 +3191,7 @@ def test_answer_later_leaves_the_messages_list_saying_needs_you(frame, env, monk
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
     monkeypatch.setattr(frame, "_ask", lambda *a: None)
     frame.on_answer()
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
 
 
 def test_allow_for_session_keeps_the_rule_for_later_turns(frame, env, fake_runner, monkeypatch):
@@ -2140,7 +3254,7 @@ def test_allow_for_this_chat_keeps_the_rule_and_folder_claude_code_suggests(fram
 
     class Picks(dialogs.PermissionDialog):
         def ShowModal(self):
-            assert self.session_button.GetName() == (
+            assert _described(self.session_button) == (
                 f"Allow, and don't ask again in this chat for Bash(mkdir capture-dir *), "
                 f"and let Claude work in the folder {folder}")
             self.choice = dialogs.ALLOW_SESSION
@@ -2177,7 +3291,7 @@ def test_allow_for_this_chat_keeps_a_read_rule_for_a_folder_outside_the_chat(fra
     class Picks(dialogs.PermissionDialog):
         def ShowModal(self):
             assert self.session_button is not None
-            assert self.session_button.GetName() == (
+            assert _described(self.session_button) == (
                 "Allow, and don't ask again in this chat for Read(//c/Users/probe/GitHub/**)")
             # As a click on the button does.
             self.session_button.Command(wx.CommandEvent(wx.wxEVT_BUTTON, self.session_button.GetId()))
@@ -2349,6 +3463,29 @@ def test_chat_permissions_reads_native_rules_again_after_a_mode_change(frame):
         dialog.on_change()
         assert dialog.mode.GetValue() == "Never asks"
         assert dialog.note.GetValue() == "Note.\n\nRules while Never asks"
+    finally:
+        dialog.Destroy()
+
+
+def test_chat_permissions_mode_is_a_tab_stop_before_change(frame):
+    """Shift+Tab from Change reaches the permission mode (#701, found by the
+    NVDA job). A read-only one-line box isn't a Tab stop on Windows, so
+    NVDA went from Change round to About these permissions. A multi-line box
+    sized to one line is, as New Session's Folder box and the Express note."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import ChatPermissionsDialog
+    host = SimpleNamespace(mode_text=lambda: "Asks", can_change_mode=lambda: (True, ""),
+                           change_mode=lambda done: done(), note=lambda: "Note.",
+                           load=lambda done: done([], None))
+    dialog = ChatPermissionsDialog(frame, "Probe", host)
+    try:
+        box = dialog.mode
+        assert box.IsMultiLine() and not box.IsEditable()
+        assert box.HasFlag(wx.TE_NO_VSCROLL) and box.GetName() == "Permission mode"
+        assert box.GetValue() == "Asks"
+        assert tab_order(dialog)[:3] == [box, dialog.change_btn, dialog.list]
+        # One line high, not the height of the About box.
+        assert box.GetMinSize().height < dialog.note.GetMinSize().height
     finally:
         dialog.Destroy()
 
@@ -2659,7 +3796,9 @@ def test_permission_dialog_buttons(frame):
         {"type": "addRules", "behavior": "allow",
          "rules": [{"toolName": "Bash", "ruleContent": "git push:*"}]}]))
     try:
-        assert with_rule.session_button.GetName() == (
+        # Its name is its label (#941); what it keeps is said after it.
+        assert with_rule.session_button.GetLabelText() == "Allow for This Chat"
+        assert _described(with_rule.session_button) == (
             "Allow, and don't ask again in this chat for Bash(git push:*)")
     finally:
         with_rule.Destroy()
@@ -2831,12 +3970,11 @@ def test_cowork_missing_transcript_and_bug_report_count(frame, env, monkeypatch)
 
 
 def test_cowork_view_shows_only_cowork_sessions(frame, env):
-    from thechatplace.sessions import VIEW_COWORK
+    from old_views import VIEW_COWORK
     add_cowork(env, "local_cw", "cli-cw", "Sort the receipts", user_text("Hi"))
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    frame.on_view(VIEW_COWORK)
-    assert env["feedback"][-1] == "Showing Cowork sessions: 1 session."
+    show_view(frame, VIEW_COWORK)
     assert [frame.session_list.GetString(i).split(",")[0]
             for i in range(frame.session_list.GetCount())] == ["Sort the receipts"]
 
@@ -2915,18 +4053,17 @@ def test_terminal_session_waiting_on_you_is_announced(frame, env, monkeypatch):
 
 
 def test_terminal_view_menu_filter_and_bug_report(frame, env, monkeypatch):
-    from thechatplace.sessions import VIEW_DESKTOP, VIEW_TERMINAL
+    from old_views import VIEW_DESKTOP, VIEW_TERMINAL
     add_terminal(env, monkeypatch, "term-1", "C:\\T\\Docs", user_text("Plan the trip"))
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    frame.on_view(VIEW_TERMINAL)
-    assert env["feedback"][-1] == "Showing terminal sessions: 1 session."
+    show_view(frame, VIEW_TERMINAL)
     assert [frame.session_list.GetString(i).split(",")[0]
             for i in range(frame.session_list.GetCount())] == ["Plan the trip"]
-    frame.on_view(VIEW_DESKTOP)
+    show_view(frame, VIEW_DESKTOP)
     assert "Plan the trip" not in [frame.session_list.GetString(i).split(",")[0]
                                    for i in range(frame.session_list.GetCount())]
-    frame.on_view("all")
+    show_view(frame, "all")
     assert frame._filter_text(next(s for s in frame._snapshot.sessions
                                    if s.is_terminal)).endswith(" terminal")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
@@ -2952,11 +4089,11 @@ def test_cowork_session_menu_remote_control_and_filter(frame, env, monkeypatch):
     menu.Destroy()
     offered = []
     monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: offered.extend(choices) or None)
+                        lambda title, prompt, choices, **_: offered.extend(choices) or None)
     frame.on_remote_control()
     assert offered and not any("Continue it here" in choice for choice in offered)
     # Ctrl+F finds it by "Cowork", though its folder has another name.
-    frame._set_session_filter("cowork receipts")
+    frame._set_session_search("cowork receipts")
     assert [frame.session_list.GetString(i).split(",")[0]
             for i in range(frame.session_list.GetCount())] == ["Sort the receipts"]
 
@@ -3309,7 +4446,8 @@ def test_needs_you_button_goes_to_the_session(frame, env, monkeypatch):
     button = frame.status_parts.get("needs_you")
     assert button.IsShown() and button.GetLabel() == "1 session needs you"
     went = []
-    monkeypatch.setattr(frame, "focus_sessions", lambda: went.append(True))
+    monkeypatch.setattr(frame.session_list, "SetFocus", lambda: went.append(True))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     frame._go_to_needs_you()
     assert went == [True]
     assert frame.session_list.GetStringSelection().startswith("Blocked one")
@@ -3368,6 +4506,40 @@ def test_an_open_menu_keeps_escape_on_linux(frame, monkeypatch):
     monkeypatch.setattr(frame, "_menu_open", True)
     escape()
     assert moved == [True, True]
+
+
+def test_find_in_a_list_on_linux_is_the_apps_not_gtks(frame, monkeypatch):
+    """GTK's list took Ctrl+F for its own quick search, and Ctrl+N as Down,
+    before the menu could have them (#1012)."""
+    from thechatplace.ui import gtk_a11y
+    ran, focus = [], [frame.session_list]
+    monkeypatch.setattr(frame, "_run_command", ran.append)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    monkeypatch.setattr(frame.keymap, "command_for", {
+        "Ctrl+F": "find", "Ctrl+N": "new_session", "Ctrl+Shift+F": "attach_files",
+        "Ctrl+T": "show_tools"}.get)
+
+    def press(letter, ctrl=True, shift=False):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(ord(letter))
+        event.SetControlDown(ctrl)
+        event.SetShiftDown(shift)
+        ran.clear()
+        frame._gtk_list_command(event, focus[0])
+        return list(ran)
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    for focus[0] in (frame.session_list, frame.chat_list):
+        assert press("F") == ["find"]
+        assert press("N") == ["new_session"]
+        assert press("F", shift=True) == ["attach_files"]
+        assert press("P") == []  # no command there: the list's own
+        assert press("T") == []  # not one a GTK list takes: the menu's, as before
+        assert press("F", ctrl=False) == []  # typing to a title
+    focus[0] = frame.reply_text
+    assert press("F") == []
+    focus[0] = frame.session_list
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert press("F") == []
 
 
 def test_a_menu_is_still_open_after_its_submenu_closes_on_linux(frame, monkeypatch):
@@ -3511,11 +4683,13 @@ def test_screen_reader_reads_whole_messages_in_the_list(frame, env):
     accessible = frame.chat_list._hub_accessible
     assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result. It passes. tests: 352. "
                                                 "Code block, Python, 1 line. Ship it.")
-    assert accessible.GetName(0) == (wx.ACC_OK, "Messages in Quiet one (idle, read-only)")
+    assert accessible.GetName(0) == (wx.ACC_OK, "Messages in Quiet one")
+    assert accessible.GetDescription(0) == (wx.ACC_OK, "idle, read-only")  # (#870)
     # The row's own text: the name must still be a string, or MSAA errors.
     assert accessible.GetName(9) == (wx.ACC_NOT_IMPLEMENTED, "")  # no such row
     frame.speech.full_messages_in_list = False
-    assert accessible.GetName(2) == (wx.ACC_NOT_IMPLEMENTED, "")
+    frame._rebuild_chat_list(rewrite=True)  # as Settings does
+    assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result.")
 
 
 def _shown_for_voiceover(window):
@@ -3544,7 +4718,7 @@ def test_voiceover_reads_whole_messages_in_the_list(frame, env):
     assert mac_a11y.row_text(frame.chat_list, 1) == ("Claude: Result. It passes. tests: 352. "
                                                      "Code block, Python, 1 line. Ship it.")
     frame.speech.full_messages_in_list = False
-    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])  # as Settings does (#799)
+    frame._rebuild_chat_list(rewrite=True)  # as Settings does (#799)
     assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: Result."
 
 
@@ -3579,62 +4753,58 @@ def test_mac_row_text_does_nothing_off_macos(monkeypatch):
 def test_rows_that_are_not_messages_read_as_shown(frame):
     accessible = frame.chat_list._hub_accessible
     assert frame.chat_list.GetString(0).startswith("No session loaded")
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.chat_list.GetString(0))
 
 
 @msaa
 def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch):
     # Windows reports focus on row 1 of an empty list box, which doesn't exist, so NVDA read
-    # "unknown" (#621). While the list is empty its accessible answers for that row; with rows,
-    # the rows are Windows' as before.
-    from thechatplace.ui.a11y import ListAccessible
+    # "unknown" (#621). On the list control (#876) the list's accessible answers for that row
+    # while the list is empty; with rows, each row's name is its text.
+    from thechatplace.ui.list_accessible import ListAccessible
     accessible = frame.session_list.GetAccessible()
     assert isinstance(accessible, ListAccessible)
-    assert accessible is frame.session_list._hub_accessible
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")  # the label names the list
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")  # the row's own text
-    assert accessible.GetRole(1)[0] == wx.ACC_NOT_IMPLEMENTED
-    assert accessible.GetState(1)[0] == wx.ACC_NOT_IMPLEMENTED
-    assert accessible.GetLocation(1)[0] == wx.ACC_NOT_IMPLEMENTED
+    assert accessible.GetName(0) == (wx.ACC_OK, "Session list")  # its label, never its state
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.session_list.GetString(0))
+    assert accessible.GetRole(1)[0] == wx.ACC_NOT_IMPLEMENTED  # Windows' own row
 
-    frame._set_session_filter("nothing matches this")
+    frame._set_session_search("nothing matches this")
     assert frame.session_list.GetCount() == 0
-    assert accessible.GetName(1) == (wx.ACC_OK, "No sessions")
+    assert accessible.GetName(1) == (wx.ACC_OK, 'No sessions matching "nothing matches this"')
     assert accessible.GetRole(1) == (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
     assert accessible.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
-    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
     # "Where is this" on the empty row: the list's own rectangle, on the screen.
     assert accessible.GetLocation(1) == (wx.ACC_OK, frame.session_list.GetScreenRect())
-    assert accessible.GetLocation(0)[0] == wx.ACC_NOT_IMPLEMENTED  # the list: Windows'
-    # The list's own name is still Windows', from its label, which follows the view.
-    assert accessible.GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")
-    assert frame.sessions_label.GetLabel().startswith("Session &list, matching")
-    assert accessible.GetName(2) == (wx.ACC_NOT_IMPLEMENTED, "")  # only Windows' row 1
-    # Without focus, Windows answers for the list, and the row isn't focused.
+    # The list's name is still its label; what's shown is its description (#548).
+    assert accessible.GetName(0) == (wx.ACC_OK, "Session list")
+    assert frame.sessions_label.GetLabel() == "Session &list:"
+    assert accessible.GetDescription(0)[1].startswith("matching")
+    # Without focus, the empty row isn't focused.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
     assert accessible.GetState(1) == (wx.ACC_OK, 0)
 
-    frame._set_session_filter("")
+    frame._set_session_search("")
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
-    # Naming the list again (its label follows the view) keeps the same accessible.
-    frame._update_list_label(1)
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.session_list.GetString(0))
+    # Describing the list again (what the filter shows) keeps the same accessible.
+    frame._update_list_description(1)
     assert frame.session_list.GetAccessible() is accessible
 
 
 @msaa
-def test_the_session_list_with_rows_says_it_has_focus_so_nvda_reads_the_row_once(frame,
-                                                                                 monkeypatch):
-    # Windows reports focus on the list, then on its row, and NVDA read the row for both
-    # (#647). While the list has focus, its accessible says the list itself has it, as the
-    # dialogs' lists do (#616); without focus, Windows answers.
+def test_the_session_lists_focus_is_its_row_so_a_row_is_read_after_a_menu(frame, monkeypatch):
+    # #800: after a menu closed, NVDA asked the list who had focus, got the list (#647's
+    # answer) and read no row. On the list control accFocus answers the row you're on, as an
+    # object of its own; without focus, Windows answers.
     accessible = frame.session_list.GetAccessible()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
+    status, child, row = accessible.GetFocus()
+    assert (status, child) == (wx.ACC_OK, 0) and row is not None and row is not accessible
+    assert row.GetName(0) == (wx.ACC_OK, frame.session_list.GetStringSelection())
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
@@ -3650,12 +4820,13 @@ def test_every_list_in_the_main_window_reads_its_row_once_and_says_when_empty(fr
                 yield child
             yield from lists(child)
 
-    found = {box: box.GetAccessible() for box in lists(frame)}
-    assert len(found) >= 3
+    found = {box: box.GetAccessible() for box in lists(frame)
+             if box not in (frame.session_list, frame.chat_list)}  # on the list control (#876)
+    assert found
     for box, accessible in found.items():
         assert isinstance(accessible, ListAccessible), box.GetName()
         assert accessible._empty_text != EMPTY_LIST_TEXT, box.GetName()
-    assert frame.chat_list.GetAccessible()._empty_text == "No messages"
+    assert frame.chat_rows.state.empty_text == "No messages"
     assert frame.attach_list.GetAccessible()._empty_text == "No attachments"
     # The messages list keeps its own name and rows' text alongside the empty text.
     assert frame.chat_list.GetAccessible().GetName(0)[0] == wx.ACC_OK
@@ -3665,13 +4836,24 @@ def _empty_snapshot(frame):
     return dataclasses.replace(frame._snapshot, sessions=[])
 
 
+def _record_emptied(monkeypatch, told):
+    """The session list's "it's empty now" report (the list control's
+    ``report_empty``, #649): focus reported on the empty row of an empty
+    list, recorded as the list it was sent for."""
+    from thechatplace.ui import list_control
+
+    def notify(window, event, child):
+        if event == wx.ACC_EVENT_OBJECT_FOCUS and child == 1 and not window.GetCount():
+            told.append(window)
+    monkeypatch.setattr(list_control, "notify", notify)
+
+
 @msaa
 def test_the_session_list_emptying_under_you_says_no_sessions(frame, monkeypatch):
     # A refresh that takes the last session from the view while you're in the list: Windows
     # says nothing, so the screen reader is told focus is on the empty row (#649).
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, False)
     assert frame.session_list.GetCount() == 0
@@ -3683,9 +4865,8 @@ def test_the_session_list_emptying_under_you_says_no_sessions(frame, monkeypatch
 
 @msaa
 def test_the_session_list_emptying_elsewhere_says_nothing(frame, monkeypatch):
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, False)
     assert frame.session_list.GetCount() == 0
@@ -3694,16 +4875,15 @@ def test_the_session_list_emptying_elsewhere_says_nothing(frame, monkeypatch):
     frame._apply_snapshot(hub.collect(frame.store.all(), set()), [], {}, False)
     assert frame.session_list.GetCount()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("nothing matches this")
+    frame._set_session_search("nothing matches this")
     assert frame.session_list.GetCount() == 0
     assert told == []
 
 
 @msaa
 def test_f5_emptying_the_list_leaves_it_to_the_count_it_says(frame, monkeypatch):
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, True)
     assert frame.session_list.GetCount() == 0
@@ -3714,11 +4894,10 @@ def test_f5_emptying_the_list_leaves_it_to_the_count_it_says(frame, monkeypatch)
 def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkeypatch):
     # A session tool takes the row out at once and refreshes after, so the refresh finds the
     # list already empty (#649): it says so itself. Your own Hide says "Hid ..." instead.
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("Quiet one")
+    frame._set_session_search("Quiet one")
     assert frame.session_list.GetCount() == 1
     select(frame, "Quiet one")
     frame.on_hide()
@@ -3726,7 +4905,7 @@ def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkey
     settle(frame)
     assert told == []
 
-    frame._set_session_filter("Blocked one")
+    frame._set_session_search("Blocked one")
     assert frame.session_list.GetCount() == 1
     select(frame, "Blocked one")
     assert frame._session_tools_hide(frame._selected_session()) is None
@@ -3737,16 +4916,20 @@ def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkey
 
 
 @msaa
-def test_announce_list_emptied_reports_focus_on_the_empty_row(frame, monkeypatch):
-    from thechatplace.ui import a11y
+def test_the_emptied_report_goes_straight_to_windows(frame, monkeypatch):
+    """Through NotifyWinEvent, which reaches a screen reader's hook, not
+    wx.Accessible.NotifyEvent, which didn't on CI (#942)."""
+    from thechatplace import platform_paths
     sent = []
-    monkeypatch.setattr(wx.Accessible, "NotifyEvent",
-                        staticmethod(lambda *args: sent.append(args)))
-    a11y.announce_list_emptied(frame.session_list)
+    monkeypatch.setattr(platform_paths, "notify_win_event", lambda *args: sent.append(args))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._announce_if_list_emptied()
     assert sent == []  # it has rows: nothing to say
-    frame._set_session_filter("nothing matches this")
-    a11y.announce_list_emptied(frame.session_list)
-    assert sent == [(wx.ACC_EVENT_OBJECT_FOCUS, frame.session_list, wx.OBJID_CLIENT, 1)]
+    frame._set_session_search("nothing matches this")
+    sent.clear()
+    frame._announce_if_list_emptied()
+    assert sent == [(wx.ACC_EVENT_OBJECT_FOCUS, frame.session_list.GetHandle(),
+                     wx.OBJID_CLIENT, 1)]
 
 
 def test_whole_message_setting_round_trips_and_is_in_settings(frame, tmp_path):
@@ -3843,78 +5026,456 @@ def _titles(frame):
     return [s.split(",")[0] for s in frame.session_list.GetStrings()]
 
 
-def test_show_sessions_filters_names_the_list_and_remembers(frame, env):
+class _Chooses:
+    """Filter Sessions' dialog, answering with ``result`` (None: Cancel)."""
+    result = None
+    opened_with = None
+    #: As the real dialog has it: Reset was pressed before Cancel.
+    _was_reset = False
+
+    def __init__(self, parent, flt, context, say=None, apply=None):
+        _Chooses.opened_with = (flt, context)
+        self._apply = apply
+
+    def ShowModal(self):
+        if _Chooses.result is None:
+            return wx.ID_CANCEL
+        if self._apply is not None:
+            self._apply(_Chooses.result)  # OK applies it before the dialog closes
+        return wx.ID_OK
+
+    def Destroy(self):
+        pass
+
+
+def _choose_filter(frame, monkeypatch, flt):
+    monkeypatch.setattr("thechatplace.ui.main_frame.SessionFilterDialog", _Chooses)
+    _Chooses.result = flt
+    frame.on_filter_sessions()
+
+
+def test_filter_sessions_filters_describes_the_list_and_remembers(frame, env, monkeypatch):
     add_desktop(env, "local_z", "cli-z", "Old work", isArchived=True)
     frame.refresh_sessions(resort=True)
     settle(frame)
-    assert "Old work" not in _titles(frame)  # archived: not in All
-    assert frame.view_items["all"].IsChecked()
-    frame.on_view("needs")
+    assert "Old work" not in _titles(frame)  # archived: left out by default
+    # ... and the list says so, so it doesn't look lost (#542).
+    assert frame.session_list_description == "3 of 4, 1 archived or hidden not shown"
+    needs = sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"})
+    _choose_filter(frame, monkeypatch, needs)
     assert _titles(frame) == ["Blocked one"]
-    assert frame.session_list.GetName() == "Session list, needs you, 1 of 3"
-    assert frame.sessions_label.GetLabel() == "Session &list, needs you, 1 of 3:"  # Alt+L kept
-    assert env["feedback"][-1] == "Showing needs you: 1 session."
-    assert speech.SpeechSettings.load().session_view == "needs"
-    frame.on_view("archived")
+    # The name stays the label; what's shown is the description (#548).
+    assert frame.session_list.GetName() == "Session list"
+    assert frame.sessions_label.GetLabel() == "Session &list:"
+    assert frame.session_list_description == (
+        "needs you, 1 of 4, 1 archived or hidden not shown")
+    assert env["feedback"][-1] == ("Showing needs you: 1 of 4 chats, "
+                                   "1 archived or hidden not shown.")
+    assert frame.session_list.GetSelection() == 0  # on the first chat it shows
+    assert speech.SpeechSettings.load().session_filter == needs.to_json()
+    _choose_filter(frame, monkeypatch, sf.DEFAULT.with_cleared(sf.SHOW, {sf.CURRENT, sf.HIDDEN}))
     assert _titles(frame) == ["Old work"]
     assert frame.session_list.GetString(0).endswith(", archived")
-    frame.on_view("own")
-    assert _titles(frame) == ["Hub probe"]
-    frame.on_view("all")
-    assert frame.session_list.GetName() == "Session list"
+    # Cancel leaves it as it was.
+    _choose_filter(frame, monkeypatch, None)
+    assert _titles(frame) == ["Old work"]
+    frame.on_clear_filter()
     assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
+    assert env["feedback"][-1] == "Showing all chats except archived and hidden: 3 of 4 chats."
+    assert speech.SpeechSettings.load().session_filter == sf.DEFAULT.to_json()
 
 
-def test_a_refresh_keeps_the_view(frame, env):
-    frame.on_view("own")
+def test_filter_sessions_opens_on_the_filter_and_every_chat(frame, monkeypatch):
+    flt = sf.DEFAULT.with_cleared(sf.AI, {"copilot"})
+    frame._set_filter(flt)
+    _choose_filter(frame, monkeypatch, None)
+    opened, context = _Chooses.opened_with
+    assert opened == flt
+    assert sorted(s.title for s in context.sessions) == ["Blocked one", "Hub probe", "Quiet one"]
+
+
+def test_reset_then_cancel_puts_the_status_bar_back(frame, monkeypatch):
+    """Reset's words in the status bar went with a filter Cancel threw away."""
+    frame._status("Before the filter.")
+    monkeypatch.setattr(_Chooses, "_was_reset", True)
+    frame._status_latest = "Before the filter."
+
+    def reset_said(*a, **k):
+        frame._status("Every list is back to the default.")
+        return wx.ID_CANCEL
+    monkeypatch.setattr(_Chooses, "ShowModal", lambda self: reset_said())
+    _choose_filter(frame, monkeypatch, None)
+    assert frame._status_latest == "Before the filter."
+
+
+def _descriptions_when_rows_change(frame, monkeypatch):
+    """The list's description at each moment its rows are written."""
+    seen = []
+    write = frame._write_session_rows
+    monkeypatch.setattr(frame, "_write_session_rows", lambda *a, **k: (
+        seen.append(frame.session_list_description), write(*a, **k))[1])
+    return seen
+
+
+def _platform_description(frame, listbox=None) -> str:
+    """A list's description (the session list's unless ``listbox`` is given)
+    as each platform's screen readers get it, not the app's own copy: MSAA on
+    Windows, AXHelp on a Mac, ATK on Linux."""
+    from thechatplace.ui import gtk_a11y, mac_a11y
+    listbox = listbox or frame.session_list
+    if sys.platform == "win32":
+        return listbox.GetAccessible().GetDescription(0)[1] or ""
+    if sys.platform == "darwin":
+        return mac_a11y.get_help(listbox) or ""
+    return gtk_a11y.get_description(listbox) or ""
+
+
+def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env, monkeypatch):
+    """The name stays its label; the summary is the description, changed
+    quietly on a refresh, and said once only when the filter changes (#548)."""
+    assert frame.session_list.GetName() == "Session list"
+    show_view(frame, "needs")
+    assert frame.session_list.GetName() == "Session list"
+    assert frame.session_list_description == "needs you, 1 of 3"
+    assert _platform_description(frame) == "needs you, 1 of 3"
+    spoken = len(env["feedback"])
+    interrupting = len(env["spoken"])
+    add_desktop(env, "local_c", "cli-c", "Third", postTurnSummary={
+        "status_category": "blocked", "needs_action": "Pick"})
+    frame.refresh_sessions()
+    settle(frame)
+    assert frame.session_list_description == "needs you, 2 of 4"
+    assert _platform_description(frame) == "needs you, 2 of 4"
+    # A count changing by itself isn't said, in either kind of speech.
+    assert len(env["feedback"]) == spoken
+    assert not any("Showing" in str(said) for said in env["spoken"][interrupting:])
+    # Back to every chat: the description goes, on every platform (it
+    # couldn't be cleared on a Mac or Linux at first).
+    frame.on_clear_filter()
+    assert frame.session_list_description == ""
+    assert _platform_description(frame) == ""
+
+
+def _find_boxes_as_they_open(monkeypatch):
+    """The real text prompt (Find, Rename Session), never shown: its box's text and selection as
+    ShowModal is reached, then Cancel."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            seen.append((self.GetTitle(), box.GetValue(), tuple(box.GetSelection())))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    return seen
+
+
+def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
+    """0.6.7 bld12's acceptance test: Find Sessions opened again on "radar"
+    with nothing selected, so "loop" typed there made "loopradar". Windows'
+    own Find boxes select the old word, so typing replaces it. All three
+    Find boxes, which are one dialog. On Windows only Find Sessions fails
+    this without the change (its prompt is wider than the box, and the
+    resize drops the selection a new box has); the other two pass either way."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame.on_find()
+    assert seen[-1] == ("Find Sessions", "", (0, 0))  # nothing to select
+    frame._set_session_search("radar")
+    frame.on_find()
+    assert seen[-1] == ("Find Sessions", "radar", (0, 5))
+    assert frame._session_search == "radar"  # Cancel left the find as it was
+    frame._set_session_search("")
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    frame._find_text = "the fix"
+    frame.on_find()
+    assert seen[-1] == ("Find in Messages", "the fix", (0, 7))
+    frame._find_all_text = "needle"
+    frame.on_find_all()
+    assert seen[-1] == ("Find in All Sessions", "needle", (0, 6))
+
+
+def test_rename_session_opens_with_the_old_name_selected(frame, env, monkeypatch):
+    """F2 is the same dialog as Find: a prompt wider than its box (a desktop
+    app session's always is, and one of the app's own with a long name) lost
+    the selection, so typing added to the old name instead of replacing it."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    renamed = []
+    monkeypatch.setattr(frame, "_rename", lambda info, title, in_list: renamed.append(title))
+    select(frame, "Quiet one")
+    info = frame._selected_session()
+    long_name = "A support chat with quite a long name " * 3
+    for info in (info, dataclasses.replace(info, title=long_name.strip(), source="own")):
+        monkeypatch.setattr(frame, "_selected_session", lambda info=info: info)
+        frame.on_rename()
+        assert seen[-1] == ("Rename Session", info.title, (0, len(info.title)))
+    assert len(seen) == 2 and not renamed  # Cancel renames nothing
+
+
+def test_send_and_save_as_prompt_opens_with_its_suggested_name_selected(frame, env, monkeypatch):
+    """The same loss as Rename Session's: its prompt is wider than its box."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("Review the change")
+    frame.on_send_and_save()
+    title, name, selected = seen[-1]
+    assert title == "Send and Save as Prompt" and name and selected == (0, len(name))
+
+
+def test_a_find_box_is_selected_once_and_never_after_youve_typed(frame, env, monkeypatch):
+    """Keys pressed straight after Ctrl+F are in the box before anything
+    queued for later could run: selecting then would have the next letter
+    replace what you'd typed ("l" over "radar", then "oop" over "l"). The box
+    is selected once, before the dialog is shown, and not again."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            asked = []
+            box.SetValue("l")  # typed over the selected word
+            box.SelectAll = lambda: asked.append(box.GetValue())
+            wx.GetApp().ProcessPendingEvents()  # the dialog is up: anything queued runs
+            seen.append((box.GetValue(), asked, tuple(box.GetSelection())))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._set_session_search("radar")
+    wx.GetApp().ProcessPendingEvents()
+    frame.on_find()
+    assert seen[-1][:2] == ("l", [])
+    if sys.platform != "darwin":  # where a box never shown says where its caret is
+        assert seen[-1][2] != (0, 1)
+    # Nor is anything left queued that would look at a closed dialog.
+    import inspect
+    assert "CallAfter" not in inspect.getsource(type(frame)._ask_text)
+
+
+def test_find_changes_the_rows_before_its_dialog_closes(frame, env, monkeypatch):
+    """With the real Find dialog: what's typed is applied on OK, while the
+    dialog is still up, so the rows are right when focus comes back to the
+    list (wx's own OK handler, which copies the box into GetValue's answer,
+    runs after ours)."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    seen = _descriptions_when_rows_change(frame, monkeypatch)
+    open_now = []
+
+    class Entry(wx.TextEntryDialog):
+        """The real dialog, never shown: OK is pressed in ShowModal, and the
+        click stops after the app's own handler, before wx's would end a
+        modal loop that isn't running (which GTK asserts on)."""
+
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: wx runs the newest handler first.
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            box.SetValue("quiet")  # typed, not what it opened with
+            open_now.append(True)
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
+            open_now.append(False)
+            return wx.ID_OK
+
+        def GetValue(self):
+            return "quiet"  # wx's OK handler, which would copy the box, was stopped
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    frame.on_find()
+    # Written once, for what was typed, while the dialog was open.
+    assert seen == ['matching "quiet", 1 of 3']
+    assert open_now == [True, False]
+    assert _titles(frame) == ["Quiet one"]
+    assert env["feedback"][-1].startswith("1 session matching")
+
+
+def test_hide_updates_the_lists_description_at_once(frame, env, monkeypatch):
+    select(frame, "Hub probe")
+    frame.on_hide()
+    assert frame.session_list_description == "2 of 3, 1 archived or hidden not shown"
+
+
+def test_delete_permanently_leaves_the_chat_out_of_the_description(frame, env, monkeypatch):
+    add_desktop(env, "local_z", "cli-z", "Old work", isArchived=True)
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("hi")])
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert frame.session_list_description == "3 of 4, 1 archived or hidden not shown"
+    select(frame, "Hub probe")
+    frame.on_delete_permanently()  # MessageBox stub answers Yes
+    # Gone for good: no longer counted, not counted as hidden either.
+    assert frame.session_list_description == "2 of 3, 1 archived or hidden not shown"
+
+
+def _saved_filter_frame(env, flt):
+    from thechatplace.ui.main_frame import MainFrame
+    settings = speech.SpeechSettings()
+    settings.session_filter = flt.to_json()
+    settings.save()
+    return MainFrame(store=OwnSessionStore(env["tmp"] / "own.json"),
+                     check_updates_at_start=False)
+
+
+def test_the_saved_filter_is_described_before_the_first_read_and_said_after(env):
+    """A list that leaves chats out says so once at start-up (#548): the
+    description from the start, then what's shown, said once it's read."""
+    add_desktop(env, "local_b", "cli-b", "Blocked one",
+                postTurnSummary={"status_category": "blocked", "needs_action": "Pick a name"})
+    add_desktop(env, "local_a", "cli-a", "Quiet one")
+    window = _saved_filter_frame(env, sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"}))
+    try:
+        assert window._first_snapshot  # nothing read yet
+        assert window.session_list.GetName() == "Session list"
+        assert window.session_list_description == "needs you"
+        assert pump(lambda: not window._first_snapshot and window.session_list.GetCount() == 1)
+        assert window.session_list_description == "needs you, 1 of 2"
+        assert env["feedback"][-1] == "Showing needs you: 1 of 2 chats."
+        # The status bar has F5's line, whose counts are the list's (#908).
+        assert window._status_latest == "Showing needs you: 1 of 2. 1 needs you, 0 working."
+    finally:
+        fake_env.close_frame(window)
+
+
+def test_the_default_filter_isnt_said_at_start_up(env):
+    add_desktop(env, "local_a", "cli-a", "Quiet one")
+    window = _saved_filter_frame(env, sf.DEFAULT)
+    try:
+        assert pump(lambda: not window._first_snapshot and window.session_list.GetCount() == 1)
+        assert not any(text.startswith("Showing") for text in env["feedback"])
+    finally:
+        fake_env.close_frame(window)
+
+
+def test_before_the_first_read_a_desktop_group_filter_isnt_called_nothing_ticked(env):
+    """Only a desktop app group is ticked, and the desktop app's groups
+    aren't known before the first read: Group isn't described until then,
+    rather than as "nothing checked under Group"."""
+    window = _saved_filter_frame(env, sf.DEFAULT.with_cleared(sf.GROUP, {sf.UNGROUPED}))
+    try:
+        assert window._first_snapshot
+        assert window.session_list_description == ""
+    finally:
+        fake_env.close_frame(window)
+
+
+def test_a_view_saved_by_an_older_release_becomes_its_filter(env):
+    from thechatplace.ui.main_frame import MainFrame
+    add_desktop(env, "local_a", "cli-a", "Quiet one")
+    add_desktop(env, "local_b", "cli-b", "Blocked one",
+                postTurnSummary={"status_category": "blocked", "needs_action": "Pick a name"})
+    settings = speech.SpeechSettings()
+    settings.session_view = "needs"
+    settings.save()
+    window = MainFrame(store=OwnSessionStore(env["tmp"] / "own.json"),
+                       check_updates_at_start=False)
+    try:
+        assert pump(lambda: window._filter is not None and window.session_list.GetCount() == 1)
+        assert _titles(window) == ["Blocked one"]
+        assert window._current_filter() == sf.DEFAULT.with_cleared(
+            sf.STATUS, {"working", "idle"})
+        saved = speech.SpeechSettings.load()
+        assert saved.session_filter == window._current_filter().to_json()
+        assert saved.session_view == "needs"  # left for the older release
+    finally:
+        fake_env.close_frame(window)
+
+
+def test_a_refresh_keeps_the_filter(frame, env):
+    show_view(frame, "own")
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
     assert _titles(frame) == ["Hub probe"]
-    assert env["feedback"][-1].endswith("Showing Chat Place sessions: 1.")
+    # Every count is about the chats in the list (#908).
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_with_a_filter_counts_only_the_chats_shown(frame, env):
+    # #908: one total and the filter's line, then how many of the chats
+    # shown need you and are working; not every chat's counts too.
+    show_view(frame, "needs")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert _titles(frame) == ["Blocked one"]
+    assert env["feedback"][-1] == "Showing needs you: 1 of 3. 1 needs you, 0 working."
+    show_view(frame, "own")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_without_a_filter_says_every_chats_counts(frame, env):
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
 
 
 def test_add_to_a_new_group_then_show_it_then_remove(frame, env, monkeypatch):
     select(frame, "Quiet one")
     picks = iter([0, 0])  # "New group..." (the only choice so far), then the group
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: next(picks))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: next(picks))
     monkeypatch.setattr(frame, "_ask_group_name", lambda title, value="": "Work")
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Quiet one to Work."
     assert frame.groups.names() == ["Work"] and frame.groups.members("Work") == ["local_a"]
     row = [s for s in frame.session_list.GetStrings() if s.startswith("Quiet one")][0]
     assert row.endswith(", group Work")
-    assert "group:Work" in frame.view_items
-    frame.on_view("group:Work")
+    show_view(frame, "group:Work")
     assert _titles(frame) == ["Quiet one"]
-    assert env["feedback"][-1] == "Showing group Work: 1 session."
     select(frame, "Quiet one")
     frame.on_remove_from_group()
     assert env["feedback"][-1] == "Removed Quiet one from Work."
     assert _titles(frame) == []
-    assert frame.session_list.GetName() == "Session list, group Work, 0 of 3"
+    assert frame.session_list_description == "group Work, 0 of 3"
 
 
-def test_deleting_the_group_being_shown_goes_back_to_all(frame, env, monkeypatch):
+def test_deleting_the_only_group_shown_goes_back_to_every_group(frame, env, monkeypatch):
     frame.groups.create("Temp")
-    frame._build_show_menu()
-    frame.on_view("group:Temp")
-    frame.groups.delete("Temp")
+    show_view(frame, "group:Temp")
 
-    class Closes:
+    class Deletes:
         renamed = {}
 
-        def __init__(self, *a):
-            pass
+        def __init__(self, parent, groups, counts):
+            groups.delete("Temp")
 
         def ShowModal(self):
             return wx.ID_CANCEL
 
         def Destroy(self):
             pass
-    monkeypatch.setattr("thechatplace.ui.main_frame.ManageGroupsDialog", Closes)
+    monkeypatch.setattr("thechatplace.ui.main_frame.ManageGroupsDialog", Deletes)
     frame.on_manage_groups()
-    assert frame.speech.session_view == "all" and frame.view_items["all"].IsChecked()
-    assert "group:Temp" not in frame.view_items
+    assert frame._current_filter() == sf.DEFAULT
+    assert speech.SpeechSettings.load().session_filter == sf.DEFAULT.to_json()
+    assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
+
+
+def test_deleting_a_group_the_filter_left_out_keeps_the_rest(frame, monkeypatch):
+    frame.groups.create("Work")
+    frame.groups.create("Old")
+    frame._set_filter(sf.DEFAULT.with_cleared(sf.GROUP, {sf.group_id("Old")}))
+
+    class Deletes:
+        renamed = {}
+
+        def __init__(self, parent, groups, counts):
+            groups.delete("Old")
+
+        def ShowModal(self):
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr("thechatplace.ui.main_frame.ManageGroupsDialog", Deletes)
+    frame.on_manage_groups()
+    # Old stays cleared: it hides nothing now, and Work is still ticked.
+    assert frame._current_filter() == sf.DEFAULT.with_cleared(sf.GROUP, {sf.group_id("Old")})
+    assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
 
 
 def test_manage_groups_dialog_lists_renames_and_deletes(frame, env, monkeypatch):
@@ -3941,24 +5502,24 @@ def test_manage_groups_dialog_lists_renames_and_deletes(frame, env, monkeypatch)
         dialog.Destroy()
 
 
-def test_session_list_keeps_alt_l_in_every_view(frame):
+def test_the_session_lists_label_and_name_stay_whatever_the_filter(frame):
     assert frame.sessions_label.GetLabel() == "Session &list:"
     frame.groups.create("R&D")
-    frame._build_show_menu()
-    frame.on_view("group:R&D")
-    assert frame.sessions_label.GetLabel() == "Session &list, group R&&D, 0 of 3:"
-    assert frame.session_list.GetName() == "Session list, group R&D, 0 of 3"
+    show_view(frame, "group:R&D")
+    assert frame.sessions_label.GetLabel() == "Session &list:"
+    assert frame.session_list.GetName() == "Session list"
+    assert frame.session_list_description == "group R&D, 0 of 3"
 
 
-def test_a_session_leaving_the_view_stays_while_you_are_on_it(frame, env, monkeypatch):
-    frame.on_view("needs")
+def test_a_session_leaving_the_filter_stays_while_you_are_on_it(frame, env, monkeypatch):
+    show_view(frame, "needs")
     select(frame, "Blocked one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     add_desktop(env, "local_b", "cli-b", "Blocked one")  # it no longer needs you
     frame.refresh_sessions()
     settle(frame)
     assert frame.session_list.GetStringSelection().startswith("Blocked one, Claude, Repo, idle")
-    frame.refresh_sessions(resort=True)  # F5: the view is put right
+    frame.refresh_sessions(resort=True)  # F5: the list is put right
     settle(frame)
     assert frame.session_list.GetCount() == 0
 
@@ -3971,17 +5532,17 @@ def test_deleting_a_session_takes_it_out_of_its_groups(frame, env):
     assert frame.groups.members("Work") == []
 
 
-def test_renaming_the_group_in_view_follows_it(frame, monkeypatch):
+def test_renaming_a_group_the_filter_left_out_keeps_it_out(frame, monkeypatch):
     frame.groups.create("Work")
-    frame._build_show_menu()
-    frame.on_view("group:Work")
+    frame.groups.create("Home")
+    show_view(frame, "group:Work")  # Ungrouped and Home cleared
 
     class Renames:
         renamed = {}
 
         def __init__(self, parent, groups, counts):
-            groups.rename("Work", "Jobs")
-            Renames.renamed = {"Work": "Jobs"}
+            groups.rename("Home", "House")
+            Renames.renamed = {"Home": "House"}
 
         def ShowModal(self):
             return wx.ID_CANCEL
@@ -3990,9 +5551,10 @@ def test_renaming_the_group_in_view_follows_it(frame, monkeypatch):
             pass
     monkeypatch.setattr("thechatplace.ui.main_frame.ManageGroupsDialog", Renames)
     frame.on_manage_groups()
-    assert frame.speech.session_view == "group:Jobs"
-    assert frame.view_items["group:Jobs"].IsChecked()
-    assert speech.SpeechSettings.load().session_view == "group:Jobs"
+    assert frame._current_filter().cleared_in(sf.GROUP) == {sf.UNGROUPED, sf.group_id("House")}
+    assert speech.SpeechSettings.load().session_filter["group"] == sorted(
+        [sf.UNGROUPED, sf.group_id("House")])
+    assert frame.session_list_description == "group Work, 0 of 3"
 
 
 # -- reporting a bug (#28) -------------------------------------------------------------------
@@ -4040,6 +5602,18 @@ def test_report_a_bug_opens_github_with_the_report(frame, env, monkeypatch):
     assert env["opened"][-1].startswith("https://github.com/TheIdeaPlace/AIChat/issues/new?")
     assert "title=Sort+resets" in env["opened"][-1]
     assert env["feedback"][-1].startswith("Opened GitHub's new issue page")
+
+
+@pytest.mark.parametrize("on, line", [(True, "Muse Code: 1.5.9; preview on"),
+                                      (False, "Muse Code: preview off")])
+def test_a_report_gives_muse_codes_version_while_its_on(frame, env, monkeypatch, on, line):
+    fills = _fake_bug_dialog(monkeypatch, "copy", ("x", "y", "", ""))
+    asked = []
+    monkeypatch.setattr("thechatplace.bugreport.muse_version",
+                        lambda provider: asked.append(provider) or "1.5.9")
+    monkeypatch.setattr(frame.speech, "muse_enabled", on)
+    _report_bug(frame)
+    assert line in fills.seen and len(asked) == int(on)
 
 
 def test_a_second_press_while_gathering_opens_no_second_report(frame, env, monkeypatch):
@@ -4108,12 +5682,11 @@ def test_bug_dialog_needs_a_summary_and_what_happened(frame, env):
 
 def test_bug_report_never_names_a_group(frame, env, monkeypatch):
     frame.groups.create("Acme client work")
-    frame._build_show_menu()
-    frame.on_view("group:Acme client work")
+    show_view(frame, "group:Acme client work")
     fills = _fake_bug_dialog(monkeypatch, "copy", ("x", "y", "", ""))
     _report_bug(frame)
     assert "Acme" not in "\n".join(fills.seen) and "Acme" not in env["copied"][-1]
-    assert "Session list: showing a group, sorted status" in fills.seen
+    assert "Session list: filtered by Group, sorted status" in fills.seen
 
 
 # -- inserting a command or skill (#23) -------------------------------------------------------
@@ -4331,6 +5904,27 @@ class _Paste:
         self.skipped = True
 
 
+def test_pasting_console_output_makes_it_a_code_block(frame, env, monkeypatch):
+    """Console output pasted into the reply box goes in trimmed and fenced,
+    on lines of its own, and you hear so; other text pastes as usual (#701)."""
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    monkeypatch.setattr(frame, "_clipboard_image", lambda: None)
+    pad = " " * 40
+    env["pasted"]["text"] = "PS C:\\work> dir" + pad + "\nnotes.txt" + pad + "\n"
+    frame.reply_text.SetValue("It said:")
+    frame.reply_text.SetInsertionPointEnd()
+    event = _Paste()
+    frame._on_reply_paste(event)
+    assert not event.skipped
+    assert frame.reply_text.GetValue() == "It said:\n```console\nPS C:\\work> dir\nnotes.txt\n```\n"
+    assert env["feedback"][-1] == "Pasted console output as a code block, 2 lines."
+    env["pasted"]["text"] = "Just two lines\nof ordinary text"
+    event = _Paste()
+    frame._on_reply_paste(event)
+    assert event.skipped  # the box pastes it itself, as it is
+
+
 def test_pasting_copied_files_attaches_them(frame, env, monkeypatch):
     # Kelly copied a .jpg in File Explorer: a file on the clipboard, not a
     # picture, and Ctrl+V did nothing.
@@ -4419,25 +6013,26 @@ def test_shift_insert_pastes_through_the_same_path(frame, monkeypatch):
 
 def test_find_sessions_filters_by_text_and_escape_clears(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "pick NAME")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "pick NAME")
     frame.on_find()
     assert [s.split(",")[0] for s in frame.session_list.GetStrings()] == ["Blocked one"]
-    assert frame.session_list.GetName() == 'Session list, matching "pick NAME", 1 of 3'
+    assert frame.session_list_description == 'matching "pick NAME", 1 of 3'
     assert env["feedback"][-1] == '1 session matching "pick NAME". Escape shows them all.'
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(wx.WXK_ESCAPE)
     frame._on_char_hook(event)
-    assert frame.session_list.GetCount() == 3 and frame.session_list.GetName() == "Session list"
+    assert frame.session_list.GetCount() == 3 and frame.session_list_description == ""
+    assert _platform_description(frame) == ""  # cleared for screen readers too
 
 
 def test_find_sessions_works_with_a_view_and_says_nothing_found(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame.on_view("desktop")
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "probe")
+    show_view(frame, "desktop")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "probe")
     frame.on_find()  # "Hub probe" is a Chat Place session, not in this view
     assert frame.session_list.GetCount() == 0
-    assert frame.session_list.GetName() == ('Session list, desktop app sessions, '
-                                            'matching "probe", 0 of 3')
+    assert frame.session_list_description == ('desktop app or Cowork, '
+                                              'matching "probe", 0 of 3')
     assert env["feedback"][-1] == 'No sessions matching "probe". Escape shows them all.'
 
 
@@ -4452,10 +6047,25 @@ def _load_three(frame, env):
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 4)
 
 
+def test_find_says_the_message_found_in_words_not_markdown(frame, env, monkeypatch):
+    """#816: Find said the raw first line, a heading with its "##"."""
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("Who won?"),
+        assistant_block(text_block("## Results\n\nThe **giraffe** won."), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "giraffe")
+    frame.chat_list.SetSelection(0)
+    frame.on_find()
+    assert env["feedback"][-1] == "Found in message 2 of 2: Claude: Results."
+
+
 def test_find_in_messages_searches_whole_text_and_moves_with_f3(frame, env, monkeypatch):
     _load_three(frame, env)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "giraffe")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "giraffe")
     frame.chat_list.SetSelection(0)
     frame.on_find()
     assert frame.chat_list.GetSelection() == 1  # found past the first line
@@ -4476,7 +6086,7 @@ def test_find_in_messages_searches_whole_text_and_moves_with_f3(frame, env, monk
 def test_find_in_messages_says_when_nothing_matches(frame, env, monkeypatch):
     _load_three(frame, env)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "zebra")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "zebra")
     frame.on_find()
     assert env["feedback"][-1] == 'No message contains "zebra".'
 # -- usage and context (#19) -----------------------------------------------------------------
@@ -4538,7 +6148,9 @@ def test_usage_and_context_command(frame, env, monkeypatch):
     # The window isn't known yet: no percentage, and no warning.
     assert seen["rows"][0].startswith("Quiet one: Context: 171,000 tokens used; the "
                                       "window's size isn't known")
-    assert seen["rows"][1:] == ["Usage limits: not known until a Chat Place session runs a turn."]
+    cache = ("Cache: over 99% of this chat's input was read from the cache, "
+             "less than 1% not cached.")  # (#978)
+    assert seen["rows"][1:] == [cache, "Usage limits: not known until a Chat Place session runs a turn."]
     assert len(env["spoken"]) == spoken and len(env["feedback"]) == feedback
     # A turn of ours reported this model's window and the limits: now there's
     # a percentage, a line for each limit, and over 80% it's said once, unasked.
@@ -4546,9 +6158,10 @@ def test_usage_and_context_command(frame, env, monkeypatch):
     frame._limits = _limits(0.34)
     seen = _usage_dialog(frame, monkeypatch)
     assert seen["rows"][0].startswith("Quiet one: Context 86% full: 171,000 of 200,000")
-    assert seen["rows"][1].startswith("5-hour limit 10% used, resets ")
-    assert seen["rows"][2].startswith("Weekly limit 34% used, resets ")
-    assert len(seen["rows"]) == 3
+    assert seen["rows"][1] == cache
+    assert seen["rows"][2].startswith("5-hour limit 10% used, resets ")
+    assert seen["rows"][3].startswith("Weekly limit 34% used, resets ")
+    assert len(seen["rows"]) == 4
     frame._check_context()
     frame._check_context()
     assert sum("Context 86% full" in s for s in env["spoken"]) == 1
@@ -4640,7 +6253,7 @@ def test_find_says_when_it_goes_round_at_either_end(frame, env, monkeypatch):
     assert frame.chat_list.GetSelection() == 2
     assert env["feedback"][-1].endswith("Searched round from the other end.")
     frame.chat_list.SetSelection(3)
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "giraffe")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "giraffe")
     frame.on_find()  # a new search from the last message goes round too
     assert frame.chat_list.GetSelection() == 1
     assert env["feedback"][-1].endswith("Searched round from the other end.")
@@ -4670,10 +6283,11 @@ def test_shift_f3_with_nothing_selected_starts_from_the_last(frame, env, monkeyp
 
 def test_f5_mentions_the_filter(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("quiet")
+    frame._set_session_search("quiet")
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    assert env["feedback"][-1].endswith('Showing sessions matching "quiet": 1.')
+    assert env["feedback"][-1] == ('Showing all chats except archived and hidden, matching '
+                                   '"quiet": 1 of 3. 0 need you, 0 working.')
 
 
 def _load_code(frame, env):
@@ -4699,10 +6313,10 @@ def test_a_message_rows_text_and_name_are_the_same_words(frame, env):
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
     words = "Claude: Test results. 12 of 12 passed."
-    assert frame.chat_list.GetString(1) == frame._message_item_text(1) == words
+    assert frame.chat_list.GetString(1) == row_name(frame, 1) == words
     frame.speech.full_messages_in_list = False
-    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])
-    assert frame._message_item_text(1) is None  # its name is its own text
+    frame._rebuild_chat_list(rewrite=True)
+    assert row_name(frame, 1) == frame.chat_list.GetString(1)
     assert "#" not in frame.chat_list.GetString(1)
     assert frame.chat_list.GetString(1).startswith("Claude: Test results")
 
@@ -4722,25 +6336,28 @@ def _moved(listbox):
 
 
 def _held_row(frame, env, monkeypatch):
-    """A reply growing under you: its row, held as it was."""
+    """A reply growing under you: its row, held as it was, while its chat
+    works (#851). Windows only: elsewhere it's written with nothing told."""
     _load_code(frame, env)
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
+    in_messages(frame, monkeypatch)
     frame.chat_list.SetSelection(1)
     before = frame.chat_list.GetString(1)
     _grow(frame, 1)
-    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    assert frame.chat_list.GetString(1) == before
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
     return before
 
 
+@holds_rows
 def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypatch):
     """#799: a row holds its whole message, so a reply being written would
     change the row under focus with every piece, and be read each time. It's
     held until you leave it; another row changes at once, and so does yours
     when its first line changes."""
     before = _held_row(frame, env, monkeypatch)
-    assert frame._message_item_text(1).endswith("And more.")  # read afresh on arrowing
-    # The session list being refreshed doesn't end the hold: its rows once kept
-    # what they were written from in the same place, and each wiped the other's.
+    assert row_name(frame, 1).endswith("And more.")  # say-line reads it as it is
+    # The session list being refreshed doesn't end the hold.
     sessions = dict(frame._row_basis)
     frame.refresh_sessions(force=True)
     settle(frame)
@@ -4752,46 +6369,68 @@ def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypat
     frame.chat_list.SetSelection(0)
     _moved(frame.chat_list)
     assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
-    assert frame._message_rows.held is None and frame.chat_list.GetSelection() == 0
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 0
     frame.chat_list.SetSelection(1)
     frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Rewritten.")
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(1) == "Claude: Rewritten."
 
 
+@pytest.mark.skipif(wx.Platform == "__WXMSW__", reason="Windows holds the row")
+def test_a_reply_growing_under_you_is_written_where_nothing_is_told_of_it(
+        frame, env, monkeypatch):
+    """GTK's and a Mac's lists take a row's new text without reading it again
+    (the list control, #876), so there it's never behind."""
+    _load_code(frame, env)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(1)
+    _grow(frame, 1)
+    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 1
+
+
+@holds_rows
 def test_a_held_row_is_written_when_find_takes_you_off_it(frame, env, monkeypatch):
     """#799: Find moves the selection itself, with no event from the list."""
     before = _held_row(frame, env, monkeypatch)
     frame._find_text = "Thanks"
     frame.find_again()
     assert frame.chat_list.GetSelection() == 2
-    assert frame.chat_list.GetString(1) != before
-    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame.chat_list.GetString(1) != before and frame.chat_list.GetSelection() == 2
 
 
+@holds_rows
 def test_a_held_row_is_written_when_a_search_result_takes_you_off_it(frame, env, monkeypatch):
     from thechatplace.search import Match
     _held_row(frame, env, monkeypatch)
     thanks = frame._chat_messages[2]
     frame._go_to_match(Match(frame._open.key, "Quiet one", thanks.key, "You", "", "Thanks", 2))
     assert frame.chat_list.GetSelection() == 2
-    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
 
 
+@holds_rows
 def test_a_held_row_is_written_when_a_right_click_takes_you_off_it(frame, env, monkeypatch):
+    """Once the menu is over: under one the list doesn't change at all (#954)."""
     _held_row(frame, env, monkeypatch)
     monkeypatch.setattr(frame.chat_list, "HitTest", lambda point: 2)
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: None)
     seen = []
     monkeypatch.setattr(frame.chat_list, "PopupMenu",
-                        lambda menu, position: seen.append(frame.chat_list.GetString(1)))
+                        lambda menu, position: seen.append(frame._selected_message().text))
     frame._on_message_menu(_RightClick())
-    assert len(seen) == 1 and seen[0].endswith("And more.")  # before the menu opens
+    assert seen == [frame._chat_messages[2].text]  # its menu is for the row clicked
+    frame.chat_rows._after_menu_now(left_window=True)  # a moment after the menu
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame.chat_list.GetSelection() == 2
 
 
+@holds_rows
 def test_a_held_row_is_written_when_the_list_loses_focus(frame, env, monkeypatch):
     before = _held_row(frame, env, monkeypatch)
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
     event.SetEventObject(frame.chat_list)
     frame.chat_list.GetEventHandler().ProcessEvent(event)
@@ -4800,25 +6439,154 @@ def test_a_held_row_is_written_when_the_list_loses_focus(frame, env, monkeypatch
     assert frame.chat_list.GetSelection() == 1
 
 
-def test_a_held_row_is_written_on_the_next_refresh_if_you_left_it_quietly(frame, env, monkeypatch):
+@holds_rows
+def test_a_held_row_is_written_once_its_reply_is_finished(frame, env, monkeypatch):
+    """#851: the row you're on was held while the reply grew and written only
+    on leaving it, so say-line read an older piece of a finished reply. Once
+    the turn has ended it's written, once, where you are; and a row that
+    changes after that isn't held."""
+    writing = [True]
     _held_row(frame, env, monkeypatch)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: writing[0])
     frame._on_chat_timer()
-    assert frame._message_rows.held == 1  # still on it
-    frame.chat_list.SetSelection(0)  # no event
+    assert frame.chat_rows.held == frame._chat_row_keys[1]  # still being written
+    writing[0] = False
     frame._on_chat_timer()
     assert frame.chat_list.GetString(1).endswith("And more.")
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 1
+    _grow(frame, 1, "\n\nLater.")
+    assert frame.chat_list.GetString(1).endswith("Later.") and frame.chat_rows.held is None
 
 
+def test_messages_sharing_a_key_keep_rows_of_their_own(frame, env):
+    """Text either side of a tool call has one reply's key. Each row is known
+    by its place among them, tool activity shown or not (#876)."""
+    from thechatplace.transcript import ASSISTANT, TOOL, ChatMessage
+    _load_code(frame, env)
+    frame._chat_messages = [ChatMessage(ASSISTANT, "Looking.", key="m1"),
+                            ChatMessage(TOOL, "Bash: ls", key="m1"),
+                            ChatMessage(ASSISTANT, "Found it.", key="m1")]
+    frame._rebuild_chat_list()
+    keys = list(frame._chat_row_keys)
+    assert len(set(keys)) == 2 and frame._chat_keys == ["m1", "m1"]
+    frame.chat_list.SetSelection(1)
+    frame._set_activity(True)
+    assert frame.chat_list.GetCount() == 3
+    assert frame._selected_message().text == "Found it."
+    assert [keys[0], keys[1]] == [frame._chat_row_keys[0], frame._chat_row_keys[2]]
+
+
+def test_a_queued_message_keeps_its_row_as_one_before_it_goes(frame, env, monkeypatch):
+    """A queued message's key is its place in the queue, which the next one
+    takes: its row is known by its words, so you stay on yours, and a menu's
+    command never acts on the one that took its place (#826)."""
+    from thechatplace.transcript import QUEUED, ChatMessage
+    _load_code(frame, env)
+    waiting = ["One", "Two", "Three"]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: [
+        ChatMessage(QUEUED, text, key=f"queued:a:{i}") for i, text in enumerate(waiting)])
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(4)
+    assert frame._selected_message().text == "Two" and frame._selected_queued() == 1
+    del waiting[0]
+    frame._rebuild_chat_list()
+    assert frame._selected_message().text == "Two" and frame._selected_queued() == 0
+    assert frame.chat_list.GetSelection() == 3 and _caret_with_selection(frame.chat_list)
+    seen = []
+
+    def choose(menu, position):
+        del waiting[0]  # yours is sent as its menu is open
+        frame._rebuild_chat_list()
+        seen.append((frame._selected_message(), frame._selected_queued()))
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", choose)
+    frame._on_message_menu()
+    assert seen == [(None, None)]
+
+
+def test_the_status_bar_shows_a_reply_in_words_not_markdown(frame, env, fake_runner):
+    """#859: speech dropped the marks; the status bar (and Ctrl+9) showed
+    "You sent **2 lines**"."""
+    shown = []
+    real = frame._status
+
+    def status(text):
+        real(text)
+        shown.append(frame._status_latest)
+    frame._status = status
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe",
+                         TurnEvent("finished", text="Got it. You sent **2 lines** in `one` go."))
+    assert "Hub probe replied. Got it. You sent 2 lines in one go." in shown
+    assert not any("*" in text or "`" in text for text in shown)
+
+
+def test_a_read_begun_before_a_turn_ended_is_read_again_once(frame, env, fake_runner,
+                                                             monkeypatch):
+    """#855: a read that began before one of our turns ended (or began) says
+    that chat is still working, beside its finished reply; Express wrote its
+    row "working" and read it again by itself. It's read again instead, once
+    in a row, keeping F5's force and resort, and a provider whose discovery
+    failed in it is still said."""
+    _start(frame, fake_runner)
+    settle(frame)
+    snap = frame._snapshot
+    calls = []
+    monkeypatch.setattr(frame, "refresh_sessions",
+                        lambda force=False, resort=False: calls.append((force, resort)))
+    stale = dataclasses.replace(snap, newly_failed_providers={"codex"})
+    frame._apply_snapshot(stale, [], {}, True, True, running=set())  # own-1 runs now
+    assert calls == [(True, True)] and frame._snapshot is snap
+    # The read after it is used whatever, and says what the first one found.
+    again = dataclasses.replace(snap, newly_failed_providers=set())
+    frame._apply_snapshot(again, [], {}, True, True, running=set())
+    assert calls == [(True, True)] and frame._snapshot is again
+    assert any(text.startswith("Codex session discovery is unavailable")
+               for text in env["feedback"])
+    # The same turns running as when it began: used at once.
+    same = dataclasses.replace(snap, newly_failed_providers=set())
+    frame._apply_snapshot(same, [], {}, False, running=set(frame._runners))
+    assert calls == [(True, True)] and frame._snapshot is same
+
+
+def test_a_provider_warning_is_said_once_and_again_only_if_it_changes(frame, env):
+    """A Muse Code build the app hasn't checked is read-only, which every
+    refresh's snapshot says (provider_notices): the window says it once a
+    run, and again only if it changes, as for a newer build (#701)."""
+    settle(frame)
+    snap = frame._snapshot
+    running = set(frame._runners)
+    one = dataclasses.replace(snap, newly_failed_providers=set(),
+                              provider_notices={"muse": "Synthetic warning one."})
+    frame._apply_snapshot(one, [], {}, False, running=running)
+    frame._apply_snapshot(dataclasses.replace(one), [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning one.") == 1
+    two = dataclasses.replace(one, provider_notices={"muse": "Synthetic warning two."})
+    frame._apply_snapshot(two, [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning two.") == 1
+    assert env["feedback"].count("Synthetic warning one.") == 1
+
+
+def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_runner):
+    """#851: what's asked before the row you're on is held."""
+    assert not frame._chat_still_writing()  # nothing loaded
+    _start(frame, fake_runner)
+    assert frame._chat_still_writing()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert not frame._chat_still_writing()
+
+
+@holds_rows
 def test_a_held_row_is_forgotten_when_another_chat_loads(frame, env, monkeypatch):
     """#799: the write still owed for it must not put "No messages yet." over
     the chat that's loading."""
     _held_row(frame, env, monkeypatch)
-    frame._message_rows._moved(wx.CommandEvent())  # one is already on its way
+    _moved(frame.chat_list)  # one is already on its way
     monkeypatch.setattr(frame, "_refresh_chat", lambda: None)  # still loading
     frame.open_session(frame._open)
-    assert frame._message_rows.held is None
+    assert frame.chat_rows.held is None
     wx.Yield()
-    assert list(frame.chat_list.GetStrings()) == ["Loading messages\u2026"]
+    assert list(frame.chat_list.GetStrings()) == []  # loading: no rows
 
 
 def test_messages_sharing_a_key_are_held_by_their_own_first_line(frame, env, monkeypatch):
@@ -4829,13 +6597,15 @@ def test_messages_sharing_a_key_are_held_by_their_own_first_line(frame, env, mon
         frame._chat_messages[row] = dataclasses.replace(
             frame._chat_messages[row], key="shared", text=text)
     frame._rebuild_chat_list()
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    in_messages(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
     frame.chat_list.SetSelection(1)
     frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Changed.")
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(1) == "Claude: Changed."
 
 
+@holds_rows
 def test_a_queued_row_stays_put_while_the_reply_above_it_grows(frame, env, monkeypatch):
     """#799: the queue's rows come after the conversation, and aren't rewritten
     for it; nor is the row you're on held once a queued one goes."""
@@ -4845,10 +6615,76 @@ def test_a_queued_row_stays_put_while_the_reply_above_it_grows(frame, env, monke
     monkeypatch.setattr(frame, "_queued_rows", lambda: list(queued))
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(3) == "Queued: Next thing."
-    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    assert frame.chat_list.GetString(1) == before
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
     queued.clear()
     frame._rebuild_chat_list()
-    assert frame.chat_list.GetCount() == 3 and frame._message_rows.held == 1
+    assert frame.chat_list.GetCount() == 3
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
+
+
+def test_a_message_sent_as_a_menu_is_open_is_still_the_one_you_are_on(frame, env, monkeypatch):
+    """#822 under a menu, where the rows wait (#876): on a queued message, it's
+    sent and then the chat has it before the menu closes."""
+    from thechatplace.transcript import QUEUED, USER, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(QUEUED, "Next", key="queued:a:0")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(3)
+
+    def meanwhile(menu, position):
+        # With others that were waiting, it goes as one message with them.
+        frame._sent_queued = ["a", "Next\n\nAnd this", 0, None]
+        tail[:] = [ChatMessage(QUEUED, "Next\n\nAnd this", key="sent:a")]
+        frame._rebuild_chat_list()
+        tail.clear()
+        frame._chat_messages = frame._chat_messages + [
+            ChatMessage(USER, "Next\n\nAnd this", key="m-new")]
+        frame._rebuild_chat_list()
+        assert frame.chat_list.GetCount() == 4  # not written yet
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", meanwhile)
+    frame._on_message_menu()
+    frame._sent_queued = None
+    frame.chat_rows.target.grace_s = 0.0  # a Mac's
+    frame.chat_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    frame.chat_rows._tick(None)
+    assert frame._selected_message().key == "m-new"
+
+
+def test_a_steered_message_you_are_on_is_yours_once_the_chat_has_it(frame, env, monkeypatch):
+    """Not what Claude wrote just before it, read with it."""
+    from thechatplace.transcript import ASSISTANT, STEERING, USER, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(STEERING, "The README too", key="steering:a:0", sender="taken in")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(3)
+    tail.clear()
+    frame._chat_messages = frame._chat_messages + [
+        ChatMessage(ASSISTANT, "Working.", key="m-a"),
+        ChatMessage(USER, "The README too", key="m-u")]
+    frame._rebuild_chat_list()
+    assert frame._selected_message().key == "m-u" and _caret_with_selection(frame.chat_list)
+
+
+def test_removing_a_queued_message_lands_on_the_next_not_one_just_sent(frame, env, monkeypatch):
+    from thechatplace.transcript import QUEUED, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(QUEUED, "Sent one", key="sent:a"),
+            ChatMessage(QUEUED, "First", key="queued:a:0"),
+            ChatMessage(QUEUED, "Second", key="queued:a:1")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._sent_queued = ["a", "Sent one", 0, None]
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(4)
+    tail[1:] = [ChatMessage(QUEUED, "Second", key="queued:a:0")]
+    frame._rebuild_chat_list()
+    frame._sent_queued = None
+    assert frame._selected_message().text == "Second"
 
 
 def _words_by_thread(monkeypatch):
@@ -4986,17 +6822,17 @@ def test_words_worked_out_as_the_list_changes_arent_lost(frame, env, monkeypatch
     assert [text for text, _main in worked].count("Brand new") == 1
 
 
-def test_a_very_long_message_is_cut_in_its_row_and_whole_in_its_name(frame, env):
-    """#799: Windows draws a very long row as a blank one."""
+def test_a_very_long_message_is_cut_in_its_row_and_its_name_alike(frame, env):
+    """#799: Windows draws a very long row as a blank one. A row and its name
+    are one text (#876); Enter reads the whole message."""
     from thechatplace.ui.message_rows import ROW_LIMIT, shown_text
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("q"), assistant_block(text_block("word " * 15_000 + "end"), "m1")])
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    row, name = frame.chat_list.GetString(1), frame._message_item_text(1)
-    assert len(row) <= ROW_LIMIT and row.endswith("word…") and name.endswith("word end.")
-    assert name.startswith(row[:-1])
+    row, name = frame.chat_list.GetString(1), row_name(frame, 1)
+    assert len(row) <= ROW_LIMIT and row.endswith("word…") and name == row
     # As Windows counts them: an emoji is two.
     emoji = shown_text("\U0001F600" * 40_000)
     assert len(emoji.encode("utf-16-le")) // 2 <= ROW_LIMIT and emoji.endswith("\U0001F600…")
@@ -5020,12 +6856,12 @@ def test_a_tool_rows_command_is_exactly_as_it_was_run(frame, env):
     frame._set_activity(True)
     rows = list(frame.chat_list.GetStrings())
     assert rows[1:] == ["Tool: Bash: pytest -q *.py", "Claude: Passed."]
-    assert frame._message_item_text(1) == rows[1]
+    assert row_name(frame, 1) == rows[1]
 
 
 def test_code_blocks_are_described_listed_and_copied(frame, env, monkeypatch):
     _load_code(frame, env)
-    assert frame._message_item_text(1) == ("Claude: Two ways. Code block, Python, 1 line. or. "
+    assert row_name(frame, 1) == ("Claude: Two ways. Code block, Python, 1 line. or. "
                                            "Code block, Bash, 2 lines. Done.")
     frame.chat_list.SetSelection(1)
     frame.copy_last_code_block()  # Ctrl+Shift+C: the last block
@@ -5301,8 +7137,7 @@ def test_notifications_for_permissions_desktop_sessions_and_stops(frame, env, mo
     # Stopping it yourself isn't news.
     runner = frame._runners["own-1"]
     runner.cancelled = True
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(env["notified"]) == 1
     # A desktop session that starts needing you, and the loaded one finishing.
     quiet = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
@@ -5420,6 +7255,7 @@ def test_empty_parts_and_the_update_button_going_away(frame, env):
 def test_queued_messages_are_in_the_list_to_edit_or_remove(frame, env, fake_runner, monkeypatch):
     frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     _start(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -5519,11 +7355,10 @@ def test_the_desktop_apps_groups_show_in_the_list_and_views(frame, env, monkeypa
     config = env["desktop"].parent / "claude_desktop_config.json"
     config.write_text(json.dumps(prefs), encoding="utf-8")
     frame.refresh_sessions(force=True)
-    assert pump(lambda: "Group: IDT" in [i.GetItemLabelText()
-                                          for i in frame.show_menu.GetMenuItems()])
+    assert pump(lambda: "IDT" in frame._group_names())
     row = next(r for r in frame.session_list.GetStrings() if r.startswith("Quiet one"))
     assert "group IDT" in row
-    frame.on_view("group:IDT")
+    show_view(frame, "group:IDT")
     settle(frame)
     assert [r.split(",")[0] for r in frame.session_list.GetStrings()] == ["Quiet one"]
     # Removing is for the desktop app; adding a Chat Place session joins it.
@@ -5532,20 +7367,20 @@ def test_the_desktop_apps_groups_show_in_the_list_and_views(frame, env, monkeypa
     frame.on_remove_from_group()
     assert env["feedback"][-1] == ("Quiet one is in the desktop app's group IDT; change that "
                                    "in the desktop app.")
-    frame.on_view("all")
+    show_view(frame, "all")
     settle(frame)
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: choices.index("IDT"))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: choices.index("IDT"))
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Hub probe to IDT."
-    frame.on_view("group:IDT")
+    show_view(frame, "group:IDT")
     settle(frame)
     assert sorted(r.split(",")[0] for r in frame.session_list.GetStrings()) == [
         "Hub probe", "Quiet one"]
 
     # Already in it (the desktop app's group): said, nothing made.
     select(frame, "Quiet one")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: next(
         i for i, c in enumerate(choices) if c.startswith("IDT")))
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Quiet one is already in IDT."
@@ -5560,23 +7395,26 @@ def test_a_bad_read_of_the_desktop_apps_groups_keeps_your_view(frame, env):
                 "assignments": {f"code:{quiet.key}": "cg-1"}}}}}}), encoding="utf-8")
     frame.refresh_sessions(force=True)
     assert pump(lambda: "IDT" in frame._snapshot.desktop_groups.names)
-    frame.on_view("group:IDT")
+    show_view(frame, "group:IDT")
     config.write_text('{"preferences": {"epit', encoding="utf-8")  # mid-rewrite
     frame.refresh_sessions(force=True)
     settle(frame)
-    assert frame.speech.session_view == "group:IDT"
+    only_idt = frame._current_filter()
     assert "IDT" in frame._snapshot.desktop_groups.names  # the last good read kept
+    assert frame._current_filter() == only_idt  # a bad read changes nothing
     assert [r.split(",")[0] for r in frame.session_list.GetStrings()] == ["Quiet one"]
-    # Really gone (deleted in the desktop app): the view stays, marked not found.
+    # Gone from a later read (deleted, or missing for a moment): the filter
+    # stays as you set it between refreshes, so a group back at the next read
+    # is as it was (#548 review). It's only checked at start-up and after
+    # Manage Groups; the empty list says how to widen it meanwhile.
     config.write_text(json.dumps({"preferences": {"epitaxyPrefs": {"dframe-group-scopes": {
         "a/o": {"groups": [], "assignments": {}}}}}}), encoding="utf-8")
     frame.refresh_sessions(force=True)
     settle(frame)
-    labels = [i.GetItemLabelText() for i in frame.show_menu.GetMenuItems()]
-    assert "Group: IDT (not found)" in labels
-    checked = [i.GetItemLabelText() for i in frame.show_menu.GetMenuItems()
-               if i.IsCheckable() and i.IsChecked()]
-    assert checked == ["Group: IDT (not found)"]
+    assert frame._current_filter() == only_idt
+    # Quiet one, out of IDT now, is no longer what the filter lets through (its
+    # row may stay while you're on it, as any leaving the list does).
+    assert not frame._in_current_view(list(frame._snapshot.sessions))
 
 
 def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
@@ -5618,6 +7456,74 @@ def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
     monkeypatch.setattr(signin, "login_command", lambda: None)
     frame._on_sign_in_result(signin.SignIn(True, signed_in=False), manual=True)
     assert shown[-1][0].startswith("Couldn't start the sign-in")
+
+
+def _ending(days, more=3):
+    from datetime import date, timedelta
+    from thechatplace import signin
+    first = date.today() + timedelta(days=days)
+    return signin.SignIn(True, True, "claude.ai", plan="max",
+                         ending=signin.Ending(first, first + timedelta(days=more)))
+
+
+def test_the_sign_in_running_out_is_warned_of_once_a_day(frame, env):
+    """From a few days ahead, and never when it isn't known (#1009)."""
+    frame._sign_in_asked = False
+    count = len(env["feedback"])
+    frame._on_sign_in_result(_ending(6), manual=False)
+    assert len(env["feedback"]) == count
+    frame._on_sign_in_result(_ending(5), manual=False)
+    frame._on_sign_in_result(_ending(5), manual=False)
+    assert len(env["feedback"]) == count + 1
+    said = env["feedback"][-1]
+    assert said.startswith("Your Claude Code sign-in ends between ")
+    assert said.endswith("To renew it, choose Tools, Sign In, Claude Code.")
+
+
+@pytest.mark.parametrize("days, offered", [(30, False), (2, True), (0, True)])
+def test_tools_sign_in_says_when_it_ends_and_offers_to_renew_it(frame, env, monkeypatch, days, offered):
+    shown, asked = [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text))
+    frame._on_sign_in_result(_ending(days), manual=True)
+    assert (len(shown), len(asked)) == ((0, 1) if offered else (1, 0))
+    text = (shown + asked)[0]
+    assert "signed in to your Claude Max plan." in text and "Your Claude Code sign-in " in text
+    assert ("Sign in again now?" in text) == offered
+
+
+def test_chats_that_stop_as_the_sign_in_runs_out_say_what_to_do_once(frame, env, monkeypatch):
+    raw = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run "
+           "`claude auth login` to sign in again")
+    one, two = (OwnSession(f"stopped-{name}", name, str(env["tmp"])) for name in ("One", "Two"))
+    frame.store.add(one)
+    frame.store.add(two)
+    first = frame._turn_problem(one.cli_session_id, raw)
+    assert first.startswith("Your Claude Code sign-in has ended.") and "Tools, Sign In" in first
+    assert frame._turn_problem(one.cli_session_id, raw) == first  # the notification, then speech
+    assert frame._turn_problem(two.cli_session_id, raw) == (
+        "It stopped too, as your Claude Code sign-in has ended.")
+    assert frame._turn_problem(two.cli_session_id, "Something else.") == "Something else."
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace import signin
+    from thechatplace.ui import main_frame
+    # Claude Code still calls itself signed in: the chats know better.
+    asked, started = [], []
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text) or True)
+    monkeypatch.setattr(signin, "login_command", lambda: ["claude", "auth", "login"])
+    monkeypatch.setattr(main_frame.platform_paths, "run_in_terminal",
+                        lambda command, *a, **k: started.append(command))
+    monkeypatch.setattr(frame, "_check_sign_in_after", lambda process, done: None)
+    status = signin.SignIn(True, True, "claude.ai", plan="max")
+    frame._on_sign_in_result(status, manual=True)
+    assert asked[0].startswith("Your Claude Code sign-in has ended.") and len(started) == 1
+    # And once you've signed in, which ones stopped, once.
+    frame._on_sign_in_result(status, manual=True)
+    frame._on_sign_in_result(status, manual=True)
+    assert "Stopped when your sign-in ended: One; Two." in shown[0]
+    assert "Stopped" not in shown[1] and len(asked) == 1
 
 
 def test_codex_sign_in_is_checked_and_offered(frame, env, monkeypatch):
@@ -5740,7 +7646,7 @@ def test_change_model_for_the_next_turns(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((choices, selection, prompt))
         return [c.split(" (")[0] for c in choices].index("Sonnet")
     monkeypatch.setattr(frame, "_choose", choose)
@@ -5801,8 +7707,10 @@ def _boxes_and_their_controls(parent, sizer):
         later = [handles.index((b.GetHandle(), b.GetId())) for b in boxes
                  if handles.index((b.GetHandle(), b.GetId())) > start]
         end = min(later) if later else len(handles)
+        # Shown ones only: on Linux a hidden radio button holds a question's
+        # "none chosen" (#429), outside the box.
         controls = [c for c in list(parent.GetChildren())[start + 1:end]
-                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl))]
+                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl)) and c.IsShown()]
         groups.append((box, controls))
     return groups
 
@@ -5815,7 +7723,7 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         panel = dialog.questions_panel
         groups = _boxes_and_their_controls(panel, panel.GetSizer())
         assert [box.GetLabel() for box, _ in groups] == [
-            "One: First?", "Two: Second?", "Three: Third?", "Four: Fourth?"]
+            "One", "Two", "Three", "Four"]  # JAWS reads it on every choice
         for box, controls in groups:
             # Siblings after the box, inside it: how screen readers find the label.
             assert controls and all(c.GetParent() is panel for c in controls)
@@ -5829,6 +7737,114 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         first.SetValue(True)
         fourth.SetValue(True)
         assert first.GetValue() and fourth.GetValue()
+    finally:
+        dialog.Destroy()
+
+
+def test_a_long_choice_wraps_inside_the_question_dialog(frame):
+    """#203: a choice's description ran past the dialog's edge, where the
+    questions, which only scroll up and down, couldn't show it."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    long = ("Keeps the branch, runs every check again on each platform, and waits for the "
+            "last one before it merges, so nothing goes in that hasn't been tested whole. "
+            "It takes the longest, and it's the one to pick when others are using the build")
+    options = [{"label": "Wait for every check", "description": long}, {"label": "Merge & go"}]
+    request = SimpleNamespace(said="", questions=lambda: [
+        {"header": "Merge", "question": "How?", "options": options},
+        {"header": "Checks", "question": "Which?", "multiSelect": True, "options": options}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        panel = dialog.questions_panel
+
+        def inside():
+            dialog.Layout()
+            for _kind, controls, _text in dialog._controls:
+                for control in controls:
+                    assert control.GetRect().right <= panel.GetClientSize().width, control.GetLabel()
+                    # Room for all of it: more lines, not a cut one.
+                    rows = control.GetLabel().count("\n") + 1
+                    assert control.GetSize().height >= rows * control.GetCharHeight() * 0.9
+        lines = []
+        for size in (None, (420, 500), (1200, 600)):
+            if size:
+                dialog.SetSize(size)
+            inside()
+            for _kind, (choice, short, *_rest), _text in dialog._controls:
+                assert choice.GetLabel().replace("\n", " ") == f"Wait for every check: {long}"
+                assert short.GetLabelText() == "Merge & go"  # the "&" is shown
+                if size is None:
+                    assert "\n" in choice.GetLabel()
+                    assert choice.GetSize().height > short.GetSize().height * 1.5
+            lines.append(choice.GetLabel().count("\n"))
+        assert lines[1] > lines[0] > lines[2]  # narrower, more lines; wider, fewer
+        # What's sent is the choice's own label, never the wrapped text.
+        dialog._controls[0][1][0].SetValue(True)
+        assert dialog._controls[0][1][0]._hub_label == "Wait for every check"
+    finally:
+        dialog.Destroy()
+
+
+def test_a_long_question_keeps_its_answer_box_inside_the_dialog(frame):
+    """#203: the group box was made as wide as its title, the question, which
+    put the answer field's edge and scroll bar past the window's."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    long = ("Three of the five checks have finished and nothing has failed so far, so should this "
+            "pull request be merged now, or should it wait until every one of them has finished?")
+    request = SimpleNamespace(said="", questions=lambda: [
+        {"header": "Merge", "question": long, "options": [{"label": "Now"}, {"label": "Wait"}]}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        panel = dialog.questions_panel
+        for size in (None, (480, 500)):
+            if size:
+                dialog.SetSize(size)
+            dialog.Layout()
+            (box, controls), = _boxes_and_their_controls(panel, panel.GetSizer())
+            assert box.GetLabel() == "Merge"  # what a screen reader reads on each choice
+            assert long in dialog.question_text.GetValue()
+            for control in [box] + controls:
+                assert control.GetRect().right <= panel.GetClientSize().width
+            assert controls[-1].GetSize().width > panel.GetClientSize().width * 0.8
+    finally:
+        dialog.Destroy()
+
+
+def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
+    """GTK can't leave a group of radio buttons with none chosen: each
+    question's first choice came up chosen on Linux, and Send Answers sent it
+    though it was never chosen (#429). A hidden radio button holds "none
+    chosen" there; Windows and the Mac need none."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        singles = [controls for kind, controls, _t in dialog._controls if kind == "single"]
+        assert not any(c.GetValue() for controls in singles for c in controls)
+        if wx.Platform == "__WXGTK__":
+            # One per question with radio buttons, chosen, hidden, and in no
+            # question's controls (so never an answer or a Tab stop).
+            assert len(dialog._unanswered) == len(singles)
+            assert all(r.GetValue() and not r.IsShown() for r in dialog._unanswered)
+            assert not set(dialog._unanswered) & {c for cs in singles for c in cs}
+            assert not set(dialog._unanswered) & set(dialog.tab_stops())
+        else:
+            assert dialog._unanswered == []
+        # The one-answer questions have none; Second's check boxes, left
+        # unchecked, are "None of these" (#943).
+        answers = dialog.answers()
+        assert [answers[q] for q in ("First?", "Third?", "Fourth?")] == ["", "", ""]
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text))
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        dialog._on_send(None)
+        assert asked == ["Choose an answer for: First?"] and ended == []
+        (_k1, first, _t1), _two, _three, (_k4, fourth, _t4) = dialog._controls
+        first[1].SetValue(True)
+        assert not any(r.GetValue() for r in dialog._unanswered[:1])
+        assert dialog.answers()["First?"] == "Blue"
+        assert not fourth[0].GetValue()  # another question's stays unchosen
     finally:
         dialog.Destroy()
 
@@ -5884,6 +7900,58 @@ def test_only_plain_arrows_on_a_radio_are_taken(frame, monkeypatch):
         assert blue.GetValue()  # none of those moved it
         monkeypatch.setattr(wx, "Platform", "__WXMSW__")
         assert press(red, wx.WXK_DOWN)  # Windows' own, as before
+    finally:
+        dialog.Destroy()
+
+
+def test_gtk_arrows_move_through_a_question_and_wrap(frame, monkeypatch):
+    """#429: on Linux a question with none chosen holds its choice in a
+    hidden radio button, and GTK's Up from the first option stayed put
+    (its arrows stop at a group's ends). The dialog moves the arrows itself,
+    as on a Mac, chosen or not, wrapping as Windows does and never to the
+    hidden button."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    monkeypatch.setattr(wx, "Platform", "__WXGTK__")
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, other_text), (_k2, multi, _t2), _third, (_k4, fourth, _t4) = dialog._controls
+        red, blue, other = first
+        fourth[0].SetValue(True)  # another question's choice doesn't count
+
+        def press(focus, key, shift=False):
+            monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(key)
+            event.SetShiftDown(shift)
+            dialog._on_char_hook(event)
+            return event.GetSkipped()
+
+        assert not any(c.GetValue() for c in first)
+        def none_chosen():
+            for c in first:
+                c.SetValue(False)
+            # Real GTK can't clear a radio button: it's cleared by choosing
+            # the hidden one, as the dialog starts.
+            for hidden in dialog._unanswered[:1]:
+                hidden.SetValue(True)
+            assert not any(c.GetValue() for c in first)
+
+        assert not press(red, wx.WXK_UP) and other.GetValue()  # wraps to Other
+        assert not red.GetValue() and not blue.GetValue()
+        none_chosen()
+        assert not press(red, wx.WXK_DOWN) and blue.GetValue()
+        # Chosen now: the same keys, the same moves, wrapping at both ends
+        # (GTK's own stopped there).
+        assert not press(blue, wx.WXK_UP) and red.GetValue()
+        assert not press(red, wx.WXK_LEFT) and other.GetValue()
+        assert not press(other, wx.WXK_DOWN) and red.GetValue()
+        assert not press(red, wx.WXK_RIGHT) and blue.GetValue()
+        # Modifiers, other controls and check boxes are left alone.
+        none_chosen()
+        for focus, key, shift in [(red, wx.WXK_UP, True), (other_text, wx.WXK_UP, False),
+                                  (multi[0], wx.WXK_UP, False), (None, wx.WXK_UP, False)]:
+            assert press(focus, key, shift), (focus, key, shift)
+        assert fourth[0].GetValue()
     finally:
         dialog.Destroy()
 
@@ -6090,6 +8158,249 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         dialog.Destroy()
 
 
+def _send_presser(dialog, monkeypatch, has_focus=None):
+    """send() -> (closed, the warning shown or None, what was focused).
+    ``has_focus``: what has the focus as the warning closes (Windows gives
+    it back to where it was)."""
+    shown, focused, closed = [], [], []
+    # The Question box's caret as the warning shows (#946), when Windows's
+    # focus given back to the box reads its line.
+    dialog.caret_at_warning = None
+
+    def box(message, *a, **k):
+        dialog.caret_at_warning = dialog.question_text.GetInsertionPoint()
+        shown.append(message)
+    monkeypatch.setattr(wx, "MessageBox", box)
+    monkeypatch.setattr(dialog, "EndModal", lambda code: closed.append(code))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: has_focus))
+    for _kind, controls, other_text in dialog._controls:
+        for window in [*controls, other_text]:
+            monkeypatch.setattr(window, "SetFocus", lambda w=window: focused.append(w))
+    monkeypatch.setattr(dialog.question_text, "SetFocus",
+                        lambda: focused.append(dialog.question_text))
+
+    def send():
+        for recorded in (shown, focused, closed):
+            recorded.clear()
+        dialog._on_send(None)
+        return bool(closed), (shown[0] if shown else None), (focused[0] if focused else None)
+    return send
+
+
+def _radio_values(dialog):
+    return [c.GetValue() for kind, controls, _t in dialog._controls if kind == "single"
+            for c in controls]
+
+
+def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch):
+    """#946: after "Choose an answer", focus went to the question's first
+    radio button, which Windows chooses as it gets the focus, so one more
+    Enter sent an answer nobody picked. It goes to the question's own line
+    in the Question box instead, and one Tab reaches that question's options.
+    The focus target is what guards it here (SetFocus is stubbed, so Windows
+    never gets to choose an option); the NVDA steps hear it."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    request = SimpleNamespace(said="Here's the draft.\nIt has two lines.", questions=lambda: [
+        {"header": "Mode", "question": "Which mode?",
+         "options": [{"label": "Fast"}, {"label": "Full"}]},
+        # Check boxes with only Other: nothing checked has no answer.
+        {"header": "Notes", "question": "Anything else?", "multiSelect": True, "options": []}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        (_k1, mode, mode_text), (_k2, notes, notes_text) = dialog._controls
+        box = dialog.question_text
+        send = _send_presser(dialog, monkeypatch)
+
+        def line_at_caret():
+            # Put there before the warning showed, not after.
+            assert dialog.caret_at_warning == box.GetInsertionPoint()
+            return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
+        before = _radio_values(dialog)
+        assert not any(before)
+        assert send() == (False, "Choose an answer for: Which mode?", box)
+        assert _radio_values(dialog) == before
+        assert line_at_caret() == "Mode: Which mode?"
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is mode[0]
+        send = _send_presser(dialog, monkeypatch)
+        mode[1].SetValue(True)
+        values = _radio_values(dialog)
+        assert send() == (False, "Choose an answer for: Anything else?", box)
+        assert _radio_values(dialog) == values and not notes[0].GetValue()
+        assert line_at_caret() == "Notes: Anything else?"
+        # One Tab goes to that question's options, not the first question's;
+        # only once, and only Tab from the Question box.
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is notes[0]
+        assert press(box) is not notes[0]
+        send = _send_presser(dialog, monkeypatch)
+        send()
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box, shift=True) is dialog._buttons[-1]
+        assert press(box) is not notes[0]
+        # Nor once focus has left the box some other way (a click, a key).
+        send = _send_presser(dialog, monkeypatch)
+        send()
+        dialog._on_question_focus_lost(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is not notes[0]
+        # Focus already back on the box as the warning closes (Send pressed
+        # from there): it isn't set again, which JAWS read twice.
+        send = _send_presser(dialog, monkeypatch, has_focus=box)
+        assert send() == (False, "Choose an answer for: Anything else?", None)
+        # An empty Other still goes to its box (#943), the caret left alone.
+        box.SetInsertionPoint(0)
+        send = _send_presser(dialog, monkeypatch)
+        notes[0].SetValue(True)
+        sent, warning, focus = send()
+        assert not sent and focus is notes_text and warning.startswith("Your Other answer is empty")
+        assert box.GetInsertionPoint() == 0
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is not notes[0]
+        notes_text.SetValue("Ship it")
+        assert send()[0]
+    finally:
+        dialog.Destroy()
+
+
+def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
+    """#943: a question of check boxes with none checked was refused as
+    unanswered. Nothing checked is an answer, sent in words; a question of
+    radio buttons still needs a choice, and Other chosen with nothing typed
+    is still asked about."""
+    from thechatplace.ui.dialogs import NONE_CHECKED, QuestionDialog
+    assert NONE_CHECKED == "None of these"
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
+        assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
+        send = _send_presser(dialog, monkeypatch)
+        # A radio question with nothing chosen still needs a choice.
+        sent, warning, focus = send()
+        assert not sent and warning == "Choose an answer for: First?"
+        assert focus is dialog.question_text and not first[0].GetValue()  # #946
+        # And its Other, chosen with nothing typed, is the empty Other.
+        first[-1].SetValue(True)
+        sent, warning, focus = send()
+        assert not sent and focus is t1
+        assert warning == ("Your Other answer is empty for: First?\n\n"
+                           "Type your answer, or choose another answer.")
+        first[0].SetValue(True)
+        t3.SetValue("Third")
+        fourth[0].SetValue(True)
+        # Nothing checked in Second, which you haven't been to: asked once,
+        # and nothing is sent; the next Tab goes to its check boxes.
+        sent, warning, focus = send()
+        assert not sent and focus is dialog.question_text
+        assert warning == ('Nothing is checked for: Second?\n\n'
+                           'To answer "None of these", press Send Answers again.')
+        assert dialog._refused == 1
+        # Send Answers again: it goes, as "None of these".
+        assert send() == (True, None, None)
+        assert dialog.answers() == {"First?": "Red", "Second?": NONE_CHECKED,
+                                    "Third?": "Third", "Fourth?": "S"}
+        # Other checked with its box empty (or only spaces) is refused, with
+        # focus in the box, whether or not another choice is checked too.
+        multi[-1].SetValue(True)
+        t2.SetValue("   ")
+        for also_m in (False, True):
+            multi[0].SetValue(also_m)
+            sent, warning, focus = send()
+            assert not sent and focus is t2
+            assert warning == ("Your Other answer is empty for: Second?\n\n"
+                               "Type your answer, or uncheck Other.")
+        multi[-1].SetValue(False)
+        multi[0].SetValue(False)
+        assert send()[0] and dialog.answers()["Second?"] == NONE_CHECKED
+    finally:
+        dialog.Destroy()
+    # An option Claude itself calls "Other" is its own answer, not the
+    # dialog's Other with an empty box.
+    from types import SimpleNamespace
+    own = SimpleNamespace(questions=lambda: [
+        {"question": "Which?", "multiSelect": True, "options": [{"label": "Other"},
+                                                                {"label": "Plain"}]}])
+    dialog = QuestionDialog(frame, "Probe", own)
+    try:
+        ((_kind, controls, _text),) = dialog._controls
+        controls[0].SetValue(True)
+        assert _send_presser(dialog, monkeypatch)() == (True, None, None)
+        assert dialog.answers() == {"Which?": "Other"}
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.parametrize("where", ["check box", "Other"])
+def test_a_check_box_question_you_went_to_goes_with_nothing_checked(frame, monkeypatch, where):
+    """Once you've been to a question of check boxes, leaving them all
+    unchecked is sent without asking (#943). One you never got to is asked
+    about: Enter in the Question box, where the dialog opens, presses Send
+    Answers, and used to answer it unread."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import NONE_CHECKED, QuestionDialog
+    asks = SimpleNamespace(questions=lambda: [
+        {"question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]},
+        {"question": "And?", "multiSelect": True, "options": [{"label": "C"}]}])
+    dialog = QuestionDialog(frame, "Probe", asks)
+    try:
+        dialog._reached.clear()
+        (_k, controls, _text), (_k2, _controls2, text2) = dialog._controls
+        window = controls[0] if where == "check box" else controls[-1]
+        event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, window.GetId())
+        event.SetEventObject(window)
+        window.GetEventHandler().ProcessEvent(event)
+        # The second question's answer box alone doesn't count: its check
+        # boxes were never heard.
+        event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, text2.GetId())
+        event.SetEventObject(text2)
+        text2.GetEventHandler().ProcessEvent(event)
+        assert dialog._reached == {0}
+        send = _send_presser(dialog, monkeypatch)
+        sent, warning, _focus = send()
+        assert not sent and warning.startswith("Nothing is checked for: And?")
+        assert send() == (True, None, None)
+        assert dialog.answers() == {"Which?": NONE_CHECKED, "And?": NONE_CHECKED}
+    finally:
+        dialog.Destroy()
+
+
+def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, monkeypatch):
+    """#943 for Codex: request_user_input has no several-choice questions
+    (CodexQuestion carries no multiSelect), so every Codex question is radio
+    buttons and nothing chosen is still refused."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_requests import QUESTIONS, decode_request
+    from thechatplace.ui.dialogs import QuestionDialog
+    request = decode_request(7, QUESTIONS, {
+        "threadId": "t", "turnId": "u", "itemId": "i", "isBlocking": True,
+        "questions": [{"id": "mode", "header": "Mode", "question": "Which mode?",
+                       "isOther": True, "isSecret": False,
+                       "options": [{"label": "Fast", "description": ""},
+                                   {"label": "Full", "description": ""}]}]})
+    # As codex_chats builds them for the dialog.
+    questions = [dict(id=q.question_id, header=q.header, question=q.text,
+                      options=[dict(label=l, description=d) for l, d in q.options],
+                      isOther=q.allow_other, isSecret=q.secret) for q in request.questions]
+    dialog = QuestionDialog(frame, "Probe", SimpleNamespace(questions=lambda: questions),
+                            provider="Codex")
+    try:
+        ((kind, controls, other_text),) = dialog._controls
+        assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
+        send = _send_presser(dialog, monkeypatch)
+        sent, warning, _focus = send()
+        assert not sent and warning == "Choose an answer for: Which mode?"
+        controls[-1].SetValue(True)  # Other, nothing typed
+        sent, warning, focus = send()
+        assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")
+        other_text.SetValue("Medium")
+        assert send()[0]
+        assert request.question_answer(dialog.answers()) == {
+            "answers": {"mode": {"answers": ["Medium"]}}}
+    finally:
+        dialog.Destroy()
+
+
 def test_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
     from thechatplace.ui.dialogs import PlanDialog
 
@@ -6156,13 +8467,13 @@ def test_settings_reading_messages_options_follow_their_group_box(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
         dialog.Layout()
+        page = dialog.pages["reading"]
         groups = dict((box.GetLabel(), controls)
-                      for box, controls in _boxes_and_their_controls(dialog._body,
-                                                                     dialog._body.GetSizer()))
+                      for box, controls in _boxes_and_their_controls(page, page.GetSizer()))
         reading = groups["Reading messages"]
         assert dialog.formatted in reading and dialog.whole_in_list in reading
-        # The settings live in the scrolling body (#231), as the box's siblings.
-        assert all(c.GetParent() is dialog._body for c in (dialog.formatted, dialog.whole_in_list))
+        # The settings live in the Reading tab's scrolling page (#231), as the box's siblings.
+        assert all(c.GetParent() is page for c in (dialog.formatted, dialog.whole_in_list))
     finally:
         dialog.Destroy()
 
@@ -6174,7 +8485,9 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     frame.speech.remote_control = True
     frame.reply_text.SetValue("again")
     frame.on_send()
-    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe", "reattach": ""}
+    # Its name on claude.ai is marked as The Chat Place's (#118).
+    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe (The Chat Place)",
+                                                        "reattach": ""}
     # Its answer is remembered, and joined again next turn.
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("remote_control", data={
         "bridge_session_id": "cse_1", "session_url": "https://claude.ai/code/session_1"}))
@@ -6182,7 +8495,7 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
     # This session says off, whatever the setting.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Off for this session"))
     frame.on_remote_control()
     assert frame.store.get("own-1").remote_control == "off"
@@ -6192,13 +8505,13 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     assert fake_runner.instances[-1].remote_control is None
     # Turned on for the session: the same Remote Control session is joined.
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("On for this session"))
     frame.speech.remote_control = False
     frame.on_remote_control()
     frame.reply_text.SetValue("fourth")
     frame.on_send()
-    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe",
+    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe (The Chat Place)",
                                                         "reattach": "cse_1"}
 
 
@@ -6223,7 +8536,7 @@ def test_remote_control_address_copied_and_a_refusal_said_once(frame, env, monke
     assert env["spoken"][-1].startswith("Hub probe is on Remote Control.")
     select(frame, "Hub probe")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: next(
         i for i, c in enumerate(choices) if c.startswith("Copy its claude.ai address")))
     frame.on_remote_control()
     assert env["copied"][-1] == "https://claude.ai/code/session_9"
@@ -6236,6 +8549,7 @@ def test_remote_control_address_copied_and_a_refusal_said_once(frame, env, monke
 
 def test_send_now_takes_a_queued_message_into_the_running_turn(frame, env, fake_runner):
     runner = _start(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -6315,6 +8629,7 @@ def test_steer_into_a_turn_that_just_ended_keeps_the_text(frame, env, fake_runne
 def test_steer_on_a_queued_message_takes_it_into_the_turn(frame, env, fake_runner,
                                                           monkeypatch):
     runner = _start_steering(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -6389,6 +8704,21 @@ def test_voiceover_follows_a_changing_name(frame):
     from thechatplace.ui.a11y import set_accessible_name
     set_accessible_name(frame.chat_list, "Messages, Hub probe, idle")
     assert mac_a11y.get_label(frame.chat_list) == "Messages, Hub probe, idle"
+
+
+@voiceover
+def test_voiceover_gets_the_messages_lists_state_as_its_help_not_its_name(frame):
+    """#870: the list's name is its label; the chat's state is its help,
+    which VoiceOver reads after the name, and goes when there's none."""
+    from thechatplace.ui import mac_a11y
+    frame._set_messages_label("Messages in Hub probe", "working, on Opus")
+    assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
+    assert _platform_description(frame, frame.chat_list) == "working, on Opus"
+    frame._set_messages_label("Messages in Hub probe", "idle, on Opus")
+    assert _platform_description(frame, frame.chat_list) == "idle, on Opus"
+    assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
+    frame._set_messages_label("Messages in Hub probe")
+    assert _platform_description(frame, frame.chat_list) == ""
 
 
 def _voiceover_actions(listbox):
@@ -6618,10 +8948,73 @@ def test_rename_a_desktop_session_only_here(frame, env):
     select(frame, "Calm one")
     frame.rename_session(frame._selected_session(), "")
     assert env["feedback"][-1] == "Calm one goes back to the desktop app's name."
+    # At once, as a rename is, not when the files are next read (#1003).
+    assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+    assert not any(r.startswith("Calm one") for r in frame.session_list.GetStrings())
     settle(frame)
     frame.refresh_sessions(force=True)
     settle(frame)
     assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+
+
+def test_a_name_goes_back_without_reading_the_sessions_again(frame, env, monkeypatch):
+    """Named once and just now, named twice, and named before the app read
+    the sessions: each knows the name to go back to (#1003)."""
+    def names():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    read = []
+    real = frame.refresh_sessions
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **k: read.append(1))
+    for given in (["Calm one"], ["Calm one", "Calmer one"]):
+        for name in given:
+            frame.rename_session(next(s for s in frame._snapshot.sessions
+                                      if s.key == "local_a"), name)
+            assert name in names()
+        select(frame, given[-1])
+        frame.rename_session(frame._selected_session(), "")
+        assert "Quiet one" in names() and given[-1] not in names() and not read
+    select(frame, "Quiet one")
+    frame.rename_session(frame._selected_session(), "Calm one")
+    real(force=True)
+    settle(frame)
+    select(frame, "Calm one")
+    frame.on_open_session()
+    assert pump(lambda: frame._open is not None)
+    frame.rename_session(frame._open, "")
+    assert "Quiet one" in names() and not read
+    assert frame._open.title == "Quiet one" and frame.GetTitle().startswith("Quiet one")
+    # Nothing left to clear.
+    frame.rename_session(frame._open, "")
+    assert env["feedback"][-1] == "Quiet one already has the desktop app's name."
+
+
+@msaa
+def test_rename_boxes_are_named_by_their_label_alone(frame, env, monkeypatch):
+    """Windows names a box from the text just before it. With the explanation
+    in that text, JAWS said all of it twice (#1003, bld08's acceptance test)."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            texts = [c for c in self.GetChildren() if isinstance(c, wx.StaticText)]
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            before = box.GetPrevSibling()
+            seen.append((before.GetLabel(), " ".join(c.GetLabel() for c in texts)))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    select(frame, "Quiet one")
+    frame.on_rename()
+    label, said = seen[-1]
+    assert label == "New name for Quiet one:"
+    assert "Leave it empty to go back to that name." in said
+    # The same dialog, for a prompt's name (bld09's acceptance test).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("Review the change")
+    frame.on_send_and_save()
+    label, said = seen[-1]
+    assert label == "Prompt name:"
+    assert "This saves your message as a prompt, then sends it." in said
 
 
 def test_renaming_a_terminal_session_names_claude_codes_name(frame, env, monkeypatch):
@@ -6678,9 +9071,9 @@ def test_a_heading_shows_an_ampersand_as_written(frame, env):
     shown = frame.session_heading.GetLabelText().replace("\n", " ")
     assert shown.startswith("Salt & pepper && more,"), shown
     # The label above the messages too, keeping only its own Alt+M.
-    assert frame.messages_label.GetLabelText().startswith("Messages in Salt & pepper && more (")
-    assert frame.messages_label.GetLabel().startswith("&Messages in Salt && pepper &&&& more (")
-    assert frame.chat_list.GetName().startswith("Messages in Salt & pepper && more (")
+    assert frame.messages_label.GetLabelText() == "Messages in Salt & pepper && more:"
+    assert frame.messages_label.GetLabel() == "&Messages in Salt && pepper &&&& more:"
+    assert frame.chat_list.GetName() == "Messages in Salt & pepper && more"
     # Closing the chat puts the window title back.
     frame.unload_session()
     assert frame.GetTitle() == "The Chat Place"
@@ -6703,8 +9096,14 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
         def __init__(self, parent, prompt, title, value):
             asked.append((prompt, title, value))
 
+        def GetChildren(self):
+            return []
+
         def SetMaxLength(self, n):
             self.max = n
+
+        def Bind(self, *_args, **_kwargs):
+            pass  # its OK isn't pressed: the name is taken once it has closed
 
         def ShowModal(self):
             return wx.ID_OK
@@ -6723,6 +9122,258 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
     assert title == "Rename Session" and value == "Quiet one"
     assert "only in The Chat Place" in prompt
     assert frame.titles.get("local_a") == "Calm one"
+
+
+def _rename_box(monkeypatch, text, while_up):
+    """The real Rename Session box, never shown, answered with ``text``.
+    ``while_up()`` is asked once OK has been handled, before the box closes."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: the click stops before wx's own
+            # handler would end a modal loop that isn't running (GTK asserts).
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
+        def ShowModal(self):
+            next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl)).ChangeValue(text)
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
+            seen.append(while_up())
+            return wx.ID_OK
+
+        def GetValue(self):
+            return text  # wx's OK handler, which would copy the box, was stopped
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    return seen
+
+
+def _agent_talk(frame):
+    """An agent conversation in the list."""
+    from thechatplace import agents
+    frame.agents.add(agents.new_conversation("Agent talk", [
+        agents.Member("claude", "m-1", "Claude"), agents.Member("codex", "m-2", "Codex")]))
+    frame.refresh_sessions(force=True)
+    settle(frame)
+
+
+@pytest.mark.parametrize("name, old, new, said", [
+    ("Quiet one", "Quiet one", "Calm one", "Renamed Quiet one to Calm one."),
+    ("Hub probe", "Hub probe", "Calm one", "Renamed Hub probe to Calm one."),
+    ("Agent talk", "Agent talk", "Calm one", "Renamed Agent talk to Calm one."),
+    ("Quiet one", "Calm one", "", "Calm one goes back to the desktop app's name.")])
+def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name, old, new, said):
+    """So the row you come back to is read once, not the old name and then
+    the new one (#1003). What it did is said once, after the box closes."""
+    if name == "Agent talk":
+        _agent_talk(frame)
+    if old != name:
+        select(frame, name)
+        frame.rename_session(frame._selected_session(), old)
+    select(frame, old)
+    before = len(env["feedback"])
+    seen = _rename_box(monkeypatch, new, lambda: (
+        [r.split(",")[0] for r in frame.session_list.GetStrings()], len(env["feedback"])))
+    frame.on_rename()
+    rows, told = seen[0]
+    assert (new or name) in rows and old not in rows
+    assert told == before and env["feedback"][before:] == [said]
+
+
+@pytest.mark.parametrize("name, store, method", [
+    ("Quiet one", "titles", "set"), ("Hub probe", "store", "save"),
+    ("Agent talk", "agents", "save")])
+def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(
+        frame, env, monkeypatch, name, store, method):
+    """Said while the box was closing, the row read next could cut it off.
+    Nothing says it was renamed, and the row keeps its name (#1003)."""
+    if name == "Agent talk":
+        _agent_talk(frame)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(getattr(frame, store), method, fail)
+    select(frame, name)
+
+    def told():
+        return [t for t in env["boxes"] + env["spoken"] + env["feedback"] if "disk full" in str(t)]
+    seen = _rename_box(monkeypatch, "Calm one", told)
+    frame.on_rename()
+    assert seen == [[]] and told()
+    assert not any(str(t).startswith("Renamed") for t in env["feedback"])
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    assert name in rows() and "Calm one" not in rows()
+    frame.refresh_sessions(force=True)  # nor at the next read
+    settle(frame)
+    assert name in rows() and "Calm one" not in rows()
+
+
+def test_renaming_in_a_list_sorted_by_title_keeps_your_place(frame, env, monkeypatch):
+    """The focus is in the box as the row changes, not in the list, so the
+    list has to be told you were in it (#1003)."""
+    frame.on_sort("title")
+    settle(frame)
+    select(frame, "Blocked one")
+    at = frame.session_list.GetSelection()
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    seen = _rename_box(monkeypatch, "Zebra", rows)
+    real = wx.TextEntryDialog.ShowModal
+
+    def show(dialog):
+        focus[0] = None  # it's in the box now
+        try:
+            return real(dialog)
+        finally:
+            focus[0] = frame.session_list
+    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show)
+    frame.on_rename()
+    assert seen[0].index("Zebra") == at == frame.session_list.GetSelection()
+
+
+def test_renaming_while_a_find_is_on_keeps_your_row_until_you_leave(frame, env, monkeypatch):
+    """Its new name doesn't match what you looked for. The row went at once
+    and you came back to another chat's (#1004)."""
+    frame._set_session_search("one")
+    assert len(frame.session_list.GetStrings()) > 1  # another to land on
+    select(frame, "Quiet one")
+    key = frame._selected_session().key
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    _rename_box(monkeypatch, "Calm chat", lambda: None)
+    frame.on_rename()
+    assert frame._selected_session().key == key
+    assert frame.session_list.GetStringSelection().startswith("Calm chat")
+    assert env["feedback"][-1] == "Renamed Quiet one to Calm chat."
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert frame._selected_session().key == key  # a read keeps it too
+    left = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.session_list.GetId())
+    focus[0] = None  # another window: you come back to the row you were on
+    frame.session_list.GetEventHandler().ProcessEvent(left)
+    pump(lambda: False, timeout=0.1)
+    assert frame._selected_session().key == key
+    # Nor does a read while you're there, which comes every 5 seconds, or a
+    # second one (0.6.9 bld11).
+    for _read in range(2):
+        frame.refresh_sessions(force=False)
+        settle(frame)
+        assert frame._selected_session().key == key
+        assert frame.session_list.GetStringSelection().startswith("Calm chat")
+    # You've left the list: it goes then, not at the next read, which could
+    # find you back on it (0.6.9 bld10).
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **k: None)
+    focus[0] = frame.chat_list
+    frame.session_list.GetEventHandler().ProcessEvent(left)
+    assert pump(lambda: not any(r.startswith("Calm chat")
+                                for r in frame.session_list.GetStrings()))
+
+
+def test_a_kept_row_keeps_its_place_while_youre_in_another_window(frame, env, monkeypatch):
+    """A read there put it after every other chat: you came back to it at the
+    end of the list (0.6.9 bld12)."""
+    frame._set_session_search("one")
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    before = rows()
+    assert len(before) > 1
+    frame.session_list.SetSelection(0)
+    old = before[0]
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    _rename_box(monkeypatch, "Calm chat", lambda: None)
+    frame.on_rename()
+    kept = ["Calm chat"] + before[1:]
+    assert rows() == kept
+    focus[0] = None  # another window
+    for _read in range(2):
+        frame.refresh_sessions(force=False)
+        settle(frame)
+        assert rows() == kept, f"{old} moved"
+        assert frame.session_list.GetSelection() == 0
+    focus[0] = frame.session_list  # back
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert rows() == kept
+    # Elsewhere in this window, it goes and the others stay in order.
+    focus[0] = frame.chat_list
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert rows() == before[1:]
+
+
+def test_a_kept_row_goes_at_the_next_read_once_youre_elsewhere(frame, env, monkeypatch):
+    """Back from another window onto another control (a click there), the
+    session list never hears that you left it."""
+    frame._set_session_search("one")
+    select(frame, "Quiet one")
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    _rename_box(monkeypatch, "Calm chat", lambda: None)
+    frame.on_rename()
+    focus[0] = None
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+    focus[0] = frame.chat_list
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert not any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+
+
+def test_a_deleted_row_is_gone_before_the_question_closes(frame, env, monkeypatch):
+    """Deleted after it, JAWS read the deleted row as the focus came back
+    (0.6.9 bld10). What's said waits, so the question isn't talked over."""
+    from thechatplace.ui import main_frame
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("hi")])
+    select(frame, "Hub probe")
+    seen = []
+
+    def ask(text, title, parent, on_yes=None, **options):
+        said = len(env["feedback"])
+        on_yes()
+        seen.append((any(r.startswith("Hub probe") for r in frame.session_list.GetStrings()),
+                     len(env["feedback"]) - said))
+        return True
+    monkeypatch.setattr(main_frame, "ask_yes_no", ask)
+    frame.on_delete_permanently()
+    assert seen == [(False, 0)]
+    assert env["feedback"][-1] == "Deleted Hub probe permanently."
+
+
+def test_renaming_from_outside_the_list_puts_the_find_right_at_once(frame, env, monkeypatch):
+    frame._set_session_search("quiet")
+    select(frame, "Quiet one")
+    info = frame._selected_session()
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+    frame.rename_session(info, "Calm chat")
+    assert not any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+
+
+def test_a_name_the_desktop_app_changed_while_the_box_was_up_comes_back(frame, env, monkeypatch):
+    select(frame, "Quiet one")
+    info = dataclasses.replace(frame._selected_session())
+    next(s for s in frame._snapshot.sessions if s.key == info.key).title = "Fix tests"
+    frame.rename_session(info, "Calm one")
+    frame.rename_session(info, "")
+    assert any(r.startswith("Fix tests") for r in frame.session_list.GetStrings())
+
+
+def test_an_agent_conversations_rename_box_promises_no_other_name(frame, env, monkeypatch):
+    _agent_talk(frame)
+    select(frame, "Agent talk")
+    asked = []
+    monkeypatch.setattr(frame, "_ask_text", lambda _title, prompt, *a, **k: asked.append(prompt))
+    frame.on_rename()
+    assert asked == ["New name for Agent talk:"]
 
 
 def test_f2_is_rename_on_the_session_menu(frame):
@@ -6850,8 +9501,9 @@ def test_a_right_click_means_the_row_under_the_mouse(frame, env, monkeypatch):
 def test_a_right_click_in_the_messages_means_the_message_under_the_mouse(frame, monkeypatch):
     # The messages list didn't select the row right-clicked either, so the
     # menu acted on the highlighted message, not the one clicked.
-    frame.chat_list.Set(["first", "second", "third"])
-    frame.chat_list.SetSelection(0)
+    from thechatplace.list_model import Row
+    frame.chat_rows.update([Row(text, text) for text in ("first", "second", "third")])
+    assert frame.chat_list.GetSelection() == 0
     monkeypatch.setattr(frame.chat_list, "HitTest", lambda point: 2)
     focus = {"on": frame.reply_text}
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: focus.update(on=frame.chat_list))
@@ -7202,7 +9854,7 @@ def test_turning_remote_control_on_shows_in_the_row_heading_and_view(frame, env,
     frame.on_open_session()
     assert pump(lambda: frame._open is not None)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("On for this session"))
     frame.on_remote_control()
     assert frame.session_heading.GetLabel().endswith(", Remote Control on.")
@@ -7211,19 +9863,47 @@ def test_turning_remote_control_on_shows_in_the_row_heading_and_view(frame, env,
     # Still so after the next read, and in View, Show Sessions, Remote Control Sessions.
     frame.refresh_sessions(force=True)
     settle(frame)
-    frame.on_view("remote")
+    show_view(frame, "remote")
     settle(frame)
     assert [r.split(",")[0] for r in frame.session_list.GetStrings()] == ["Hub probe"]
     # Turning it off takes it out of the row.
-    frame.on_view("all")
+    show_view(frame, "all")
     settle(frame)
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Off for this session"))
     frame.on_remote_control()
     assert not any(r.startswith("Hub probe") and "Remote Control" in r
                    for r in frame.session_list.GetStrings())
     assert not frame.session_heading.GetLabel().endswith(", Remote Control on.")
+
+
+@pytest.mark.parametrize("how", ["OK", "double click"])
+def test_remote_controls_row_is_written_before_its_dialog_closes(frame, env, monkeypatch, how):
+    """#920: written after, its old text was read as the focus came back,
+    then the new."""
+    select(frame, "Hub probe")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    before, seen = list(frame._list_keys), []
+    env["feedback"].clear()
+
+    def choose():
+        dialog = next(w for w in wx.GetTopLevelWindows() if isinstance(w, CHOICE_DIALOG))
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+        box.SetSelection(1)
+        if how == "OK":
+            event, target = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK), dialog
+        else:
+            event, target = wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, box.GetId()), box
+        event.SetEventObject(target)
+        target.GetEventHandler().ProcessEvent(event)
+        # The dialog's loop hasn't ended yet, so the focus isn't back.
+        seen.append(("Remote Control" in _hub_row(frame), list(env["feedback"])))
+    timer = wx.CallLater(300, choose)
+    frame.on_remote_control()
+    assert seen == [(True, [])] and not timer.IsRunning()
+    assert env["feedback"] == ["Remote Control on for Hub probe, from its next turn."]
+    assert frame.store.get("own-1").remote_control == "on" and frame._list_keys == before
 
 
 def _hub_row(frame):
@@ -7261,7 +9941,7 @@ def test_a_linked_desktop_session_is_said_to_be_on_remote_control(frame, env, mo
     # Its dialog says nothing more is needed, rather than offering to turn it on.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     asked = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         asked.append((prompt, choices)))
     frame.on_remote_control()
     prompt, choices = asked[-1]
@@ -7278,7 +9958,7 @@ def test_desktop_remote_control_offers_only_what_can_work(frame, env, monkeypatc
     select(frame, "No transcript")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     asked = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         asked.append(choices))
     frame.on_remote_control()
     assert asked[-1] == ["Open it in the Claude desktop app, to turn on Remote Control there"]
@@ -7310,7 +9990,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     asked = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         asked.append((prompt, list(choices)))
         return next(i for i, c in enumerate(choices) if c.startswith("Open it in"))
     monkeypatch.setattr(frame, "_choose", choose)
@@ -7321,7 +10001,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
                        "Continue it here as a copy, with Remote Control on"]
     assert env["opened"][-1].startswith("claude://")
     # Continuing it here starts the copy on Remote Control from its first turn.
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Continue it here as a copy, with Remote Control on"))
     from thechatplace.ui import dialogs
 
@@ -7334,7 +10014,8 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
     runner = fake_runner.instances[-1]
     new_id = runner.command[runner.command.index("--session-id") + 1]
     assert frame.store.get(new_id).remote_control == "on"
-    assert runner.remote_control == {"name": "Desktop work (continued)", "reattach": ""}
+    assert runner.remote_control == {"name": "Desktop work (continued) (The Chat Place)",
+                                     "reattach": ""}
     assert "starts on Remote Control" in env["feedback"][-1]
     # The desktop app's session is untouched.
     assert (env["desktop"] / "local_c" / "org" / "local_c.json").is_file()
@@ -7343,7 +10024,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
 def test_remote_control_for_a_desktop_session_cancelled_does_nothing(frame, env, monkeypatch):
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: None)
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: None)
     frame.on_remote_control()
     assert env["opened"] == [] and len(frame.store.all()) == 1
 
@@ -7483,137 +10164,37 @@ def test_ungrouped_shows_sessions_in_no_group_yours_or_the_desktop_apps(frame, e
     frame.groups.add("Work", "own:own-1")
     frame.refresh_sessions(force=True)
     settle(frame)
-    frame.on_view("ungrouped")
+    show_view(frame, "ungrouped")
     settle(frame)
     assert [r.split(",")[0] for r in frame.session_list.GetStrings()] == ["Blocked one"]
-    assert frame.sessions_label.GetLabelText() == "Session list, ungrouped sessions, 1 of 3:"
-    labels = [i.GetItemLabelText() for i in frame.show_menu.GetMenuItems()]
-    assert "Ungrouped" in labels
+    assert frame.session_list_description == "ungrouped, 1 of 3"
     # Taken out of its group, it's ungrouped again.
     frame.groups.remove("Work", "own:own-1")
     frame.refresh_sessions(force=True)
     settle(frame)
     assert sorted(r.split(",")[0] for r in frame.session_list.GetStrings()) == [
         "Blocked one", "Hub probe"]
-    assert frame.view_items["ungrouped"].IsChecked()
+    assert frame._current_filter().cleared_in(sf.GROUP) == {sf.group_id("Work"),
+                                                             sf.group_id("IDT")}
 
 
 def test_filing_a_session_takes_it_out_of_ungrouped(frame, env, monkeypatch):
-    frame.on_view("ungrouped")
+    # With only Ungrouped ticked, Work is cleared: a group made later would
+    # start ticked, as every new item does (#548).
+    frame.groups.create("Work")
+    show_view(frame, "ungrouped")
     settle(frame)
     assert len(_titles(frame)) == 3  # nothing is in a group yet
     index = select(frame, "Quiet one")
     next_title = frame.session_list.GetString(index + 1).split(",")[0] \
         if index + 1 < frame.session_list.GetCount() else None
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)  # New group...
-    monkeypatch.setattr(frame, "_ask_group_name", lambda title, value="": "Work")
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: 0)  # Work
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Quiet one to Work."
     assert "Quiet one" not in _titles(frame)
     if next_title:
         assert frame.session_list.GetStringSelection().startswith(next_title)
-
-
-# -- other machines (#123) -----------------------------------------------------------
-
-
-def _load_hub_probe_with_listing(frame, listing=None):
-    from thechatplace.transcript import TOOL_RESULT, ChatMessage
-    frame.store.update("own-1", remote_control="on")
-    select(frame, "Hub probe")
-    frame.on_open_session()
-    frame._chat_messages = [ChatMessage("user", "hello", "", "u1")]
-    if listing is not None:
-        frame._chat_messages.append(ChatMessage(TOOL_RESULT, "ListAgents returned: " + listing,
-                                                "", "r1"))
-
-
-class _FakeTextDialog:
-    value = ""
-
-    def __init__(self, parent, prompt, title, value="", style=0):
-        _FakeTextDialog.prompt = prompt
-
-    def ShowModal(self):
-        return wx.ID_OK
-
-    def GetValue(self):
-        return _FakeTextDialog.value
-
-    def Destroy(self):
-        pass
-
-
-def test_other_machines_needs_an_own_session_with_remote_control(frame, env, fake_runner):
-    frame.on_other_machines()  # nothing loaded
-    assert "Load one first" in env["boxes"][-1]
-    select(frame, "Hub probe")
-    frame.on_open_session()
-    frame.store.update("own-1", remote_control="off")
-    frame.on_other_machines()
-    assert "Remote Control is off for Hub probe" in env["boxes"][-1]
-    assert fake_runner.instances == []
-
-
-def test_other_machines_refresh_asks_claude_for_the_list(frame, env, fake_runner, monkeypatch):
-    _load_hub_probe_with_listing(frame)
-    seen = {}
-    monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: seen.update(p=prompt, c=choices) or 0)
-    frame.on_other_machines()
-    assert "hasn't listed" in seen["p"]
-    assert seen["c"] == ["Refresh the list (asks Claude)"]
-    runner = fake_runner.instances[-1]
-    assert "Call ListAgents" in runner.prompt and runner.remote_control
-    assert key_name("Ctrl+Shift+M again") in env["feedback"][-1]
-
-
-def test_other_machines_sends_your_words_to_the_chosen_session(frame, env, fake_runner,
-                                                             monkeypatch):
-    from thechatplace.ui import main_frame
-    _load_hub_probe_with_listing(
-        frame, "Peer sessions (2):\n  Surface Hub [66e038]  ·  Remote Control  ·  offline\n"
-               "  Mac work [a03676]  ·  Remote Control  ·  idle")
-    seen = {}
-    monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: seen.update(c=choices) or 1)
-    _FakeTextDialog.value = "What's your hostname?"
-    monkeypatch.setattr(main_frame.wx, "TextEntryDialog", _FakeTextDialog)
-    frame.on_other_machines()
-    assert seen["c"] == ["Surface Hub, offline", "Mac work, idle",
-                         "Refresh the list (asks Claude)"]
-    assert _FakeTextDialog.prompt == key_name("Message to Mac work (Enter sends):")
-    runner = fake_runner.instances[-1]
-    assert '"Mac work"' in runner.prompt
-    assert runner.prompt.endswith("<<<MESSAGE\nWhat's your hostname?\nMESSAGE>>>")
-    # The instructions aren't read back, or given back if the turn fails.
-    assert runner.typed == ""
-    assert not any("SendMessage" in said for said in env["feedback"])
-    assert env["feedback"][-1].endswith("A reply shows here as from Mac work.")
-
-
-def test_other_machines_not_during_a_turn(frame, env, fake_runner, monkeypatch):
-    _load_hub_probe_with_listing(frame)
-    frame._runners["own-1"] = FakeRunner([], "", "", None)
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)
-    frame.on_other_machines()
-    # Not queued, where Claude's instructions would show as your message.
-    assert not frame._queued.get("own-1")
-    assert env["feedback"][-1] == ("Hub probe is working. Use Other Machines again when "
-                                   "the turn ends.")
-
-
-def test_other_machines_empty_message_sends_nothing(frame, env, fake_runner, monkeypatch):
-    from thechatplace.ui import main_frame
-    _load_hub_probe_with_listing(
-        frame, "Peer sessions (1):\n  Mac work [a03676]  ·  Remote Control  ·  idle")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)
-    _FakeTextDialog.value = "   "
-    monkeypatch.setattr(main_frame.wx, "TextEntryDialog", _FakeTextDialog)
-    frame.on_other_machines()
-    assert fake_runner.instances == []
-    assert env["feedback"][-1] == "Nothing sent: the message was empty."
 
 
 # -- status views and the session list's columns (#134) --------------------------------------
@@ -7623,27 +10204,23 @@ def _session(frame, title):
     return next(s for s in frame._snapshot.sessions if s.title == title)
 
 
-def test_show_sessions_by_status_keeps_you_on_the_same_session(frame, env):
+def test_filtering_by_status_keeps_you_on_the_same_session(frame, env):
     from thechatplace.sessions import WORKING
     _session(frame, "Quiet one").state = WORKING
     _session(frame, "Hub probe").unread = True
-    for view in ("working", "new_reply", "idle"):
-        assert view in frame.view_items
     select(frame, "Hub probe")
-    frame.on_view("idle")
+    show_view(frame, "idle")
     assert _titles(frame) == ["Hub probe"]
     assert frame.session_list.GetStringSelection().startswith("Hub probe")
-    assert env["feedback"][-1] == "Showing idle sessions: 1 session."
-    assert frame.session_list.GetName() == "Session list, idle sessions, 1 of 3"
-    frame.on_view("new_reply")
+    assert frame.session_list_description == "idle, 1 of 3"
+    show_view(frame, "new_reply")
     assert _titles(frame) == ["Hub probe"]
-    assert env["feedback"][-1] == "Showing sessions with a new reply: 1 session."
-    frame.on_view("working")
+    assert frame.session_list_description == "with a new reply, 1 of 3"
+    show_view(frame, "working")
     assert _titles(frame) == ["Quiet one"]
-    assert env["feedback"][-1] == "Showing working sessions: 1 session."
-    assert frame.view_items["working"].IsChecked()
-    assert speech.SpeechSettings.load().session_view == "working"
-    frame.on_view("all")
+    assert speech.SpeechSettings.load().session_filter["status"] == [
+        "idle", "needs_you"]
+    show_view(frame, "all")
     assert frame.session_list.GetCount() == 3
 
 
@@ -7668,7 +10245,7 @@ def test_session_list_columns_reorder_the_rows_at_once_and_are_remembered(frame,
     monkeypatch.setattr(main_frame, "SessionColumnsDialog", Chooses)
     frame.on_session_columns()
     assert seen["sample"].title == "Blocked one"  # the preview shows the selected session
-    assert seen["fields"][:5] == ["title", "provider", "charged", "cost", "folder"]
+    assert seen["fields"][:5] == ["title", "favorite", "provider", "charged", "cost"]
     assert frame.session_list.GetStringSelection() == "needs you: Pick a name, Blocked one"
     assert sorted(frame.session_list.GetStrings()) == [
         "idle, Hub probe", "idle, Quiet one", "needs you: Pick a name, Blocked one"]
@@ -7729,6 +10306,48 @@ def test_columns_that_cannot_be_saved_say_so_and_still_apply(frame, env, monkeyp
     assert not any(said.startswith("Session list columns saved") for said in env["feedback"])
 
 
+def test_a_sort_filter_or_express_that_cannot_be_saved_says_so(frame, env, monkeypatch):
+    """The status bar said so and was written over at once: "Sessions sorted
+    by title." and no more (0.6.9 bld10, JAWS)."""
+    from thechatplace import session_filter as sf
+    tail = ", but couldn't be saved, so it lasts until you close The Chat Place: Permission denied"
+    frame._express_set(True)
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    monkeypatch.setattr(frame.speech, "save", fails)
+    order = next(o for o in frame.sort_items if o != frame.speech.session_order)
+    frame.on_sort(order)
+    assert env["feedback"][-1].startswith("Sessions sorted ") and env["feedback"][-1].endswith(tail)
+    frame.on_clear_filter()
+    assert env["feedback"][-1].endswith(tail)
+    frame._express_set(False)
+    assert env["feedback"][-1] == "Express is off" + tail
+    # Said once: the next filter that's saved has nothing of it.
+    assert frame._filter_said(sf.said(sf.DEFAULT, frame._filter_context(), 3)).endswith(".")
+
+
+def test_settings_that_cannot_be_saved_are_not_said_to_be(frame, env, monkeypatch):
+    """"Settings saved." came right after the box saying they weren't."""
+    from thechatplace.ui import main_frame
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            return wx.ID_OK
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    said = []
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    monkeypatch.setattr(speech.SpeechSettings, "save", fails)
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: said.append(text) or wx.OK)
+    before = len(env["feedback"])
+    frame.on_settings()
+    assert said == ["Your settings couldn't be saved, so they last until you close The Chat Place: "
+                    "Permission denied"]
+    assert not any(text.startswith("Settings saved") for text in env["feedback"][before:])
+
+
 def test_session_list_columns_cancel_changes_nothing(frame, env, monkeypatch):
     from thechatplace.ui import main_frame
     before = list(frame.session_list.GetStrings())
@@ -7772,6 +10391,35 @@ def _key(dialog, monkeypatch, focus, code, alt=False):
     dialog._on_char_hook(event)
 
 
+def test_columns_dialog_tabs_in_reading_order_and_says_enter_adds(frame):
+    """#860: Tab goes round in reading order: Available, Add, Shown, the
+    buttons for Shown, the preview, OK, Cancel (Add came after Shown, though
+    it acts on Available). Focus still starts on Shown. Enter in Available adds (a Mac has no
+    Alt+A), and its description says so, as a hint after its name. The same
+    dialog is Session List, Message List and Express Columns."""
+    from thechatplace.ui.a11y import _list_accessible
+    dialog, _said, _focused = _columns_dialog(frame)
+    try:
+        order = tab_order(dialog)
+        assert order[:3] == [dialog.available, dialog.add_btn, dialog.shown]
+        assert order[3:9] == [dialog.remove_btn, dialog.up_btn, dialog.down_btn,
+                              dialog.top_btn, dialog.bottom_btn, dialog.reset_btn]
+        # OK and Cancel last (GTK puts Cancel first, OK last).
+        assert {w.GetId() for w in order[-2:]} == {wx.ID_OK, wx.ID_CANCEL}
+        # Each list's label just before it, so its Alt key still reaches it.
+        children = list(dialog.GetChildren())
+        for start, box in (("Available", dialog.available), ("Shown", dialog.shown)):
+            label = next(w for w in children if isinstance(w, wx.StaticText)
+                         and w.GetLabelText().startswith(start))
+            assert children.index(box) == children.index(label) + 1
+        if wx.Platform == "__WXMSW__":  # MSAA's description; AXHelp and ATK elsewhere
+            accessible = _list_accessible(dialog.available)
+            assert accessible.GetDescription(0) == (wx.ACC_OK, "Enter adds one")
+            assert dialog.available.GetName() != "Enter adds one"
+    finally:
+        dialog.Destroy()
+
+
 def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypatch):
     dialog, said, focused = _columns_dialog(frame)
     try:
@@ -7781,26 +10429,26 @@ def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypa
         assert list(dialog.available.GetStrings()) == [
             "Started (when the session began)", "Last message"]
         assert dialog.preview.GetValue().startswith("Blocked one, Claude, ")
-        dialog.shown.SetSelection(5)  # Status
+        dialog.shown.SetSelection(6)  # Status
         dialog.move_to_end(top=True)
-        assert said[-1] == "Status moved to top, 1 of 13."
-        assert dialog.fields()[:4] == ["status", "title", "provider", "charged"]
+        assert said[-1] == "Status moved to top, 1 of 14."
+        assert dialog.fields()[:4] == ["status", "title", "favorite", "provider"]
         assert dialog.shown.GetSelection() == 0 and focused[-1] == "shown"
         assert dialog.preview.GetValue().startswith("needs you: Pick a name, Blocked one")
         dialog.move(-1)
         assert said[-1] == "Status is already at the top."
         dialog.move(1)
-        assert said[-1] == "Status moved down, 2 of 13." and dialog.shown.GetSelection() == 1
+        assert said[-1] == "Status moved down, 2 of 14." and dialog.shown.GetSelection() == 1
         dialog.move_to_end(top=False)
-        assert said[-1] == "Status moved to bottom, 13 of 13."
-        assert dialog.fields()[-1] == "status" and dialog.shown.GetSelection() == 12
+        assert said[-1] == "Status moved to bottom, 14 of 14."
+        assert dialog.fields()[-1] == "status" and dialog.shown.GetSelection() == 13
         dialog.move(1)
         assert said[-1] == "Status is already at the bottom."
         # The keys do the same, in the Shown list only.
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_HOME, alt=True)
-        assert said[-1] == "Status moved to top, 1 of 13."
+        assert said[-1] == "Status moved to top, 1 of 14."
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_DOWN, alt=True)
-        assert said[-1] == "Status moved down, 2 of 13."
+        assert said[-1] == "Status moved down, 2 of 14."
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_UP, alt=True)
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_END, alt=True)
         assert dialog.fields()[-1] == "status"
@@ -7814,7 +10462,7 @@ def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypa
 def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
     dialog, said, focused = _columns_dialog(frame, ["title", "status"])
     try:
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Favorite"
         dialog.shown.SetSelection(0)
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_DELETE)
         assert said[-1] == "Title removed. 1 column shown."
@@ -7829,27 +10477,27 @@ def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
         assert dialog.fields() == ["status", "title"]
         assert focused[-1] == "available"  # stays, to add more
         assert dialog.shown.GetSelection() == 1  # on what it added
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Favorite"
         dialog.reset()
-        assert said[-1] == "Columns reset to the default: 13 shown, title first."
-        assert dialog.fields()[0] == "title" and len(dialog.fields()) == 13
+        assert said[-1] == "Columns reset to the default: 14 shown, title first."
+        assert dialog.fields()[0] == "title" and len(dialog.fields()) == 14
         assert list(dialog.available.GetStrings()) == [
             "Started (when the session began)", "Last message"]
         dialog.shown.SetSelection(dialog.fields().index("provider"))
         dialog.remove()
-        assert said[-1] == "Provider removed. 12 columns shown."
+        assert said[-1] == "Provider removed. 13 columns shown."
         dialog.available.SetSelection(0)
         dialog.add()
-        assert said[-1] == "Provider added, 13 of 13."
+        assert said[-1] == "Provider added, 14 of 14."
         dialog.available.SetSelection(0)
         dialog.add()
-        assert said[-1] == "Started added, 14 of 14."
+        assert said[-1] == "Started added, 15 of 15."
         # Adding the last one left moves you to Shown, on it.
         dialog.available.SetSelection(0)
         focused.clear()
         dialog.add()
-        assert said[-1] == "Last message added, 15 of 15."
-        assert focused[-1] == "shown" and dialog.shown.GetSelection() == 14
+        assert said[-1] == "Last message added, 16 of 16."
+        assert focused[-1] == "shown" and dialog.shown.GetSelection() == 15
         assert list(dialog.available.GetStrings()) == ["Every column is shown."]
         dialog.add()
         assert said[-1] == "Every column is shown already."
@@ -7885,8 +10533,8 @@ def test_columns_preview_has_a_sample_when_nothing_is_selected(frame, env, monke
             pass
     monkeypatch.setattr(main_frame, "SessionColumnsDialog", Looks)
     frame.on_session_columns()
-    assert seen["line"].startswith("Example session, Claude, Claude subscription, Example, needs you: Choose a version "
-                                   "number, new reply, active 2 minutes ago")
+    assert seen["line"].startswith("Example session, favorite, Claude, Claude subscription, Example, needs you: "
+                                   "Choose a version number, new reply, active 2 minutes ago")
 
 
 # -- saved prompts (#131) -------------------------------------------------------------
@@ -7921,6 +10569,9 @@ class _FakeNameEntry:
 
     def __init__(self, parent, prompt, title, value=""):
         _FakeNameEntry.offered.append(value)
+
+    def GetChildren(self):
+        return []
 
     def SetMaxLength(self, n):
         _FakeNameEntry.max_length = n
@@ -8312,7 +10963,7 @@ def test_settings_says_why_the_last_announcement_was_not_spoken(frame, monkeypat
                                   "the text.")
         assert box.GetName() == "Speech problem" and box.IsEditable() is False
         assert box.AcceptsFocusFromKeyboard()
-        children = list(dialog._body.GetChildren())
+        children = list(dialog.pages["speech"].GetChildren())
         assert children.index(box) == children.index(dialog.rate_choice) + 2  # after the note
     finally:
         dialog.Destroy()
@@ -8373,12 +11024,13 @@ def test_help_update_item_names_the_running_version_then_the_update(frame, env, 
 
 
 class NoticeUpdates:
-    def __init__(self, installed):
-        self.can_update = installed
+    def __init__(self, installed, folder=""):
+        self.installed_copy = installed
+        self.portable_folder = folder
 
 
-def run_notice(frame, installed=True):
-    frame.updates = NoticeUpdates(installed)
+def run_notice(frame, installed=True, folder=""):
+    frame.updates = NoticeUpdates(installed, folder)
     frame.check_update_installed()
     frame._pool.submit(lambda: None).result()
     pump(lambda: False, timeout=0.2)
@@ -8389,6 +11041,8 @@ def notice(frame, monkeypatch):
     """The frame running 0.1.4, with the dialog recorded instead of shown."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(main_frame, "__version__", "0.1.4")
+    # The made-up portable folders below aren't looked for on this disk.
+    monkeypatch.setattr(main_frame, "gone_portable_folders", lambda records: [])
     shown = []
     monkeypatch.setattr(frame, "_show_update_installed_when_free",
                         lambda version, tries: shown.append(version))
@@ -8414,6 +11068,88 @@ def test_update_installed_notice_decision(frame, env, notice, previous, installe
     assert frame.speech.last_run_version == recorded
     if recorded != previous:
         assert SpeechSettings.load(env["tmp"] / "speech.json").last_run_version == recorded
+
+
+ZIP_HERE = r"D:\Tools\TheChatPlace"
+ZIP_THERE = r"E:\Stick\TheChatPlace"
+
+
+@pytest.mark.parametrize("folder,records,shown,left", [
+    # The portable zip that updated itself to 0.1.4: told once.
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}, ["0.1.4"], {}),
+    # Another copy already on 0.1.4: nothing, and the record waits for its copy.
+    (ZIP_THERE, {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # Someone unzipped a different copy: no record, nothing said.
+    (ZIP_HERE, {}, [], {}),
+    # A source run or a test build has no folder, so never reads one.
+    ("", {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # This copy's record of an update it has long since passed.
+    (ZIP_HERE, {ZIP_HERE: "0.1.2", ZIP_THERE: "0.1.4"}, [], {ZIP_THERE: "0.1.4"}),
+])
+def test_portable_update_installed_notice_needs_its_own_update(frame, env, notice, folder,
+                                                                records, shown, left):
+    # #747: a portable copy tells only when it's running the update it applied.
+    from thechatplace.speech import SpeechSettings
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = dict(records)
+    run_notice(frame, installed=False, folder=folder)
+    assert notice == shown
+    assert frame.speech.last_run_version == "0.1.3"   # never recorded by the zip
+    assert frame.speech.portable_updates == left
+    if left != records:   # done with: gone from the file too
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == left
+
+
+def test_records_of_deleted_portable_folders_are_dropped_at_start(frame, env, notice,
+                                                                  monkeypatch):
+    # #747: looked for off the UI thread, then dropped with the save; a
+    # waiting copy on a drive that's out isn't (gone_portable_folders).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.ui import main_frame
+    looked = []
+
+    def gone(records):
+        looked.append(threading.current_thread() is threading.main_thread())
+        return [ZIP_THERE]
+    monkeypatch.setattr(main_frame, "gone_portable_folders", gone)
+    frame.speech.last_run_version = "0.1.4"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.5", ZIP_THERE: "0.1.5"}
+    run_notice(frame, installed=False, folder=ZIP_HERE)
+    assert looked == [False]                      # on the worker, not the UI thread
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.5"}
+    assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == {
+        ZIP_HERE: "0.1.5"}
+
+
+def test_installed_copy_leaves_the_portable_zips_records_alone(frame, env, notice):
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.4"}
+    run_notice(frame, installed=True)
+    assert notice == ["0.1.4"]
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.4"}
+
+
+@pytest.mark.parametrize("folder,recorded", [
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}),   # the portable zip that updates itself
+    ("", {}),                          # an installed copy, a test build or a source run
+])
+def test_downloaded_update_is_recorded_before_it_is_applied(frame, env, monkeypatch, folder,
+                                                            recorded):
+    # Applied now or at the next start, the version is recorded first (#747).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.3", "0.1.4")
+    frame.updates = FakeUpdates(result)
+    frame.updates.portable_folder = folder
+    frame.speech.portable_updates = {}
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)  # installs later
+    frame._on_update_downloaded(result, False)
+    assert frame.speech.portable_updates == {}
+    frame._on_update_downloaded(result, True)
+    assert frame.speech.portable_updates == recorded
+    if recorded:
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == recorded
+    assert "installed the next time" in env["spoken"][-1]
 
 
 def test_update_installed_notice_survives_a_failed_settings_save(frame, env, notice,
@@ -8582,7 +11318,7 @@ def test_settings_has_the_startup_update_check_choice(frame, env):
         assert box.GetLabel() == "Check for up&dates when The Chat Place starts"
         assert box.GetValue() is True
         # Just before the update-installed choice, so Tab goes from one to the other.
-        boxes = [c for c in dialog._body.GetChildren() if isinstance(c, wx.CheckBox)]
+        boxes = [c for c in dialog.pages["updates"].GetChildren() if isinstance(c, wx.CheckBox)]
         assert boxes.index(dialog.update_notice) == boxes.index(box) + 1
         box.SetValue(False)
         assert dialog.get_settings().check_updates_at_start is False
@@ -8596,22 +11332,63 @@ def test_settings_has_the_startup_update_check_choice(frame, env):
         dialog.Destroy()
 
 
-def test_settings_access_keys_are_all_different(frame, env, monkeypatch):
+#: Letters Settings means to have twice on one tab, as tab -> letters
+#: (#939's decision allows it: the letter moves between them). None yet.
+SETTINGS_SAME_TAB_DUPLICATES: dict = {}
+
+#: Letters shared by settings on different tabs, which only one tab at a time
+#: answers. Listed so a new one is a choice, not an accident.
+SETTINGS_SHARED_LETTERS = {
+    "e": {"speech", "chats"},  # Speech engine; Clear Recent Folders
+    "m": {"speech", "reading", "codex"},  # own messages, changed lines, remember model
+    "y": {"chats", "codex"},  # history retention, read-only
+    "n": {"speech", "api-credits"},  # Windows notifications; say each send
+    "t": {"speech", "claude", "updates"},  # Speaking rate; Remote Control; Tell me
+    "w": {"speech", "reading"},  # Announce when any; whole message
+}
+
+
+def test_settings_access_keys_are_different_on_each_tab(frame, env, monkeypatch):
+    """A letter need only be different on its own tab (#939's decision),
+    where the tabs' own letters count too, since they work from every tab,
+    as do GTK's OK and Cancel. One on two tabs is listed above."""
     import re
-    from thechatplace.ui.dialogs import SettingsDialog
+    from thechatplace import sound_events
+    from thechatplace.ui.dialogs import SETTINGS_TAB_LABELS, SettingsDialog
     # Every optional control shown, so none is missed.
     monkeypatch.setattr(platform_paths, "copilot_has_sessions", lambda: True)
+    monkeypatch.setattr(sound_events, "has_api_sent_sound", lambda: True)
+    # Muse Code installed and its preview on: its preview and Git options show.
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    monkeypatch.setattr(platform_paths, "find_muse",
+                        lambda *a, **k: platform_paths.MuseLookup("muse.exe"))
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
     dialog = SettingsDialog(frame, frame.speech, speech.default_options(),
                             clear_recent=lambda: None)
     try:
+        assert dialog.api_notice is not None
+        everywhere = [re.search(r"&(\w)", label).group(1).lower()
+                      for label in SETTINGS_TAB_LABELS.values()]
         # GTK's stock OK and Cancel take O and C (on Windows they have none).
-        keys = ["o", "c"] if wx.Platform == "__WXGTK__" else []
-        for control in dialog._body.GetChildren():
-            if isinstance(control, (wx.CheckBox, wx.Button, wx.StaticText, wx.RadioBox)):
-                found = re.search(r"&(\w)", control.GetLabel())
-                if found:
-                    keys.append(found.group(1).lower())
-        assert "d" in keys and len(keys) == len(set(keys)), keys
+        if wx.Platform == "__WXGTK__":
+            everywhere += ["o", "c"]
+        assert len(everywhere) == len(set(everywhere)), everywhere
+        on = {}
+        for key, page in dialog.pages.items():
+            keys = []
+            for control in page.GetChildren():
+                if isinstance(control, (wx.CheckBox, wx.Button, wx.StaticText, wx.RadioBox)):
+                    found = re.search(r"&(\w)", control.GetLabel())
+                    if found:
+                        keys.append(found.group(1).lower())
+            twice = {letter for letter in keys if keys.count(letter) > 1}
+            assert twice == SETTINGS_SAME_TAB_DUPLICATES.get(key, set()), (key, keys)
+            assert not set(keys) & set(everywhere), (key, keys)
+            for letter in keys:
+                on.setdefault(letter, set()).add(key)
+        assert "d" in on
+        assert {letter: tabs for letter, tabs in on.items() if len(tabs) > 1} == \
+            SETTINGS_SHARED_LETTERS
     finally:
         dialog.Destroy()
 
@@ -8711,7 +11488,7 @@ def test_copy_session_link_for_a_desktop_session(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((title, prompt, list(choices), selection))
         return selection
     monkeypatch.setattr(frame, "_choose", choose)
@@ -8723,7 +11500,7 @@ def test_copy_session_link_for_a_desktop_session(frame, env, monkeypatch):
     assert env["copied"][-1] == "[Quiet one](thechatplace://session/local_a)"
     assert env["feedback"][-1] == ("Copied a Markdown link to Quiet one, to open it in The "
                                    "Chat Place.")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: next(
         i for i, c in enumerate(choices) if c.startswith("Open in Claude, the link only")))
     frame.on_copy_session_link()
     assert env["copied"][-1] == "claude://claude.ai/epitaxy/local_a"
@@ -8738,7 +11515,7 @@ def test_copy_session_link_for_an_own_session_on_remote_control(frame, env, monk
     select(frame, "Hub probe")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     offered = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         offered.append(list(choices)) or len(choices) - 1)
     frame.on_copy_session_link()
     assert [c.split(",")[0] for c in offered[0]] == [
@@ -8755,8 +11532,9 @@ def test_a_link_selects_and_loads_its_session(frame, env, monkeypatch):
     frame.open_link("thechatplace://session/local_a")
     assert frame._open is not None and frame._open.key == "local_a"
     assert frame._list_keys[frame.session_list.GetSelection()] == "local_a"
-    assert "messages" in focused
+    assert "messages" not in focused  # not until they're there to land on (#954)
     assert pump(lambda: any(t.startswith("Loaded Quiet one") for t in env["feedback"]))
+    assert "messages" in focused
     # Again, while it's loaded: back to it, not reloaded.
     frame.open_link("thechatplace://session/LOCAL_A/")
     assert env["feedback"][-1] == "Back in Quiet one."
@@ -8775,24 +11553,29 @@ def test_bad_and_unknown_links_change_nothing(frame, env, monkeypatch):
     assert frame._pending_link is None
 
 
-def test_a_link_to_a_session_out_of_view_shows_all(frame, env, monkeypatch):
+def test_a_link_to_a_session_the_filter_leaves_out_widens_it_just_enough(frame, env,
+                                                                         monkeypatch):
     _links_focus(frame, monkeypatch)
-    from thechatplace.sessions import VIEW_NEEDS_YOU
-    frame.on_view(VIEW_NEEDS_YOU)
+    from old_views import VIEW_NEEDS_YOU
+    show_view(frame, VIEW_NEEDS_YOU)
     assert "local_a" not in frame._list_keys
     frame.open_link("thechatplace://session/local_a")
-    assert frame.speech.session_view == "all"
+    # Idle is ticked for it; Working and New reply stay cleared (#548).
+    assert frame._current_filter().cleared_in(sf.STATUS) == {"working"}
     assert "local_a" in frame._list_keys
-    assert "Showing all sessions, to show Quiet one." in env["feedback"]
+    assert ("Including idle, to show Quiet one. Showing needs you or idle: 3 of 3 chats."
+            in env["feedback"])
     assert frame._open.key == "local_a"
 
 
-def test_a_link_to_a_hidden_session_shows_hidden(frame, env, monkeypatch):
+def test_a_link_to_a_hidden_session_includes_hidden(frame, env, monkeypatch):
     _links_focus(frame, monkeypatch)
     frame.hidden.hide("local_a")
     frame._refresh_list_in_place()
     frame.open_link("thechatplace://session/local_a")
-    assert frame.speech.session_view == "hidden"
+    assert frame._current_filter().cleared_in(sf.SHOW) == {sf.ARCHIVED}
+    assert ("Including hidden chats, to show Quiet one. Showing all chats, including hidden: "
+            "3 of 3 chats.") in env["feedback"]
     assert frame._open.key == "local_a"
 
 
@@ -8834,14 +11617,14 @@ def test_a_link_waits_behind_a_native_message_box(frame, env, monkeypatch):
     assert frame._open.key == "local_a"
 
 
-def test_a_link_to_an_archived_session_shows_archived(frame, env, monkeypatch):
+def test_a_link_to_an_archived_session_includes_archived(frame, env, monkeypatch):
     _links_focus(frame, monkeypatch)
     add_desktop(env, "local_old", "cli-old", "Old one", isArchived=True)
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
     assert "local_old" not in frame._list_keys
     frame.open_link("thechatplace://session/local_old")
-    assert frame.speech.session_view == "archived"
+    assert frame._current_filter().cleared_in(sf.SHOW) == {sf.HIDDEN}
     assert frame._open.key == "local_old"
 
 
@@ -8953,6 +11736,18 @@ def test_adding_last_message_fills_the_rows(frame, env, monkeypatch):
     assert speech.SpeechSettings.load().session_fields == ["title", "last_message", "status"]
 
 
+def _changed_quietly(frame, before, now):
+    """The row you're on changed and wasn't read: the list control has its new
+    text and was told to say nothing. Windows' list box shows the old text
+    until you leave the row, as it can't change it quietly; elsewhere it
+    shows the new."""
+    given = frame.session_rows.row(frame.session_rows.focused_key).text
+    assert given.startswith(now) and given != before
+    held = wx.Platform == "__WXMSW__"
+    assert frame.session_list.GetStringSelection() == (before if held else given)
+    assert (frame.session_rows.held is not None) == held
+
+
 def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeypatch):
     """The row under the reader is rewritten (and so read again) when its
     status changes, as before, but not for each message Claude writes while
@@ -8963,6 +11758,7 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     quiet.last_message, blocked.last_message = "Claude: one", "You: a"
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     frame._refresh_list_in_place(rewrite=True)
     assert frame.session_list.GetStringSelection().startswith("Quiet one, idle, Claude: one,")
     # No patching of the list itself: an attribute put on a wx control can
@@ -8971,6 +11767,10 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
 
     def row():
         return frame.session_list.GetStringSelection()
+    heard = []
+    update = frame.session_rows.update
+    monkeypatch.setattr(frame.session_rows, "update", lambda rows, *a, announce=(), **k: (
+        heard.append(quiet.key in announce), update(rows, *a, announce=announce, **k))[1])
     quiet.state = WORKING
     frame._refresh_list_in_place()
     assert row().startswith("Quiet one, working, Claude: one,")  # a status change
@@ -8979,7 +11779,7 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     blocked.last_message = "You: b"
     quiet.last_activity_ms -= 3 * 60_000
     frame._refresh_list_in_place()
-    assert row() == before  # left alone, age and all
+    _changed_quietly(frame, before, "Quiet one, working, Claude: two,")
     assert any(r.startswith("Blocked one") and "You: b" in r
                for r in frame.session_list.GetStrings())  # another row: at once
     quiet.state = IDLE
@@ -8990,9 +11790,15 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     frame._refresh_list_in_place()
     assert row().startswith("Quiet one, idle, You: three,")
     before = row()
-    quiet.last_activity_ms -= 3 * 60_000  # a clock tick alone: left alone
+    quiet.last_activity_ms -= 3 * 60_000  # a clock tick alone: not read
     frame._refresh_list_in_place()
-    assert row() == before
+    _changed_quietly(frame, before, "Quiet one, idle, You: three,")
+    assert heard == [True, False, True, True, False]
+    # Out of the list, nothing is to be read, and the row is as it is now.
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    quiet.last_message = "You: four"
+    frame._refresh_list_in_place()
+    assert row().startswith("Quiet one, idle, You: four,") and heard[-1] is False
 
 
 def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env,
@@ -9001,6 +11807,7 @@ def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env
     then 6), and the row you're on mustn't be read again for that."""
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     quiet = _session(frame, "Quiet one")
     quiet.created_ms = int(time.time() * 1000) - 5 * 60_000
     _choose_columns(monkeypatch, ["title", "status", "started"])
@@ -9009,7 +11816,7 @@ def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env
     assert before.endswith("started 5 minutes ago")
     quiet.created_ms -= 3 * 60_000  # three minutes on
     frame._refresh_list_in_place()
-    assert frame.session_list.GetStringSelection() == before
+    _changed_quietly(frame, before, "Quiet one, idle, started 8 minutes ago")
 
 
 def test_adding_last_message_on_a_working_session_fills_your_row_at_once(frame, env,
@@ -9055,6 +11862,7 @@ def test_your_working_row_waits_in_a_kept_order_and_changes_for_a_rename(frame, 
     quiet.state, quiet.last_message = WORKING, "Claude: one"
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     frame._refresh_list_in_place(rewrite=True)
     assert frame.session_list.GetStringSelection() == "Quiet one, working, Claude: one"
     quiet.last_message = "Claude: two"
@@ -9062,7 +11870,7 @@ def test_your_working_row_waits_in_a_kept_order_and_changes_for_a_rename(frame, 
     frame._snapshot.sessions.remove(blocked)  # gone in the same refresh
     frame._refresh_list_in_place()
     assert frame.session_list.GetCount() == 2
-    assert frame.session_list.GetStringSelection() == "Quiet one, working, Claude: one"
+    _changed_quietly(frame, "Quiet one, working, Claude: one", "Quiet one, working, Claude: two")
     quiet.title = "Quieter one"
     frame._refresh_list_in_place()
     assert frame.session_list.GetStringSelection() == "Quieter one, working, Claude: two"
@@ -9117,13 +11925,24 @@ def test_new_session_offers_recent_folders(frame, env, fake_runner, monkeypatch)
 
 def test_recent_folders_are_offered_unchecked_if_checking_is_slow(frame, env, fake_runner,
                                                                    monkeypatch):
+    """The check of which folders still exist hangs (a network drive that's
+    gone): New Session opens without waiting for it to end. By what
+    happened, not by the clock (#296): the check is held until the dialog
+    has been shown, and the dialog must be shown while it's still held. A
+    time limit here (2.5 seconds, for a wait of 1.5 and then building the
+    dialog) failed on a busy PC and a slow CI machine."""
     from thechatplace import workplaces
     from thechatplace.ui import main_frame
     real = workplaces.recent_folders
+    gate, checking, checked = threading.Event(), threading.Event(), threading.Event()
 
     def slow(sessions, exists=None, **kwargs):
         if exists is None:
-            time.sleep(3)  # a network drive that's gone
+            checking.set()
+            try:
+                gate.wait(30)  # a network drive that's gone
+            finally:
+                checked.set()
             return []
         return real(sessions, exists=exists, **kwargs)
     monkeypatch.setattr(workplaces, "recent_folders", slow)
@@ -9133,11 +11952,17 @@ def test_recent_folders_are_offered_unchecked_if_checking_is_slow(frame, env, fa
         def ShowModal(self):
             seen["choices"] = list(self.folder.GetStrings())
             seen["value"] = self.folder.GetValue()
+            seen["still_checking"] = checking.is_set() and not checked.is_set()
             return wx.ID_CANCEL
     monkeypatch.setattr(main_frame, "NewSessionDialog", Fills)
-    started = time.monotonic()
-    frame.on_new_session()
-    assert time.monotonic() - started < 2.5
+    try:
+        frame.on_new_session()
+    finally:
+        # The pool's thread ends before the test does.
+        gate.set()
+        if checking.is_set():
+            assert checked.wait(30)
+    assert seen["still_checking"] is True  # shown without waiting for the check
     assert "C:\\G\\Scratch" in seen["choices"]  # not checked, so offered
     # ...but not started at, as it may be gone: the projects folder is there.
     assert seen["value"] == str(platform_paths.default_projects_root())
@@ -9407,10 +12232,10 @@ def test_settings_sets_how_many_recent_folders_and_clears_them(frame, env, monke
         dialog.recent_limit.SetValue(3)
         assert dialog.get_settings().recent_folder_limit == 3
         button = dialog.clear_recent_btn
-        assert button.GetLabel() == "C&lear Recent Folders"
-        children = list(dialog._body.GetChildren())
+        assert button.GetLabel() == "Cl&ear Recent Folders"
+        children = list(dialog.pages["chats"].GetChildren())
         assert children.index(dialog.recent_limit) < children.index(button) < \
-            children.index(dialog.remote_control)
+            children.index(dialog.agent_auto)
         # Asked first: No leaves them.
         button.GetEventHandler().ProcessEvent(
             wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId()))
@@ -9956,7 +12781,7 @@ def test_from_github_lists_filters_and_uses_a_clone(frame, env, monkeypatch):
     dialog = _repo_dialog(frame, env["tmp"], said)
     try:
         assert pump(lambda: said == ["0 repositories."])  # the background list
-        assert dialog.search.GetName().endswith(f"Clones go into {env['tmp']}")
+        assert dialog.search.GetName() == "Search your repositories"
         dialog._loaded = False
         dialog._filter()
         assert dialog.list.GetString(0) == "Loading your repositories…"
@@ -10177,9 +13002,932 @@ def test_a_background_update_changes_the_turn_status(frame, env, fake_runner):
     assert "background: Watch CI. What" in frame.turn_status.GetLabel()
 
 
+# -- Claude's timers and watches end with the turn (#749) --------------------------------------
+
+#: A Friday afternoon, 1:00 PM local time, for the waits' times.
+WAITS_NOW = datetime.datetime(2026, 11, 27, 13, 0)
+LOST_2PM = ("This chat ends when Claude's reply does, so the check Claude set for 2:00 PM "
+            "won't run.")
+
+
+def _waits_data(*waits, **more):
+    return {"waits": [w.to_dict() for w in waits] or [Wait(
+        "cron", set_at=WAITS_NOW.timestamp(), cron="0 14 27 11 *").to_dict()], **more}
+
+
+@pytest.fixture
+def waits_now(monkeypatch):
+    from thechatplace import scheduled_waits
+    monkeypatch.setattr(scheduled_waits, "local_now", lambda: WAITS_NOW)
+
+
+def test_a_timer_lost_with_the_turn_is_said_after_the_reply(frame, env, fake_runner, waits_now,
+                                                            monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="I'll check again at 2:00 PM.", data=_waits_data()))
+    assert env["spoken"][-1] == f"Hub probe replied. I'll check again at 2:00 PM. {LOST_2PM}"
+    assert frame._last_announcement == env["spoken"][-1]  # Repeat says it all
+    assert env["notified"][-1] == ("Hub probe finished",
+                                   f"I'll check again at 2:00 PM. {LOST_2PM}", "own:own-1")
+    # Once a turn: a turn after it that sets nothing says nothing of it.
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert env["spoken"][-1] == "Hub probe replied. Done."
+
+
+def test_a_turn_without_waits_says_nothing_of_them(frame, env, fake_runner, waits_now):
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("waits", data=_waits_data()))
+    # One Claude Code wrote to disk is its own to run.
+    kept = _waits_data(Wait("cron", set_at=WAITS_NOW.timestamp(), cron="0 14 27 11 *",
+                            durable=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done.",
+                                                                 data=kept))
+    assert env["spoken"][-1] == "Hub probe replied. Done."
+    assert frame.store.get("own-1").reply_notes == {}
+
+
+def test_a_failed_or_stopped_turn_says_its_lost_timer_too(frame, env, fake_runner, waits_now):
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Stopped.", is_error=True, data=_waits_data()))
+    assert env["spoken"][-1].endswith(f"Stopped. {LOST_2PM}")
+    assert env["spoken"][-1].count("This chat ends") == 1
+
+
+def test_a_lost_timer_after_background_work_is_said_with_the_chats_name(frame, env, fake_runner,
+                                                                       waits_now):
+    runner = _start(frame, fake_runner)
+    _answered_with_background(frame, runner)
+    assert "This chat ends" not in env["spoken"][-1]  # still running: not lost yet
+    runner.waiting_on_background = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", data=_waits_data(after_background=True)))
+    # Queued behind whatever is being said, not cutting it off.
+    assert env["feedback"][-1] == f"Hub probe: {LOST_2PM}"
+    assert frame._last_announcement == f"Hub probe: {LOST_2PM}"
+
+
+def test_a_lost_timer_is_kept_after_its_reply_in_the_messages_list(frame, env, fake_runner,
+                                                                   waits_now):
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("Check the PR at 2"),
+        assistant_block(text_block("I'll check again at 2:00 PM."), "m1")])
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="I'll check again at 2:00 PM.",
+        data=_waits_data(reply_message_id="m1", reply_uuid="u1")))
+    # Kept with its date, as it's read on a later day.
+    kept = LOST_2PM.replace("2:00 PM", "2:00 PM on Friday, November 27")
+    assert frame.store.get("own-1").reply_notes == {"m1": kept}
+    row = f"Claude: I'll check again at 2:00 PM. {kept}"
+    assert pump(lambda: row in list(frame.chat_list.GetStrings()))
+    reply = next(m for m in frame._chat_messages if m.key == "m1")
+    assert reply.whole == f"I'll check again at 2:00 PM.\n\n{kept}"
+    frame.speech.full_messages_in_list = True
+    assert row_name(frame, frame._chat_keys.index("m1")) == row
+    # Kept in The Chat Place's own store, so it's there after a restart.
+    again = OwnSessionStore(env["tmp"] / "own.json")
+    again.load()
+    assert again.get("own-1").reply_notes == {"m1": kept}
+
+
+def test_an_agent_conversation_member_says_its_lost_timer_after_the_conversation_does(
+        frame, env, fake_runner, waits_now, monkeypatch):
+    said = []
+    monkeypatch.setattr(frame, "_agent_quiet", lambda provider, session_id: True)
+    monkeypatch.setattr(frame, "_agent_turn_ended",
+                        lambda *a, **k: said.append(("conversation", frame._last_announcement)))
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="I'll check again at 2:00 PM.", data=_waits_data()))
+    assert said and "This chat ends" not in said[0][1]  # not before the conversation's word
+    assert pump(lambda: frame._last_announcement == f"Hub probe: {LOST_2PM}")
+    assert env["feedback"][-1] == f"Hub probe: {LOST_2PM}"
+
+
+def test_a_long_replys_notification_still_has_the_lost_timer(frame, env, fake_runner, waits_now,
+                                                             monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    _start(frame, fake_runner)
+    long_reply = "I'll check again at 2:00 PM. " + "Here is a lot more about it. " * 20
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text=long_reply, data=_waits_data()))
+    assert env["notified"][-1][1] == f"I'll check again at 2:00 PM. {LOST_2PM}"
+    assert env["spoken"][-1].endswith(LOST_2PM)
+    # A first sentence too long to leave room is cut, never the line.
+    _start(frame, fake_runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="word " * 80, data=_waits_data()))
+    shown = env["notified"][-1][1]
+    assert shown.endswith(LOST_2PM) and len(shown) <= 250
+
+
+def test_quitting_mid_turn_keeps_the_lost_timer_after_its_reply(frame, env, fake_runner,
+                                                                waits_now):
+    _start(frame, fake_runner)
+    frame._save_turn_end_while_closing("own-1", TurnEvent(
+        "failed", text="Stopped.", is_error=True, data=_waits_data(reply_message_id="m1")))
+    assert frame.store.get("own-1").reply_notes == {
+        "m1": LOST_2PM.replace("2:00 PM", "2:00 PM on Friday, November 27")}
+
+
+# -- #749 Part 2: the chat stays open for Claude's checks --------------------------------------
+
+def _two_pm():
+    return Wait("cron", tool_use_id="t1", set_at=WAITS_NOW.timestamp(), cron="0 14 27 11 *")
+
+
+@pytest.fixture
+def kept_now(monkeypatch, waits_now):
+    from thechatplace import scheduled_waits
+    monkeypatch.setattr(scheduled_waits, "wall_clock", lambda: WAITS_NOW.timestamp())
+
+
+def _kept_open(frame, runner, text="I'll check again at 2:00 PM.", far=(), **more):
+    """The runner kept the turn open for a check at 2:00 PM, and said so."""
+    runner.waiting_for_waits = True
+    runner.held = [_two_pm()]
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("waiting", text=text, data={
+        "tasks": [], "scheduled": True, "waits": [_two_pm().to_dict()],
+        "far": [w.to_dict() for w in far], "reply_message_id": "m1", **more}))
+
+
+def test_a_chat_kept_open_for_a_check_says_so_with_its_reply(frame, env, fake_runner, kept_now,
+                                                             monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    assert env["spoken"][-1] == ("Hub probe replied. I'll check again at 2:00 PM. "
+                                 "Scheduled check at 2:00 PM.")
+    assert env["notified"][-1][:2] == ("Hub probe answered",
+                                       "I'll check again at 2:00 PM. Scheduled check at 2:00 PM.")
+    assert frame._runners["own-1"] is runner  # still open: Stop still ends it
+    assert frame.turn_status.GetLabel() == (
+        "Claude answered. Scheduled check at 2:00 PM. What you send goes to Claude now.")
+    frame.on_turn_status()
+    assert env["feedback"][-1] == (
+        "Hub probe: Claude answered. Scheduled check at 2:00 PM. The chat stays open for it, "
+        "and what you send goes to Claude now.")
+    # The row: working, with the next check.
+    assert frame._kept_open_detail(runner) == "answered, next check at 2:00 PM"
+    assert frame.store.get("own-1").reply_notes == {}  # nothing lost
+
+
+def test_a_check_too_far_away_is_said_and_kept_after_the_reply(frame, env, fake_runner, kept_now):
+    runner = _start(frame, fake_runner)
+    far = Wait("cron", tool_use_id="t9", set_at=WAITS_NOW.timestamp(), cron="0 14 10 12 *")
+    _kept_open(frame, runner, far=[far])
+    line = ("That's more than 7 days away, too long to keep the chat open, so the check Claude "
+            "set for 2:00 PM on Thursday, December 10 won't run.")
+    assert env["spoken"][-1].endswith(f"Scheduled check at 2:00 PM. {line}")
+    assert frame.store.get("own-1").reply_notes == {"m1": line}
+
+
+def test_a_scheduled_checks_answer_is_said_as_one(frame, env, fake_runner, kept_now, monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    # Claude Code starts the check by itself: the chat is working again.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": "schedule_wakeup"}))
+    assert frame.turn_status.GetLabel().startswith("Claude is working")
+    assert not frame._kept_open(runner)
+    # A repeating one: its answer, and it stays open for the next.
+    _kept_open(frame, runner, text="The checks passed.", woke="schedule_wakeup")
+    assert env["spoken"][-1] == ("Hub probe, scheduled check: The checks passed. "
+                                 "Scheduled check at 2:00 PM.")
+    assert env["notified"][-1][0] == "Hub probe, scheduled check"
+    # The last one: its answer ends the turn as any reply does.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All green.", data={"woke": "schedule_wakeup"}))
+    assert env["spoken"][-1] == "Hub probe, scheduled check: All green."
+    assert env["notified"][-1][:2] == ("Hub probe, scheduled check", "All green.")
+    assert "own-1" not in frame._runners
+
+
+def test_a_message_sent_while_kept_open_goes_straight_in(frame, env, fake_runner, kept_now):
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    frame.reply_text.SetValue("Any news?")
+    frame.on_send()
+    assert runner.follow_ups == [("Any news?", [])]
+    assert len(fake_runner.instances) == 1  # the same process: Claude Code keeps its timer
+
+
+def test_stop_on_a_chat_kept_open_says_first_which_checks_it_ends(frame, env, fake_runner,
+                                                                  kept_now):
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    said = len(env["spoken"])
+    frame.on_stop()
+    assert runner.cancelled
+    assert env["feedback"][-1] == "Stopping ends the check Claude set for 2:00 PM too."
+    # The runner's end for a chat that was only waiting: no turn was
+    # running, so none failed (0.6.7 bld12's real run).
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True,
+                          "waits": [_two_pm().to_dict()], "held": True,
+                          "reply_message_id": "m1"}))
+    # Not said twice, but kept after the reply: "stopped waiting".
+    assert not any("won't run" in text or "failed" in text for text in env["spoken"][said:])
+    assert not any("failed" in text for text in env["feedback"])
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail) == (IDLE, "") and "own-1" not in frame._runners
+    assert frame.store.get("own-1").reply_notes == {
+        "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
+              "November 27 won't run."}
+
+
+def test_quitting_names_chats_kept_open_in_the_work_is_running_question(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    asked = []
+    monkeypatch.setattr(wx, "MessageBox",
+                        lambda text, caption, style, *a, **k: asked.append((text, style)) or wx.NO)
+    event = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
+    event.SetCanVeto(True)
+    frame._on_close(event)
+    text, style = asked[-1]
+    assert text == "1 chat is waiting for checks Claude set, which won't run if you quit. Quit anyway?"
+    assert style & wx.NO_DEFAULT and style & wx.YES_NO
+    assert event.GetVeto() and not runner.cancelled
+    # With work running too, it's added to the same question.
+    frame._runners["own-2"] = fake_runner(["claude"], "C:\\G\\Scratch", "go", lambda e: None)
+    frame._on_close(event)
+    assert asked[-1][0].startswith("Work is running in 1 Chat Place session. Quit anyway?")
+    assert asked[-1][0].endswith(" 1 chat is waiting for checks Claude set, which won't run if you quit.")
+
+
+def test_an_update_isnt_held_back_by_chats_kept_open_but_says_they_end(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    from thechatplace.updater import AVAILABLE, CheckResult
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+    asked = []
+    monkeypatch.setattr(wx, "MessageBox",
+                        lambda text, caption, style, *a, **k: asked.append((text, style)) or wx.NO)
+    run_check(frame)
+    text, style = asked[-1]
+    assert text.endswith("1 chat is waiting for checks Claude set, which won't run if you "
+                         "install it now.")
+    assert style & wx.NO_DEFAULT
+
+
+def test_installing_an_update_ends_waiting_chats_and_keeps_their_line(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    from types import SimpleNamespace
+    from thechatplace.updater import AVAILABLE, CheckResult
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    runner.parser = SimpleNamespace(reply_message_id="m1", reply_uuid="")
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+    monkeypatch.setattr(wx, "MessageBox", lambda *a, **k: wx.YES)
+    run_check(frame)
+    assert pump(lambda: frame.updates.calls == ["check", "download", "apply"])
+    assert runner.cancelled
+    assert frame.store.get("own-1").reply_notes == {
+        "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
+              "November 27 won't run."}
+
+
+def test_a_chat_that_starts_waiting_after_the_update_question_holds_it_back(frame, env,
+                                                                           fake_runner,
+                                                                           kept_now):
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    frame._update_scheduled_ok = 0            # the question named none
+    assert frame._update_blocked_by_turns()
+    frame._update_scheduled_ok = 1
+    assert not frame._update_blocked_by_turns()
+
+
+def test_a_setting_changed_while_kept_open_says_it_waits_for_the_checks(frame, env, fake_runner,
+                                                                        kept_now):
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    runner.held_for_waits = True
+    own = frame.store.get("own-1")
+    assert frame._from_next_turn(own) == (
+        "from its next turn; it's waiting for checks Claude set, and until they end, they and "
+        "what you send keep the old settings. Stop ends them")
+
+
+def test_the_limit_on_chats_kept_open_is_a_setting(frame, env):
+    from thechatplace.ui.dialogs import SettingsDialog
+    assert speech.SpeechSettings().wait_limit == 3
+    dialog = SettingsDialog(frame, speech.SpeechSettings(wait_limit=2), speech.default_options())
+    try:
+        assert dialog.wait_limit.GetValue() == 2
+        assert dialog.wait_limit.GetMax() == 20 and dialog.wait_limit.GetMin() == 0
+        dialog.wait_limit.SetValue(0)
+        assert dialog.get_settings().wait_limit == 0
+    finally:
+        dialog.Destroy()
+    path = env["tmp"] / "limit.json"
+    speech.SpeechSettings(wait_limit=3).save(path)
+    assert speech.SpeechSettings.load(path).wait_limit == 3
+    for bad in (-1, 21, True, "5", None):
+        path.write_text(json.dumps({"wait_limit": bad}), encoding="utf-8")
+        assert speech.SpeechSettings.load(path).wait_limit == 3
+    # The window's slots follow it.
+    frame.speech.wait_limit = 1
+    assert frame._wait_slots.take("a") and not frame._wait_slots.take("b")
+    frame._wait_slots.release("a")
+
+
+# -- #118: a Remote Control chat stays online between turns ----------------------------------
+
+#: When a chat online since WAITS_NOW (1:00 PM) goes offline, three hours on.
+ONLINE_UNTIL = datetime.datetime(2026, 11, 27, 16, 0).timestamp()
+ONLINE_WORDS = ("Online on Remote Control until 4:00 PM: a message sent from claude.ai or "
+                "the Claude app starts a turn.")
+
+
+def test_how_long_a_chat_stays_online_is_a_setting(frame, env):
+    from thechatplace.ui.dialogs import SettingsDialog
+    assert speech.SpeechSettings().online_hours == 3
+    dialog = SettingsDialog(frame, speech.SpeechSettings(online_hours=5), speech.default_options())
+    try:
+        assert dialog.online_hours.GetValue() == 5
+        assert dialog.online_hours.GetMax() == 24 and dialog.online_hours.GetMin() == 0
+        assert dialog.online_hours.GetName() == "Hours a Remote Control chat stays online"
+        assert dialog.wait_limit.GetName() == "Claude chats kept open at once"
+        # On one row, the limit first: Tab goes from one to the other.
+        assert dialog.wait_limit.GetContainingSizer() is dialog.online_hours.GetContainingSizer()
+        dialog.online_hours.SetValue(0)
+        assert dialog.get_settings().online_hours == 0
+    finally:
+        dialog.Destroy()
+    path = env["tmp"] / "online.json"
+    speech.SpeechSettings(online_hours=12).save(path)
+    assert speech.SpeechSettings.load(path).online_hours == 12
+    for bad in (-1, 25, True, "3", None):
+        path.write_text(json.dumps({"online_hours": bad}), encoding="utf-8")
+        assert speech.SpeechSettings.load(path).online_hours == 3
+
+
+def test_a_remote_control_turn_asks_to_stay_online_for_the_settings_hours(frame, env,
+                                                                         fake_runner):
+    _start(frame, fake_runner)
+    assert fake_runner.instances[-1].online_seconds == 0  # Remote Control off: never
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    frame.speech.remote_control = True
+    frame.reply_text.SetValue("again")
+    frame.on_send()
+    hours = fake_runner.instances[-1].online_seconds
+    assert hours() == 3 * 3600
+    # Read each time: a change counts for the chat already online.
+    frame.speech.online_hours = 0
+    assert hours() == 0
+
+
+def _info(frame, title):
+    return next(s for s in frame._snapshot.sessions if s.title == title)
+
+
+def _online(frame, runner, text="Done.", **more):
+    """The runner kept the turn open, idle, only to stay online for Remote
+    Control until 4:00 PM, and said its reply."""
+    runner.waiting_for_waits = True
+    runner.held = []
+    runner.online_until = ONLINE_UNTIL
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("waiting", text=text, data={
+        "tasks": [], "scheduled": True, "waits": [], "far": [], "online_until": ONLINE_UNTIL,
+        "reply_message_id": "m1", **more}))
+
+
+def test_a_chat_online_for_remote_control_is_idle_and_says_until_when(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    # Said as any reply, with nothing added about staying online.
+    assert env["spoken"][-1] == "Hub probe replied. Done."
+    assert env["notified"][-1][:2] == ("Hub probe answered", "Done.")
+    assert frame._runners["own-1"] is runner and frame._online_only(runner)
+    assert frame.turn_status.GetLabel() == (
+        f"Claude answered. {ONLINE_WORDS} What you send goes to Claude now.")
+    frame.on_turn_status()
+    assert env["feedback"][-1] == (
+        f"Hub probe: Claude answered. {ONLINE_WORDS} What you send here goes to Claude now too.")
+    # The row: idle, not working, and until when it's online.
+    assert frame._online_detail(runner) == "Remote Control, online until 4:00 PM"
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "Remote Control, online until 4:00 PM")
+    assert _info(frame, "Hub probe").state == IDLE
+    # Not work running: quitting and updating don't ask about it.
+    assert frame._running_turn_count() == 0 and frame._scheduled_chat_count() == 0
+    assert frame._active_owned_turn_count() == 0
+    assert frame._running_refusal("own-1", "busy") == (
+        "That chat is online for Remote Control. Stop takes it offline.")
+    # A message sent here goes straight in, to the same process.
+    frame.reply_text.SetValue("Any news?")
+    frame.on_send()
+    assert runner.follow_ups == [("Any news?", [])]
+    assert len(fake_runner.instances) == 1
+
+
+def test_a_chat_online_and_waiting_for_a_check_says_both(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    runner.online_until = ONLINE_UNTIL
+    assert not frame._online_only(runner)  # a check holds it: still Claude's work
+    assert frame._scheduled_chat_count() == 1
+    assert frame._waits_words(runner) == f"Scheduled check at 2:00 PM. {ONLINE_WORDS}"
+    assert frame._kept_open_detail(runner) == "answered, next check at 2:00 PM"
+
+
+def test_a_message_from_remote_control_is_answered_and_said_as_a_reply(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    # A message typed on claude.ai: the chat is working on it.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    assert frame._status_latest == "Hub probe: a message came in over Remote Control."
+    assert frame.turn_status.GetLabel().startswith("Claude is working")
+    assert not frame._online_only(runner)
+    # Its answer, and it stays online.
+    _online(frame, runner, text="Pong.", woke=REMOTE_WAKE)
+    assert env["spoken"][-1] == "Hub probe replied over Remote Control. Pong."
+    assert env["notified"][-1][:2] == ("Hub probe replied over Remote Control", "Pong.")
+    # When the turn ends with that answer, it's said the same way.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="Bye.", data={"woke": REMOTE_WAKE}))
+    assert env["spoken"][-1] == "Hub probe replied over Remote Control. Bye."
+    assert env["notified"][-1][:2] == ("Hub probe replied over Remote Control", "Bye.")
+    assert "own-1" not in frame._runners
+
+
+def test_turning_remote_control_off_takes_a_chat_online_offline_at_once(frame, env,
+                                                                       fake_runner, kept_now,
+                                                                       monkeypatch):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
+                        choices.index("Off for this session"))
+    frame.on_remote_control()
+    # On a thread of its own: it takes the runner's lock (#663).
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
+    # Said as it's turned off; the chat's own load may be said after it.
+    assert "Remote Control off for Hub probe. It's offline now." in env["feedback"]
+
+
+def _went_offline(frame, runner):
+    """The runner's end for a chat that was only kept open, idle."""
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True}))
+
+
+def test_stop_on_a_chat_only_online_takes_it_offline_and_nothing_failed(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    """0.6.7 bld12's real run: Stop on a chat that had answered and was only
+    online said "the turn failed. Stopped.", left its row "needs you:
+    Stopped" and counted it in the status bar's sessions that need you."""
+    from thechatplace import sound_events as se
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    frame.speech.sounds_on = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    before = frame.store.get("own-1")
+    said, notified, sounds = len(env["spoken"]), len(env["notified"]), len(env["sounds"])
+    frame.on_stop()
+    assert runner.cancelled
+    # In Remote Control off's words, without "Remote Control off": it stays
+    # on for the chat's next turn.
+    assert env["feedback"][-1] == "Hub probe is offline now."
+    assert _info(frame, "Hub probe").detail == ""
+    _went_offline(frame, runner)
+    assert "own-1" not in frame._runners
+    assert not any("failed" in text or "Stopped" in text
+                   for text in env["spoken"][said:] + env["feedback"])
+    assert frame._status_latest == "Hub probe is offline now."
+    assert len(env["notified"]) == notified
+    assert env["sounds"][sounds:] == []
+    # Left as it was: idle, not in Needs you, not unread, its last activity
+    # its reply's.
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail, own.unread) == (IDLE, "", before.unread)
+    assert own.last_activity_ms == before.last_activity_ms
+    assert own.remote_control == before.remote_control
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert (_info(frame, "Hub probe").state, _info(frame, "Hub probe").detail) == (IDLE, "")
+    assert frame._going_offline == set()
+
+
+def test_stop_as_a_message_wakes_an_online_chat_is_a_turn_stopped(frame, env, fake_runner,
+                                                                  kept_now):
+    """The chat looked only online as Stop was pressed, but a message had
+    just woken it: the runner stops a turn, so Stop says "Stopping.", never
+    "is offline now." before "the turn failed"."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    runner.wakes_at_stop = True
+    frame.on_stop()
+    assert runner.cancelled and not getattr(runner, "idle_end", False)
+    assert env["feedback"][-1] == "Stopping."
+    assert not any("offline now" in text for text in env["feedback"])
+    assert frame._going_offline == set()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."  # asked for, not failed (#915)
+
+
+def test_a_chat_woken_as_remote_control_is_turned_off_isnt_shown_idle(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    """Being taken offline hides a chat's "online until" and keeps it from
+    looking at work while its process ends. A message that wakes it at that
+    moment is a turn at work, and if that turn then waits for a check, the
+    row says so."""
+    from thechatplace.sessions import WORKING
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
+                        choices.index("Off for this session"))
+    frame.on_remote_control()
+    assert frame._going_offline == {"own-1"} and frame._leaving("own-1", runner)
+    # A message woke it first: at work, before the runner has said so.
+    runner.waiting_for_waits = False
+    assert not frame._leaving("own-1", runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy and _info(frame, "Hub probe").state == WORKING)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    assert frame._going_offline == set()
+    # Its turn sets a check, and the chat is kept open for that.
+    _kept_open(frame, runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "answered, next check at 2:00 PM")
+    # And held for a check with the mark still set (no "woke" ever came):
+    # the check is what the row says.
+    frame._going_offline.add("own-1")
+    assert not frame._leaving("own-1", runner)
+
+
+def test_quitting_leaves_a_chat_that_was_only_online_as_it_was(frame, env, fake_runner,
+                                                              kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._open = None  # read, and you've moved on
+    before = frame.store.get("own-1")
+    frame._save_turn_end_while_closing("own-1", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True}))
+    own = frame.store.get("own-1")
+    assert (own.state, own.unread, own.last_activity_ms) == (
+        IDLE, before.unread, before.last_activity_ms)
+    assert not own.unread
+
+
+def test_quitting_leaves_a_chat_waiting_for_a_check_idle_with_what_wont_run(frame, env,
+                                                                           fake_runner,
+                                                                           kept_now):
+    """The quit question says the checks "won't run if you quit". Next time
+    the chat is idle, not "needs you: Stopped", and the line after its
+    reply says which check didn't run."""
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    frame._save_turn_end_while_closing("own-1", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True,
+                          "waits": [_two_pm().to_dict()], "held": True,
+                          "reply_message_id": "m1"}))
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail) == (IDLE, "")
+    assert own.reply_notes == {
+        "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
+              "November 27 won't run."}
+
+
+def test_a_chat_that_goes_offline_by_itself_leaves_the_status_bar_alone(frame, env,
+                                                                        fake_runner, kept_now):
+    """Its time up, or its place given to a check: "<chat> finished." used
+    to replace what the status bar said of it going offline."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "offline", data={"reason": "check"}))
+    said = frame._status_latest
+    assert said.startswith("Hub probe went offline for Remote Control, to keep a check")
+    _went_offline(frame, runner)
+    assert frame._status_latest == said and "own-1" not in frame._runners
+
+
+def test_an_answer_to_another_chats_message_is_spoken_in_an_agent_conversation(
+        frame, env, fake_runner, kept_now, monkeypatch):
+    """A member of an agent conversation is quiet while the conversation
+    waits for it. A reply to a message another chat sent it is nobody's
+    there to say, so it's said as an ordinary reply."""
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    monkeypatch.setattr(frame, "_agent_quiet", lambda provider, native_id: True)
+    said = len(env["spoken"])
+    _online(frame, runner, text="Quiet one.")
+    assert env["spoken"][said:] == []  # the conversation's to say
+    _online(frame, runner, text="It is.", peer="Review chat")
+    assert env["spoken"][-1] == "Hub probe replied. It is."
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All green.", data={"peer": "Review chat"}))
+    assert env["spoken"][-1] == "Hub probe replied. All green."
+
+
+def test_stop_during_a_turn_in_a_chat_on_remote_control_is_still_stopped(frame, env,
+                                                                        fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    frame.on_stop()
+    assert env["feedback"][-1] == "Stopping."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    saved = frame.store.get("own-1")
+    assert (saved.state, saved.detail) == (IDLE, "stopped") and runner.cancelled
+
+
+def test_a_chat_whose_time_online_is_up_isnt_left_unread_or_moved(frame, env, fake_runner,
+                                                                  kept_now):
+    """Nothing happened in it: no "new reply" for a chat you've read, and
+    its last activity is still its reply's."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._open = None  # reading another chat by the time it goes offline
+    before = frame.store.get("own-1")
+    assert not before.unread
+    _went_offline(frame, runner)
+    own = frame.store.get("own-1")
+    assert not own.unread and own.last_activity_ms == before.last_activity_ms
+    assert own.state == IDLE
+
+
+def test_turning_remote_control_off_rewrites_the_chats_row_once(frame, env, fake_runner,
+                                                                kept_now, monkeypatch):
+    """0.6.7 bld12's real run: the row was written twice, first without
+    "Remote Control" at its end but still "online until 8:37 AM", then
+    again at the turn's end, and a screen reader read both."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "Remote Control, online until 4:00 PM")
+
+    def row():
+        return next(frame.session_list.GetString(i)
+                    for i in range(frame.session_list.GetCount())
+                    if frame.session_list.GetString(i).startswith("Hub probe"))
+    assert pump(lambda: "online until 4:00 PM" in row())
+    written = []
+    lb = frame.session_list
+    set_string, set_all = lb.SetString, lb.Set
+
+    def write_one(index, text):
+        if text.startswith("Hub probe"):
+            written.append(text)
+        set_string(index, text)
+
+    def write_all(lines):
+        written.extend(t for t in lines if t.startswith("Hub probe"))
+        set_all(lines)
+    # The list control writes a row with SetString, every row with Set (#876).
+    monkeypatch.setattr(lb, "SetString", write_one)
+    monkeypatch.setattr(lb, "Set", write_all)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    select(frame, "Hub probe")
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
+                        choices.index("Off for this session"))
+    frame.on_remote_control()
+    assert "Remote Control off for Hub probe. It's offline now." in env["feedback"]
+    # Written at once as it stays: no "online until", no "Remote Control".
+    assert len(written) == 1 and "online until" not in written[0]
+    assert "Remote Control" not in written[0]
+    # A refresh while its process is still ending leaves it idle: not
+    # online again, and not working.
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert (_info(frame, "Hub probe").state, _info(frame, "Hub probe").detail) == (IDLE, "")
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
+    _went_offline(frame, runner)
+    assert pump(lambda: not frame._snapshot_busy and "own-1" not in frame._runners)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert len(written) == 1 and row() == written[0]
+
+
+def test_a_message_from_another_chat_starts_a_turn_and_is_said_as_one(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    """0.6.7 bld12's real run: another chat's message to a chat that was
+    only online was announced as "replied over Remote Control"."""
+    from thechatplace import sound_events as se
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    frame.speech.sounds_on = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    said = len(env["spoken"])
+    # Loaded: the messages list says the message as it arrives there, so
+    # here it's only the status bar's.
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="Is the build green?", data={"sender": "Review chat"}))
+    assert frame._status_latest == "Hub probe: message from Review chat."
+    assert env["spoken"][said:] == []
+    # Its reply is a reply like any other, not one "over Remote Control".
+    _online(frame, runner, text="It is.")
+    assert env["spoken"][-1] == "Hub probe replied. It is."
+    assert env["notified"][-1][:2] == ("Hub probe answered", "It is.")
+    # Not loaded: said here, as a message from another chat is, with its sound.
+    frame._open = None
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    sounds = len(env["sounds"])
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="And the tests?", data={"sender": "Review chat"}))
+    assert env["spoken"][-1] == "Hub probe: message from Review chat. And the tests?"
+    assert env["sounds"][sounds:] == [se.PEER]
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="Who is this?", data={"sender": ""}))
+    assert env["spoken"][-1] == "Hub probe: message from another session. Who is this?"
+
+
+def test_the_session_count_agrees_in_number():
+    assert announce.session_counts(1, 0, 0) == "1 session: 0 need you, 0 working."
+    assert announce.session_counts(0, 0, 0) == "0 sessions: 0 need you, 0 working."
+    assert announce.session_counts(12, 1, 1) == "12 sessions: 1 needs you, 1 working."
+    assert announce.session_counts(2, 2, 3) == "2 sessions: 2 need you, 3 working."
+    assert announce.counted(1, "session file") == "1 session file"
+    assert announce.counted(3, "chat") == "3 chats"
+
+
+def test_settings_turning_remote_control_off_takes_chats_offline(frame, env, fake_runner,
+                                                                 kept_now, monkeypatch):
+    from thechatplace.ui import main_frame
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+
+    class Dialog:
+        def __init__(self, *a, **k):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def get_settings(self):
+            return dataclasses.replace(frame.speech, remote_control=False)
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(main_frame, "SettingsDialog", Dialog)
+    monkeypatch.setattr(speech.SpeechSettings, "save", lambda self, path=None: None)
+    frame.on_settings()
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
+    # Still on: its time is counted again from Settings' hours instead.
+    runner.online_until = ONLINE_UNTIL
+    monkeypatch.setattr(Dialog, "get_settings",
+                        lambda self: dataclasses.replace(frame.speech, remote_control=True,
+                                                         online_hours=1))
+    frame.on_settings()
+    assert pump(lambda: getattr(runner, "refreshed", 0) == 1)
+    assert getattr(runner, "went_offline", 0) == 1
+
+
+def test_what_a_chat_online_for_remote_control_says_elsewhere(frame, env, fake_runner,
+                                                              kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    own = frame.store.get("own-1")
+    assert frame._running_turn_note(own) == (
+        "; it's online for Remote Control, and until it goes offline, what you or claude.ai "
+        "send keeps the old settings. Stop takes it offline")
+    # Turn Status with no chat loaded lists it apart from work and checks.
+    frame._open = None
+    frame.on_turn_status()
+    assert "Online for Remote Control: Hub probe, online until 4:00 PM." in env["feedback"][-1]
+    assert "Waiting for checks" not in env["feedback"][-1]
+    assert "Working:" not in env["feedback"][-1]
+
+
+def test_a_chat_that_gave_its_place_to_a_check_says_so(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("offline",
+                                                                  data={"reason": "check"}))
+    assert frame._status_latest == ("Hub probe went offline for Remote Control, to keep a "
+                                    "check Claude set in another chat.")
+
+
+@msaa
+def test_the_remote_control_list_is_named_for_what_it_is_not_its_prompt(frame):
+    # A prompt that explains (#118 acceptance): on Windows the list took all of
+    # it as its name, and JAWS read it twice. The list is "Remote Control"; the
+    # prompt stays the dialog's text. Without a list name, as before.
+    from thechatplace.ui.dialogs import single_choice_dialog
+    prompt = ("PR 118 was started in a terminal, which The Chat Place doesn't change; to "
+              "reach it from claude.ai as it is, type /remote-control in that terminal. Or here:")
+    dialog = single_choice_dialog(frame, prompt, "Remote Control", ["Continue it here"],
+                                  list_name="Remote Control")
+    plain = single_choice_dialog(frame, "Choose a mode:", "Change Permission Mode", ["A"])
+    try:
+        [listbox] = [c for c in dialog.GetChildren() if isinstance(c, wx.ListBox)]
+        assert listbox.GetAccessible().GetName(0) == (wx.ACC_OK, "Remote Control")
+        assert listbox.GetAccessible().GetName(1)[1] in ("", "Continue it here")
+        # wx may split the prompt into a text control per line.
+        said = " ".join(c.GetLabel() for c in dialog.GetChildren()
+                        if isinstance(c, wx.StaticText))
+        assert "/remote-control" in said
+        [other] = [c for c in plain.GetChildren() if isinstance(c, wx.ListBox)]
+        assert other.GetAccessible().GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")
+    finally:
+        dialog.Destroy()
+        plain.Destroy()
+
+
+@msaa
+def test_a_number_box_reports_a_change_only_when_its_number_changes(frame, monkeypatch):
+    # wx set a number box's value again each time focus left it, and its
+    # up-down reported a value change a native one doesn't: JAWS said a lone
+    # "0" (#118 acceptance). Nothing to put right: wx's handler doesn't run.
+    # Something to put right, or a typed number not yet reported: it does.
+    from thechatplace.ui.a11y import set_accessible_name
+    told = []
+    real = platform_paths.spin_edit_lost_focus
+    monkeypatch.setattr(platform_paths, "spin_edit_lost_focus",
+                        lambda hwnd, gained=0: told.append(hwnd) or real(hwnd, gained))
+    spin = wx.SpinCtrl(frame, min=0, max=20, initial=3)
+    try:
+        set_accessible_name(spin, "Claude chats kept open at once")
+
+        def leave() -> bool:
+            event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, spin.GetId())
+            event.SetEventObject(spin)
+            spin.GetEventHandler().ProcessEvent(event)
+            return event.GetSkipped()
+        assert not leave()                      # unchanged: nothing set again
+        # ...but its edit box still hears it lost focus, so it stops drawing
+        # its selection (bld08 left every box it passed through highlighted).
+        assert told == [spin.GetHandle()]
+        spin.SetValue("99")                      # typed past the end
+        assert leave()                           # wx puts it right, as before
+        assert len(told) == 1                    # and wx tells the edit box itself
+        set_accessible_name(spin, "Claude chats kept open at once")  # set up once only
+        spin.SetValue(7)                         # set from code, never reported
+        assert leave()                           # ...so wx's handler runs once
+        arrive = wx.FocusEvent(wx.wxEVT_SET_FOCUS, spin.GetId())
+        arrive.SetEventObject(spin)
+        spin.SetValue(9)                         # set from code, then focus arrives
+        spin.GetEventHandler().ProcessEvent(arrive)
+        assert not leave()                       # known on arrival: nothing set again
+    finally:
+        spin.Destroy()
+
+
+def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame.on_stop()
+    assert runner.cancelled
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Stopped.", is_error=True, data={"reply_message_id": "m1"}))
+    assert "won't run" not in env["spoken"][-1]
+    assert frame.store.get("own-1").reply_notes == {}
+
+
 def test_send_now_on_a_queued_message_while_waiting_sends_it_without_stopping(frame, env,
                                                                           fake_runner):
     runner = _start(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("second")
     frame.on_send()
     runner.waiting_on_background = True
@@ -10198,7 +13946,7 @@ def test_send_now_on_a_queued_message_while_waiting_sends_it_without_stopping(fr
 def _chooser(monkeypatch, frame, pick):
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((title, prompt, choices, selection))
         if pick is None:
             return None
@@ -10363,7 +14111,7 @@ def test_a_new_id_while_the_list_is_open_still_saves_the_change(frame, env, fake
     frame.reply_text.SetValue("go")
     frame.on_send()
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         frame._on_turn_event({"id": "own-1"}, "Hub probe",
                              TurnEvent("started", session_id="own-9"))
         return [c.split(" (now)")[0] for c in choices].index("Low")
@@ -10722,7 +14470,7 @@ def test_find_in_all_sessions_with_no_match_says_so_without_a_dialog(frame, env,
 def test_find_in_all_sessions_searches_only_the_listed_view(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("needle in a desktop session")])
     add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("needle in my own")])
-    frame._set_session_filter("Hub probe")  # only that one listed
+    frame._set_session_search("Hub probe")  # only that one listed
     seen = _find_all(frame, monkeypatch, "needle")
     assert [row.split(",")[0] for row in seen["rows"]] == ["Hub probe"]
 
@@ -10800,9 +14548,9 @@ def test_results_wait_while_a_dialog_is_up_and_go_stale(frame, env, monkeypatch)
     assert opened == [] and len(asked) == 1
 
 
-def test_changing_the_view_drops_waiting_results(frame, env):
+def test_changing_the_filter_drops_waiting_results(frame, env):
     frame._find_all_waiting = (0.0, object())
-    frame.on_view("all")
+    show_view(frame, "needs")
     assert frame._find_all_waiting is None
 
 
@@ -10897,23 +14645,84 @@ def test_a_wrapping_label_wraps_to_its_width_and_keeps_its_text(frame):
         dialog.Destroy()
 
 
-def test_remote_control_wraps_but_says_all_it_says(frame):
+def _settings_page_room(dialog) -> wx.Size:
+    """The room a Settings tab has. Measured from the page itself where wx
+    has sized it (Windows, a Mac), so a wrong reckoning of the tab strip in
+    the dialog's own code would show (#939's review); GTK sizes a page only
+    once the dialog shows, so there it's the tabs less their strip."""
+    dialog.Layout()
+    size = dialog.book.GetCurrentPage().GetSize()
+    if sys.platform in ("win32", "darwin"):
+        assert size.width > 50 and size.height > 50, size  # the page, never the code's sums
+        return size
+    if size.width > 50 and size.height > 50:
+        return size
+    return wx.Size(dialog.book.GetSize().width - dialog._frame.width,
+                   dialog.book.GetSize().height - dialog._frame.height)
+
+
+def test_a_long_setting_wraps_but_says_all_it_says(frame):
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        dialog.Layout()
-        label = dialog.remote_control.GetLabel()
+        box = dialog.task_list
+        label = box.GetLabel()
         # Several lines, so it fits; the same words, so it's read the same.
         assert label.count("\n") >= 1
         assert " ".join(label.split()) == (
-            "T&urn on Remote Control for The Chat Place's sessions, so you can reach them "
-            "from claude.ai and other devices. Their conversations are copied to claude.ai "
-            "and kept there. (Session, Remote Control changes one session.)")
-        box = dialog.remote_control
-        assert box.GetBestSize().width <= box.GetSize().width + 1
-        assert box.GetRect().GetRight() <= dialog.GetClientSize().width
+            "Let Claude &keep a task list in The Chat Place's sessions, as it does in the "
+            "desktop app, so Tools, Tasks shows how far along it is (from the next turn)")
+        # It fits in its tab: the tabs' width less their own frame (the page
+        # itself isn't sized until the dialog shows, on GTK).
+        dialog.show_page(3)
+        page_width = _settings_page_room(dialog).width
+        assert box.GetBestSize().width + 10 <= page_width
+        # Wrapped to the tab's width, not short of it: the dialog widens
+        # for its widest tab after the labels are first wrapped (#939).
+        slack = (dialog._glyph + 20 + wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, dialog)
+                 + dialog.GetTextExtent("conversations claude.ai").width)
+        assert box.GetBestSize().width + 10 >= page_width - slack
     finally:
         dialog.Destroy()
+
+
+def test_remote_controls_name_is_its_label_and_what_it_means_is_beside_it(frame):
+    """#974: the explanation was in the check box's name, read on every visit."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert " ".join(dialog.remote_control.GetLabel().split()) == (
+            "&Turn on Remote Control for The Chat Place's sessions")
+        about = dialog.about_remote_control
+        assert about.GetName() == "About Remote Control" and not about.IsEditable()
+        # Its first line is read on arrival: whole, and what matters most.
+        assert about.GetValue().splitlines()[0] == (
+            "Each chat's conversation is copied to claude.ai and kept there.")
+        # Tab goes to it from the check box.
+        children = [c for c in about.GetParent().GetChildren() if c.AcceptsFocus()]
+        assert children.index(about) == children.index(dialog.remote_control) + 1
+    finally:
+        dialog.Destroy()
+
+
+def test_the_reply_boxs_label_and_name_are_the_same_words(frame):
+    """#980: Windows gives the label as the box's name too, and JAWS read both."""
+    assert frame.reply_label.GetLabelText() == frame.reply_text.GetName() == "Your message"
+    frame._name_reply_box(True)
+    assert (frame.reply_label.GetLabelText() == frame.reply_text.GetName()
+            == "Your message, API credits")
+    frame._name_reply_box(False)
+    assert frame.reply_label.GetLabel() == "&Your message"
+
+
+def _described(button) -> str:
+    """What a screen reader reads of ``button`` after its name."""
+    from thechatplace.ui import gtk_a11y, mac_a11y
+    if sys.platform == "win32":
+        return button.GetAccessible().GetDescription(0)[1]
+    if sys.platform == "darwin":
+        return mac_a11y.get_help(button)
+    return gtk_a11y.get_description(button)
 
 
 def test_usage_is_wide_enough_for_its_longest_line(frame):
@@ -10935,11 +14744,12 @@ def test_settings_is_no_taller_than_its_controls(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
         dialog.Layout()
-        # There is no empty band above the buttons. A shorter body scrolls
-        # when the current display cannot fit all settings (#231, #438).
-        body = dialog._body
-        spare = body.GetClientSize().height - body.GetSizer().GetMinSize().height
-        assert spare <= 2
+        # There is no empty band above the buttons: the tabs are as tall as
+        # the tallest tab needs. A shorter one scrolls when the current
+        # display cannot fit it (#231, #438).
+        room = _settings_page_room(dialog).height
+        tallest = max(page.GetSizer().GetMinSize().height for page in dialog.pages.values())
+        assert 0 <= room - tallest <= 2
     finally:
         dialog.Destroy()
 
@@ -11214,12 +15024,11 @@ def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, mon
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
     assert env["feedback"] == [said, said]
     _key_up(frame, frame.chat_list)
-    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's,
-    # Alt+Shift+Y and Ctrl+Alt+Y (AltGr).
+    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's, and
+    # Ctrl+Alt+Y (AltGr). (Alt+Shift+Y is Alt+Y on Windows: test_window_keys.py.)
     env["feedback"].clear()
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, alt=True)
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, shift=True)
-    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, shift=True)
     _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, ctrl=True)
     assert said not in env["feedback"]
     # Not from the session list, whose row may be another chat.
@@ -11479,7 +15288,7 @@ def test_properties_dialog_is_named_for_screen_readers(frame):
 
 
 @pytest.mark.parametrize("handler", ["on_send", "on_stop", "on_continue_here",
-    "on_remote_control", "on_other_machines", "on_usage", "on_changes", "on_copy_session_link",
+    "on_remote_control", "on_usage", "on_changes", "on_copy_session_link",
     "on_delete_permanently", "on_attach_files", "on_insert_command", "on_turn_status",
     "remove_queued", "send_queued_now", "edit_queued", "on_steer", "steer_queued"])
 def test_codex_commands_never_reach_claude_with_colliding_id(frame, monkeypatch, handler):
@@ -11511,6 +15320,9 @@ def test_codex_commands_never_reach_claude_with_colliding_id(frame, monkeypatch,
         # Codex supports this read-only command now, but this fixture hasn't
         # loaded a chat. It still must not reach the colliding Claude runner.
         assert calls == ["The messages are still loading."]
+    elif handler in ('on_stop', 'on_turn_status'):
+        # Codex chats have both, but not one Codex can't run now.
+        assert calls == [f"{owned.title}: Codex isn't available here now, so this chat is read-only."]
     else:
         assert len(calls) == 1 and "isn't available for Codex" in calls[0]
     assert frame.store.get(owned.cli_session_id).title == owned.title
@@ -11575,7 +15387,7 @@ def test_codex_history_uses_read_only_panel_and_own_provider_metadata(frame, mon
     assert not frame.continue_btn.IsShown() and not frame.reply_claude_btn.IsShown()
     assert not frame.send_btn.IsEnabled() and not frame.stop_btn.IsEnabled()
     assert not frame.reply_text.GetValue()
-    assert "read-only" in frame.messages_label.GetLabelText()
+    assert "read-only" in messages_state(frame)
     assert frame._prompt_refused()
     assert frame.store.get(claude.cli_session_id).unread == original_unread
 
@@ -11696,6 +15508,10 @@ def test_opt_in_startup_lists_and_opens_synthetic_codex_history(env, monkeypatch
             assert method == "thread/items/list"
             return {"data": [{"turnId": "turn", "item": thread["turns"][0]["items"][0]}]}
 
+    # Imported first: codex_api subclasses CodexProvider when it's first
+    # imported, and the window imports it as it starts. Run on its own, this
+    # test made it subclass the stand-in below and fail.
+    from thechatplace.providers import codex_api  # noqa: F401
     monkeypatch.setattr(codex, "CodexProvider", lambda **kwargs: real_provider(Connection()))
     monkeypatch.setattr(platform_paths, "find_codex", lambda: "synthetic-codex" if installed else None)
     effective = installed and enabled is not False
@@ -11710,12 +15526,12 @@ def test_opt_in_startup_lists_and_opens_synthetic_codex_history(env, monkeypatch
         if effective:
             assert "Codex" in window.session_list.GetString(window._list_keys.index("codex:synthetic"))
             window.speech.session_fields = ["title", "provider", "status"]
-            window.on_view("provider:codex")
+            show_view(window, "provider:codex")
             assert window._list_keys == ["codex:synthetic"]
             assert ", Codex," in window.session_list.GetString(0)
-            window.on_view("provider:claude")
+            show_view(window, "provider:claude")
             assert window._list_keys == ["local_a"]
-            window.on_view("provider:codex")
+            show_view(window, "provider:codex")
             window.open_session(foreign[0])
             assert pump(lambda: window._chat_loaded and not window._reader_busy)
             assert window.chat_list.GetString(0).startswith("Codex:")
@@ -11733,10 +15549,11 @@ def test_codex_messages_name_preserves_read_only_and_known_status(frame, state, 
     frame._open = dataclasses.replace(info, provider='codex', state=state,
                                      detail='', title='Codex reading', key='codex:fixture')
     frame._update_messages_label()
-    label = frame.messages_label.GetLabelText()
-    assert 'read-only' in label and 'Codex reading' in label
-    assert ('status unavailable' in label) is False
-    assert ('idle' in label) is heard
+    assert frame.messages_label.GetLabelText() == 'Messages in Codex reading:'
+    state = messages_state(frame)
+    assert 'read-only' in state
+    assert ('status unavailable' in state) is False
+    assert ('idle' in state) is heard
 
 
 def test_codex_read_failure_is_plain_and_hides_private_backend_error(frame):
@@ -11854,6 +15671,8 @@ def test_codex_kept_approval_button_names_its_scope_and_has_safe_default(frame, 
     dialog = CodexPermissionDialog(frame, 'Owned', request, chat_rule=candidate(request, str(tmp_path)))
     try:
         assert dialog.chat_rule_button is not None
+        assert dialog.chat_rule_button.GetLabelText() == 'Allow for This Chat'
+        assert _described(dialog.chat_rule_button).startswith('Run git commit with supported')
         assert 'git commit' in dialog.chat_rule_button.GetToolTipText()
         assert 'outside the sandbox' in dialog.request_text.GetValue()
         assert SAVED_RULE_NOTE not in dialog.request_text.GetValue()
@@ -11874,7 +15693,14 @@ def test_opening_chat_selects_latest_reply_before_permission_notices(frame, monk
                ChatMessage(QUEUED, 'Queued prompt', key='queued:prompt')]
     frame._chat_messages = visible[:1]
     monkeypatch.setattr(frame, '_visible_messages', lambda: visible)
-    frame._rebuild_chat_list(focus_newest=old_key is None, keep_key=old_key)
+    if old_key is not None:  # you're on one that isn't there now
+        was = ChatMessage(ASSISTANT, 'Gone', key=old_key)
+        frame._chat_messages = [was]
+        monkeypatch.setattr(frame, '_visible_messages', lambda: [was])
+        frame._rebuild_chat_list(focus_newest=True)
+        frame._chat_messages = visible[:1]
+        monkeypatch.setattr(frame, '_visible_messages', lambda: visible)
+    frame._rebuild_chat_list(focus_newest=old_key is None)
     assert frame._chat_keys[frame.chat_list.GetSelection()] == 'reply'
 
 
@@ -12117,7 +15943,7 @@ def test_stop_of_an_active_codex_turn_with_a_problem_does_not_attempt_reopen(fra
         reopened = []
         monkeypatch.setattr(runtime, '_reopen', lambda record: reopened.append(record))  # reopen and recover
         frame._stop_codex_owned(record.to_info())
-        assert pump(lambda: any('Stop requested' in text for text in env['feedback']))
+        assert pump(lambda: 'Stopping.' in env['feedback'])  # as every chat's Stop (#915)
         assert any(method == 'turn/interrupt' for method, _ in connection.calls)
         assert reopened == []
         assert not runtime.ready(record)
@@ -12349,7 +16175,12 @@ def test_external_codex_rename_and_desktop_shortcut_never_claim_claude_ownership
     class Rename:
         def __init__(self, parent, prompt, caption, title):
             prompts.append(prompt)
+        def GetChildren(self):
+            return []
         def SetMaxLength(self, length):
+            pass
+
+        def Bind(self, *_args, **_kwargs):
             pass
         def ShowModal(self):
             return wx.ID_CANCEL
@@ -12391,7 +16222,7 @@ def test_codex_model_picker_keeps_defaults_and_restores_provider_choices(frame):
         assert dialog.values()[-1] == '' and dialog.effort() == ''
         assert not dialog.effort_choice.IsEnabled()  # no effort detached from a model
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)
         assert dialog.values()[-1] == 'synthetic-one' and dialog.effort() == 'future-effort'
         dialog.provider_choice.SetSelection(0)
@@ -12401,7 +16232,7 @@ def test_codex_model_picker_keeps_defaults_and_restores_provider_choices(frame):
         dialog._on_provider()
         assert dialog.values()[-1] == 'synthetic-one' and dialog.effort() == 'future-effort'
         dialog.model.SetSelection(2)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert dialog.effort() == '' and list(dialog.effort_choice.GetStrings()) == ["Codex's default", 'High']
         dialog.provider_choice.SetSelection(0)
         dialog._on_provider()
@@ -12514,10 +16345,11 @@ def test_store_validation_failure_is_reported_without_escaping_event_handler(fra
     assert any('synthetic duplicate session identity' in line for line in env['spoken'])
 
 
-def test_codex_usage_reads_on_worker_and_uses_existing_dialog(frame, monkeypatch):
+@pytest.mark.parametrize('provider', ['codex', 'muse'])  # Muse Code too (#701)
+def test_codex_usage_reads_on_worker_and_uses_existing_dialog(frame, monkeypatch, provider):
     from types import SimpleNamespace
     from thechatplace.ui import main_frame
-    info = dataclasses.replace(frame._snapshot.sessions[0], provider='codex')
+    info = dataclasses.replace(frame._snapshot.sessions[0], provider=provider)
     frame._open = info
     monkeypatch.setattr(frame, '_require_capability', lambda *args: True)
     threads, shown = [], []
@@ -12621,7 +16453,7 @@ def test_codex_permission_command_saves_then_confirms_or_restores_old_grant(fram
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(connection, runtime=service)])
     info = record.to_info()
     monkeypatch.setattr(frame, '_selected_session', lambda: info)
-    monkeypatch.setattr(frame, '_change_setting', lambda *args: ('workspace-write', 'on-request'))
+    monkeypatch.setattr(frame, '_change_setting', lambda *args, **_kwargs: ('workspace-write', 'on-request'))
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *args, **kwargs: None)
     if failed_save:
         monkeypatch.setattr(frame.store, 'save', lambda: (_ for _ in ()).throw(OSError('synthetic failed save')))
@@ -12704,7 +16536,9 @@ def test_foreign_rename_names_provider_in_dialog_and_feedback(frame, monkeypatch
     prompts = []
     class Entry:
         def __init__(self, parent, prompt, title, value): prompts.append(prompt)
+        def GetChildren(self): return []
         def SetMaxLength(self, size): pass
+        def Bind(self, *_args, **_kwargs): pass
         def ShowModal(self): return wx.ID_CANCEL
         def Destroy(self): pass
     monkeypatch.setattr(main_frame.wx, "TextEntryDialog", Entry)
@@ -13059,6 +16893,125 @@ def test_lists_kinds_are_a_list_with_counts_and_every_kind_is_built(frame):
         dialog.Destroy()
 
 
+def _lists_with_two_of_each(frame):
+    from thechatplace import lists
+    from thechatplace.ui.dialogs import ListsDialog
+    said = []
+
+    def build(tab, scope):
+        return [lists.ListItem(row=f"{tab} {name}", detail=f"{tab} {name} detail", copy_text=tab,
+                               copy_what=f"the {tab}") for name in ("alpha", "beta")]
+    return ListsDialog(frame, "Synthetic", build, lambda text: True, said.append,
+                       category=lists.CODE, scope=lists.SCOPE_CHAT), said
+
+
+def _after_the_pause(page):
+    """The wait after the last letter is over (dialogs.NO_MATCH_SAY_MS)."""
+    timer = page._no_match_timer
+    assert timer is not None and timer.IsRunning()
+    timer.Stop()
+    timer.Notify()
+
+
+def test_lists_says_once_when_the_filter_finds_nothing(frame):
+    """0.6.7 bld12's acceptance test: a filter word that matched nothing
+    changed the list to "No code blocks match.", but nothing was said while
+    you typed. Said once after a pause in the typing, not again while the
+    list stays empty, and nothing when matches come back."""
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("alp")
+        assert list(page.list.GetStrings()) == ["code alpha"]
+        assert page._no_match_timer is None and said == []
+        page.filter.SetValue("alpz")
+        # The list and its label are what they were before this change.
+        assert list(page.list.GetStrings()) == ["No code blocks match."]
+        assert page.list_label.GetLabel() == "&List: Code Blocks (0 of 2):"
+        assert said == []  # not over the letter just typed
+        first = page._no_match_timer
+        page.filter.SetValue("alpzz")  # still typing: the pause starts again
+        assert not first.IsRunning() and page._no_match_timer is not first
+        _after_the_pause(page)
+        assert said == ["No code blocks match."]
+        page.filter.SetValue("alpzzz")  # still nothing: not said again
+        page.filter.SetValue("alpzzzz")
+        assert page._no_match_timer is None and said == ["No code blocks match."]
+        page.filter.SetValue("alp")  # matches again: nothing said
+        assert said == ["No code blocks match."]
+        page.filter.SetValue("alpq")  # and none again: said again, once
+        _after_the_pause(page)
+        assert said == ["No code blocks match."] * 2
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_nothing_if_matches_come_back_before_the_pause_ends(frame):
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("q")
+        waiting = page._no_match_timer
+        assert waiting.IsRunning()
+        page.filter.SetValue("")  # a slip, taken back at once
+        assert not waiting.IsRunning() and page._no_match_timer is None
+        waiting.Notify()  # even if it had already been on its way
+        assert said == []
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_it_for_every_kind_in_that_kinds_words(frame):
+    from thechatplace import lists
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        for index, page in enumerate(dialog.pages):
+            dialog._show_kind(index)
+            page.filter.SetValue("zzzz")
+            _after_the_pause(page)
+            assert said[-1] == f"No {lists.NOUNS[page.category]} match."
+            assert said[-1] == page.list.GetString(0)  # the list's own line
+        assert len(said) == len(lists.CATEGORY_IDS) == len(set(said))
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_nothing_for_a_kind_you_left_or_one_with_nothing_in_it(frame):
+    from thechatplace import lists
+    from thechatplace.ui.dialogs import ListsDialog
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("zzzz")
+        dialog._show_kind(1)  # on to Links before the pause ended
+        _after_the_pause(page)
+        assert said == []
+    finally:
+        dialog.Destroy()
+    empty = ListsDialog(frame, "Synthetic", lambda tab, scope: [], lambda text: True, said.append,
+                        category=lists.CODE, scope=lists.SCOPE_CHAT)
+    try:
+        page = empty.current()
+        page.filter.SetValue("zzzz")
+        # Its line says there are none in this chat, which isn't news.
+        assert list(page.list.GetStrings()) == ["No code blocks in this chat."]
+        assert page._no_match_timer is None and said == []
+    finally:
+        empty.Destroy()
+
+
+def test_lists_closed_before_the_pause_ends_says_nothing(frame):
+    dialog, said = _lists_with_two_of_each(frame)
+    page = dialog.current()
+    page.filter.SetValue("zzzz")
+    waiting = page._no_match_timer
+    assert waiting.IsRunning()
+    dialog.Destroy()
+    assert not waiting.IsRunning() and page._no_match_timer is None
+    pump(lambda: True)
+    assert said == []
+
+
 def test_lists_keys_change_kind_and_stay_on_the_list(frame):
     dialog, _built, focused = _lists_for_test(frame)
     dialog.platform = "win32"
@@ -13244,9 +17197,11 @@ def test_codex_settings_show_effective_state_and_preserve_automatic(frame, monke
         assert dialog.codex_enabled.GetValue() is (installed and choice is not False)
         assert dialog.get_settings().codex_enabled is choice
         label = " ".join(dialog.codex_enabled.GetLabelText().split())
-        assert ("Codex isn't installed on this computer" in label) is (not installed)
+        assert label == "Include Codex chats (restart required)"
+        assert (dialog.codex_install is None) is installed
         if not installed:
-            assert "install the Codex app or CLI, then restart" in label
+            assert "Install the Codex app or CLI, then restart" in " ".join(
+                dialog.codex_install.GetValue().split())
         dialog.codex_enabled.SetValue(not dialog.codex_enabled.GetValue())
         assert dialog.get_settings().codex_enabled is (not (installed and choice is not False))
     finally:
@@ -13316,6 +17271,18 @@ def test_turn_status_without_a_task_list_is_unchanged(frame, env):
     _tasks_session(frame, env, [user_text("hello")])
     frame.on_turn_status()
     assert env["feedback"][-1] == "No turns are running."
+
+
+def test_turn_status_says_how_long_the_last_turn_took(frame, env):
+    """Only with nothing running in the chat (#1014)."""
+    _tasks_session(frame, env, [user_text("hello")])
+    frame._reader.transcript.turn_ms = 8_100_000
+    frame.on_turn_status()
+    assert env["feedback"][-1] == ("No turns are running. Quiet one: The last turn took "
+                                   "2 hours 15 minutes.")
+    frame._open = dataclasses.replace(frame._open, state="working")
+    frame.on_turn_status()
+    assert "took" not in env["feedback"][-1]
 
 
 def test_a_task_marked_done_is_announced_once(frame, env):
@@ -13449,17 +17416,19 @@ def test_settings_scroll_on_a_short_screen_and_keep_ok_and_cancel_whole(frame, m
     instead, with the buttons their full size below them."""
     from thechatplace.ui import dialogs
     from thechatplace.ui.dialogs import SettingsDialog
-    monkeypatch.setattr(dialogs, "screen_area", lambda window: wx.Rect(0, 0, 1920, 400))
+    monkeypatch.setattr(dialogs, "screen_area", lambda window: wx.Rect(0, 0, 1920, 320))
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        assert dialog.GetSize().height <= 400
+        assert dialog.GetSize().height <= 320
         client = dialog.GetClientSize().height
         for button in (dialog.FindWindowById(wx.ID_OK), dialog.FindWindowById(wx.ID_CANCEL)):
             assert button.GetSize().height >= button.GetBestSize().height
             assert button.GetPosition().y + button.GetSize().height <= client
-        body = dialog._body
-        assert body.GetVirtualSize().height > body.GetClientSize().height  # it scrolls
-        assert dialog.task_list.GetParent() is body
+        room = _settings_page_room(dialog).height
+        tallest = max(dialog.pages.values(), key=lambda page: page.GetSizer().GetMinSize().height)
+        assert tallest.GetSizer().GetMinSize().height > room  # it scrolls
+        assert tallest.GetScrollPixelsPerUnit()[1] > 0
+        assert dialog.task_list.GetParent() is dialog.pages["claude"]
     finally:
         dialog.Destroy()
 
@@ -13470,8 +17439,9 @@ def test_settings_that_fit_dont_scroll(frame, monkeypatch):
     monkeypatch.setattr(dialogs, 'screen_area', lambda window: wx.Rect(0, 0, 1920, 1200))
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        body = dialog._body
-        assert body.GetVirtualSize().height <= body.GetClientSize().height
+        room = _settings_page_room(dialog).height
+        for key, page in dialog.pages.items():
+            assert page.GetSizer().GetMinSize().height <= room, key
     finally:
         dialog.Destroy()
 
@@ -13853,6 +17823,82 @@ def test_agent_conversation_is_one_row_and_its_members_leave_the_list(frame, env
     assert any(t.startswith("Claude 1: Built it.") for t in texts)
 
 
+def test_deleting_an_agent_conversation_takes_its_row_before_the_focus_comes(frame, env,
+                                                                             monkeypatch):
+    """The list was focused with the row still there, so the conversation
+    that had gone was read (#954's review)."""
+    from thechatplace.ui import agent_chats
+    conversation = _agent_conversation(frame, env)
+    monkeypatch.setattr(agent_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    at_focus = []
+    monkeypatch.setattr(frame.session_list, "SetFocus", lambda: at_focus.append(
+        (conversation.key in frame._list_keys, frame.session_rows.focused_key)))
+    frame.on_delete_permanently()
+    assert len(at_focus) == 1
+    listed, on = at_focus[0]
+    assert not listed and on is not None and on != conversation.key
+    settle(frame)
+    assert frame._open is None and conversation.key not in frame._list_keys
+    assert any(r.startswith("Builder") for r in frame.session_list.GetStrings())
+
+
+def test_deleting_an_agent_conversation_from_the_list_is_one_update(frame, env, monkeypatch):
+    """Its row out and its members' in at once, sorted, on the neighbour: one
+    report. The members came in at the next read, and NVDA read the chat that
+    was where yours had been first (#954's walk)."""
+    from thechatplace.ui import agent_chats
+    conversation = _agent_conversation(frame, env)
+    frame.unload_session()
+    select(frame, "Fix 247")
+    listed = frame._list_keys
+    at = listed.index(conversation.key)
+    neighbour = (listed[at + 1:] + listed[:at][::-1])[0]
+    monkeypatch.setattr(agent_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    selected, plans = [], []
+    select_row = frame.session_rows._backing._select_row
+    monkeypatch.setattr(frame.session_rows._backing, "_select_row",
+                        lambda row: (selected.append(select_row(row)), selected[-1])[1])
+    apply = frame.session_rows._apply
+    monkeypatch.setattr(frame.session_rows, "_apply",
+                        lambda *a, **k: (plans.append(apply(*a, **k)), plans[-1])[1])
+    frame.on_delete_permanently()
+    settle(frame)
+    assert pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None)
+    assert plans[0].focus_key == neighbour and {"own:own-1", "own:own-2"} <= set(plans[0].keys)
+    assert conversation.key not in plans[0].keys
+    assert all(p.kind == "same" or p.focus == plans[0].focus and p.rows[p.focus] == plans[0].rows[
+        plans[0].focus] and p.kind == "edit" and not p.inserted and not p.removed
+        for p in plans[1:]), plans
+    assert selected.count(True) <= 1 and frame.session_rows.focused_key == neighbour
+
+
+def test_a_key_in_the_session_list_acts_on_your_row_whatever_a_menu_captured(frame, monkeypatch):
+    """A Mac: a menu's capture outlasts it by a moment (#826), and Delete or
+    Enter then is about the row you're on, not the one it captured (#954)."""
+    from thechatplace.list_model import Landing
+    settle(frame)
+    keys = [k for k in frame._list_keys if k != "express"]
+    target = frame.session_rows.target
+    target.grace_s = 60.0
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame.session_rows.update(frame.session_rows.rows, Landing.on(keys[0]))
+    target.popup(True, keys[1])
+    target.popup(False)
+    assert frame.session_rows.command_key() == keys[1]
+    assert frame._selected_session().key == keys[1]  # the menu's own command
+    acted = []
+    monkeypatch.setattr(frame, "on_hide", lambda: acted.append(frame._selected_session().key))
+    monkeypatch.setattr(frame, "_open_row", acted.append)
+    for code in (wx.WXK_DELETE, wx.WXK_RETURN):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(code)
+        frame._on_char_hook(event)
+    assert acted == [keys[0], keys[0]]
+    assert frame.session_rows.command_key() == keys[1]
+
+
 def test_agent_conversation_send_hand_off_and_reply(frame, env, fake_runner, monkeypatch):
     from thechatplace.ui import agent_chats
     conversation = _agent_conversation(frame, env)
@@ -14026,16 +18072,16 @@ def test_answering_a_member_says_the_agent_conversation_is_working(frame, env, f
                              TurnEvent("permission", text=request.summary(), request=request))
     settle(frame)
     assert frame._open.provider == "agents" and frame._open.state == "needs you"
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
         allow_response(request), "Allowed.", {}))
     frame.on_answer()  # the first member's: the second still waits
     assert len(frame._pending["own-2"]) + len(frame._pending["own-1"]) == 1
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     frame.on_answer()
-    label = frame.messages_label.GetLabel()
-    assert "needs you" not in label and "(working" in label, label
+    label = messages_state(frame)
+    assert "needs you" not in label and label.startswith("working"), label
 
 
 def test_nothing_to_answer_in_an_agent_conversation_points_to_the_reply_box(frame, env):
@@ -14302,6 +18348,63 @@ def test_agent_conversation_with_a_new_copilot_chat(env, app, monkeypatch, tmp_p
         parent.Destroy()
 
 
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_agent_conversation_with_a_new_muse_code_chat(env, app, monkeypatch, tmp_path, answer):
+    """#701: a new Muse Code chat offers New Session's four profiles, on Ask
+    me; a template's reviewer starts on Read only, as its Codex chat can't
+    write; and a profile you don't review is confirmed at Start, No the
+    default and going back to the permission."""
+    from thechatplace.agents import TEMPLATES
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, [], ["claude", "codex", "muse"],
+                                         folders=[str(tmp_path)])
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        assert dialog.chats[1].GetString(2) == "New Muse Code chat"
+        dialog.chats[1].SetSelection(2)
+        dialog._sync()
+        assert dialog.permissions[1].IsShown()
+        assert list(dialog.permissions[1].GetStrings()) == [
+            "Read only", "Ask me", "Auto-review", "Unrestricted"]
+        assert dialog.permissions[1].GetStringSelection() == "Ask me"
+        template = next(t for t in TEMPLATES if t.key == "build-review")
+        dialog.template.SetSelection(TEMPLATES.index(template) + 1)
+        dialog._apply_template()
+        reviewer_reads_only = template.permissions[1][1] == "read-only"
+        assert dialog.permissions[1].GetStringSelection() == (
+            "Read only" if reviewer_reads_only else "Ask me")
+        dialog.permissions[1].SetStringSelection("Unrestricted")
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+            asked.append(text), wx.YES if answer == "yes" else wx.NO)[1])
+        dialog._start()
+        assert len(asked) == 1 and "the second agent's new chat runs with no file sandbox" in asked[0]
+        if answer == "yes":
+            muse = dialog.result.members[1]
+            assert (muse.info, muse.provider, muse.permission) == (None, "muse", ":unrestricted")
+        else:
+            assert dialog.result is None and not ended
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
+def test_agent_conversation_names_an_existing_muse_code_chat_as_the_list_does(env, app, tmp_path):
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    existing = [OwnSession("muse-existing", "Existing Muse", str(tmp_path),
+                           provider="muse").to_info()]
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, existing, ["claude"], folders=[str(tmp_path)])
+        strings = list(dialog.chats[0].GetStrings())
+        assert any(s.startswith("Existing Muse, Muse Code,") for s in strings)
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
 def test_agent_codex_permission_explanation_follows_new_chats(env, app, tmp_path):
     from thechatplace.ui.dialogs import AgentConversationDialog
     from thechatplace.ui.permission_hosts import CODEX_REVIEW_NOTE
@@ -14454,7 +18557,7 @@ def test_copilot_history_opens_read_only_from_its_session_folder(frame, tmp_path
     assert "Reply in Copilot" in frame.desktop_note.GetValue()
     assert not frame.continue_btn.IsShown() and not frame.reply_claude_btn.IsShown()
     assert not frame.send_btn.IsEnabled()
-    assert "read-only" in frame.messages_label.GetLabelText()
+    assert "read-only" in messages_state(frame)
     assert "Reply in Copilot" in frame._prompt_refused()
 
 
@@ -14478,6 +18581,98 @@ def test_copilot_setting_shows_once_copilot_has_sessions(frame, env, sessions, e
             assert dialog.get_settings().copilot_enabled == (not enabled)
     finally:
         dialog.Destroy()
+
+
+@pytest.mark.parametrize("offered", [False, True])
+def test_settings_has_no_github_sign_in_option_for_muse_code(frame, monkeypatch, offered):
+    """Muse Code chats never get your GitHub sign-in (#701): any command in
+    any chat could read it. Settings doesn't offer it, Muse Code installed or not."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert not hasattr(dialog, "muse_github_sign_in")
+        def boxes(window):
+            for child in window.GetChildren():
+                if isinstance(child, wx.CheckBox):
+                    yield child.GetLabel().replace("\n", " ")
+                yield from boxes(child)
+        labels = list(boxes(dialog))
+        assert labels and not any("GitHub sign-in" in label for label in labels)
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.parametrize("preview", [True, False])
+@pytest.mark.parametrize("offered, enabled, shown", [
+    (False, True, False), (True, True, True), (False, False, True), (True, False, True)])
+def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offered, enabled, shown,
+                                                      preview):
+    """On by default. Shown on Windows with Muse Code installed, or once off
+    so it can be turned on again; elsewhere never (its key, C, is GTK's
+    Cancel there), and a hidden one keeps its saved choice. Never while the
+    Muse Code preview is off (#701): nothing of Muse Code's
+    runs then, so it would only be in the way."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
+    shown = shown and sys.platform == "win32" and preview
+    settings = speech.SpeechSettings(muse_enabled=preview)
+    settings.muse_git_openssl = enabled
+    dialog = SettingsDialog(frame, settings, speech.default_options())
+    try:
+        box = dialog.muse_git_openssl
+        assert (box is not None) == shown
+        assert dialog.get_settings().muse_git_openssl == enabled
+        if shown:
+            label = box.GetLabel().replace("\n", " ")
+            assert "OpenSSL" in label and "Muse Code" in label and "&c" in label.lower()
+            box.SetValue(not enabled)
+            assert dialog.get_settings().muse_git_openssl == (not enabled)
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+def test_putting_muse_openssl_back_as_it_started_needs_no_restart(frame, monkeypatch):
+    """The restart message is about what the running Muse process has, not
+    what was saved last: back to how it started, there's nothing to restart."""
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (#701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
+    frame.speech.muse_git_openssl = False         # saved since the app started
+    frame._muse_git_started = True                # what the Muse process got
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.muse_git_openssl.SetValue(True)
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert "Restart" not in " ".join(heard)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+@pytest.mark.parametrize("change", [False, True])
+def test_changing_muse_openssl_says_it_needs_a_restart(frame, monkeypatch, change):
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (#701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            if change:
+                self.muse_git_openssl.SetValue(not self.muse_git_openssl.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    said = " ".join(heard)
+    assert ("OpenSSL" in said and "Restart" in said) is change
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -15060,8 +19255,8 @@ def test_after_answering_a_runtime_chat_the_messages_list_says_working(frame, en
     original = frame._codex_work
 
     def work(action, done):
-        # The label as the answer is handed to the background.
-        seen.append((len(shown), frame.messages_label.GetLabel()))
+        # What the list says as the answer is handed to the background.
+        seen.append((len(shown), messages_state(frame)))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     # Away from the list while the request comes (on Linux the hidden list
@@ -15072,13 +19267,13 @@ def test_after_answering_a_runtime_chat_the_messages_list_says_working(frame, en
         assert pump(lambda: _copilot_state(frame) is not None and _copilot_state(frame).requests,
                     timeout=COPILOT_WAIT)
         assert pump(lambda: frame._open.state == "needs you"), frame._open.state
-        assert pump(lambda: "needs you" in frame.messages_label.GetLabel()), \
-            frame.messages_label.GetLabel()
+        assert pump(lambda: "needs you" in messages_state(frame)), \
+            messages_state(frame)
         monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
         frame.on_answer()
         assert pump(lambda: any(count == 1 for count, _label in seen), timeout=COPILOT_WAIT)
         label = next(label for count, label in seen if count == 1)
-        assert "needs you" not in label and "(working" in label, label
+        assert "needs you" not in label and label.startswith("working"), label
         assert pump(lambda: _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
     finally:
         runtime.close()
@@ -15088,7 +19283,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     """A Copilot chat asks; Answer allows it with you back in the messages.
     ``fail``: the answer never reaches Copilot (the background work reports
     an error). ``second``: another request is waiting too. Returns the
-    runtime (to close) and the list's label once the answer was handled."""
+    runtime (to close) and what the list says once the answer was handled."""
     import dataclasses
     from thechatplace.ui import codex_chats
     runtime, folder = _copilot_window(frame, env, monkeypatch, "ask")
@@ -15114,15 +19309,19 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
             handled.append(True)
             return None
         if shown:
-            handled.append(True)
+            # What the window made of the answer, read as it goes: the
+            # made-up second request is the window's alone, so the turn
+            # Copilot then finishes clears it, and read later the label
+            # was sometimes "idle".
+            handled.append(messages_state(frame))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
     frame._create_codex_owned(folder, "Asking Copilot", "Run it", provider="copilot")
     assert pump(lambda: _copilot_state(frame) is not None and _copilot_state(frame).requests,
                 timeout=COPILOT_WAIT)
-    assert pump(lambda: "needs you" in frame.messages_label.GetLabel()), \
-        frame.messages_label.GetLabel()
+    assert pump(lambda: "needs you" in messages_state(frame)), \
+        messages_state(frame)
     if second:
         state = _copilot_state(frame)
         other = dataclasses.replace(state.requests[0], request_id="other-request")
@@ -15131,7 +19330,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     frame.on_answer()
     assert pump(lambda: handled, timeout=COPILOT_WAIT)
-    return runtime, frame.messages_label.GetLabel()
+    return runtime, handled[0] if second else messages_state(frame)
 
 
 def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch):
@@ -15149,7 +19348,7 @@ def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch
 def test_a_runtime_chat_with_another_request_waiting_still_needs_you(frame, env, monkeypatch):
     runtime, label = _answer_copilot_in_the_list(frame, env, monkeypatch, second=True)
     try:
-        assert "needs you" in label and "(working" not in label, label
+        assert "needs you" in label and not label.startswith("working"), label
     finally:
         runtime.close()
 
@@ -15167,9 +19366,11 @@ def test_stopping_a_copilot_chat_gives_back_its_waiting_message(frame, env, monk
         frame.on_stop()
         assert pump(lambda: frame.reply_text.GetValue() == "Then this\n\nTyped later", timeout=COPILOT_WAIT)
         assert pump(lambda: any("back in the message box" in text for text in env["feedback"]))
-        # Built from CANCEL_GRACE_SECONDS, not written out by hand.
-        assert any("within 15 seconds" in text for text in env["feedback"])
+        # As every chat's Stop says (#915), then "stopped" once it has.
+        assert any(text.startswith("Stopping.") for text in env["feedback"])
         assert pump(lambda: _copilot_state(frame).outcome == "interrupted", timeout=COPILOT_WAIT)
+        assert pump(lambda: "Long Copilot: stopped." in env["feedback"])
+        assert not any("turn interrupted" in text for text in env["feedback"])
         assert _received_prompts(env) == ["Long job"]
     finally:
         runtime.close()
@@ -15479,7 +19680,7 @@ def test_a_real_switch_clears_plan_not_set_in_the_window(frame, env, monkeypatch
         assert _copilot_state(frame).problem == PLAN_NOT_SET
         info = frame._open
         monkeypatch.setattr(frame, "_selected_session", lambda: info)
-        monkeypatch.setattr(frame, "_choose", lambda title, prompt, labels, selection=None: 0)
+        monkeypatch.setattr(frame, "_choose", lambda title, prompt, labels, selection=None, **_: 0)
         frame.on_change_permission_mode()
         assert pump(lambda: _copilot_state(frame).problem == ""
                     and env["feedback"][-1:] == ["Unconfirmed Plan: agent mode."],
@@ -16107,28 +20308,145 @@ def test_copilot_chats_are_offered_as_reply_targets(frame, monkeypatch):
     assert offered[:2] == ["Copilot target", "Claude target"]
 
 
-def test_the_messages_list_keeps_its_name_while_you_are_in_it(frame, monkeypatch):
-    """JAWS showed the list's new name ("Messages in … (idle, on Copilot)")
-    on the braille display, in place of the reply, as each turn ended: a
-    state change waits until you leave the list. Opening another chat
-    renames it at once."""
+def test_the_messages_lists_name_is_only_its_label_and_its_state_is_its_description(
+        frame, monkeypatch):
+    """#870: the list's name is "Messages in <chat>" and nothing else, so it
+    never changes under you. JAWS showed each new name ("Messages in …
+    (idle, on Copilot)") on the braille display in place of the reply
+    (#372); held back while you were in the list, the name said "working"
+    long after the reply (0.6.7 bld01's acceptance test) or "idle" through a
+    whole turn, and JAWS read the old one (bld04's). The state is the list's
+    description, changed whenever it changes, in the list or out of it, and
+    the name is made again only for another chat or a new title."""
+    import dataclasses
+    from thechatplace.ui import a11y
+    settle(frame)
+    owned = next(info for info in frame._snapshot.sessions if info.is_own)
+    frame._open = dataclasses.replace(owned, state="idle", detail="")
+    frame._update_messages_label()
+    name = f"Messages in {owned.title}"
+    assert frame.chat_list.GetName() == name
+    assert frame.messages_label.GetLabelText() == f"{name}:"
+    assert messages_state(frame).startswith("idle")
+    named = []
+    real = a11y.set_accessible_name
+    monkeypatch.setattr(a11y, "set_accessible_name",
+                        lambda control, label, *a, **k: (named.append(label),
+                                                         real(control, label, *a, **k)))
+    labelled = []
+    set_label = frame.messages_label.SetLabel
+    monkeypatch.setattr(frame.messages_label, "SetLabel",
+                        lambda text: (labelled.append(text), set_label(text)))
+    # In the list or out of it, through a turn and its end.
+    for in_list in (True, False):
+        monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: in_list)
+        for state, detail, heard in (("working", "", "working"),
+                                     ("working", "running Bash", "working: running Bash"),
+                                     ("needs you", "Pick a name", "needs you: Pick a name"),
+                                     ("idle", "", "idle")):
+            frame._open.state, frame._open.detail = state, detail
+            frame._update_messages_label()
+            assert messages_state(frame).startswith(heard), (in_list, messages_state(frame))
+            assert frame.chat_list.GetName() == name
+            assert frame.messages_label.GetLabelText() == f"{name}:"
+    # A snapshot behind the app's own turn changes nothing in the name either.
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
+    frame._update_messages_label()
+    assert named == [] and labelled == []  # never named again, so no name change to say
+    # Leaving the list puts nothing back: no name was held.
+    left = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
+    left.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(left)
+    assert named == [] and messages_state(frame).startswith("idle")
+    # Another chat: named at once, even with you in the list.
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame._open = dataclasses.replace(owned, key="own:other", title="Another chat",
+                                      state="working", detail="")
+    frame._update_messages_label()
+    assert named == ["Messages in Another chat"]
+    assert frame.chat_list.GetName() == "Messages in Another chat"
+    assert messages_state(frame).startswith("working")
+
+
+@msaa
+def test_the_messages_lists_state_is_msaas_description_not_its_name(frame, monkeypatch):
+    """What a screen reader is given on Windows (#870): accName is the
+    label, accDescription the state, asked for each time, so it's right
+    whenever it's read and no event is needed to say it changed."""
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working")
+    frame._open = dataclasses.replace(owned, state="working", detail="")
     frame._update_messages_label()
-    before = frame.messages_label.GetLabel()
-    assert "working" in before
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    accessible = frame.chat_list._hub_accessible
+    assert accessible.GetName(0) == (wx.ACC_OK, f"Messages in {owned.title}")
+    status, described = accessible.GetDescription(0)
+    assert status == wx.ACC_OK and described == messages_state(frame)
+    assert _platform_description(frame, frame.chat_list) == described
+    assert described.startswith("working") and owned.title not in described
+    events = []
+    monkeypatch.setattr(wx.Accessible, "NotifyEvent",
+                        staticmethod(lambda *args: events.append(args)))
     frame._open.state = "idle"
     frame._update_messages_label()
-    assert frame.messages_label.GetLabel() == before  # not while you're there
-    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
-    assert "idle" in frame.messages_label.GetLabel()
-    other = dataclasses.replace(owned, key="own:other", title="Another chat", state="idle")
-    frame._open = other
-    frame._update_messages_label()  # a different chat: at once, even in the list
-    assert "Another chat" in frame.messages_label.GetLabel()
+    assert accessible.GetDescription(0)[1].startswith("idle")
+    assert accessible.GetName(0) == (wx.ACC_OK, f"Messages in {owned.title}")
+    assert events == []
+    # A row's description is still its own, never the list's state.
+    assert accessible.GetDescription(1) == (wx.ACC_NOT_IMPLEMENTED, "")
+    # With no chat, nothing is left of the last one's state.
+    frame._show_no_session()
+    assert accessible.GetDescription(0) == (wx.ACC_NOT_IMPLEMENTED, "")
+    assert _platform_description(frame, frame.chat_list) == ""
+    assert accessible.GetName(0) == (wx.ACC_OK, "Messages")
+
+
+@atk
+def test_the_messages_lists_state_is_orcas_description_made_as_focus_arrives(frame, monkeypatch):
+    """Linux (#870): the ATK description, where Orca reads it after the name.
+    ATK tells Orca of a new one itself, so it isn't made on the list you're
+    in: it waits for focus to arrive there again."""
+    import dataclasses
+    from thechatplace.ui import gtk_a11y
+    settle(frame)
+    owned = next(info for info in frame._snapshot.sessions if info.is_own)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._open = dataclasses.replace(owned, state="working", detail="")
+    frame._update_messages_label()
+    assert gtk_a11y.get_label(frame.chat_list) == f"Messages in {owned.title}"
+    assert _platform_description(frame, frame.chat_list).startswith("working")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    frame._open.state = "idle"
+    frame._update_messages_label()
+    assert messages_state(frame).startswith("idle")
+    assert _platform_description(frame, frame.chat_list).startswith("working")  # not under you
+    arrived = wx.FocusEvent(wx.wxEVT_SET_FOCUS, frame.chat_list.GetId())
+    arrived.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(arrived)
+    assert _platform_description(frame, frame.chat_list).startswith("idle")
+    assert gtk_a11y.get_label(frame.chat_list) == f"Messages in {owned.title}"
+    # Never set to what it already is: ATK reports every set as a change.
+    sets = []
+    real = gtk_a11y.set_description
+    monkeypatch.setattr(gtk_a11y, "set_description",
+                        lambda window, text: (sets.append(text), real(window, text))[1])
+    frame._update_messages_label()
+    frame.chat_list.GetEventHandler().ProcessEvent(arrived)
+    assert sets == []
+    # Another chat in the list you're in (opened from Express, or Express
+    # itself with Ctrl+4: the focus never moves): its state at once, not the
+    # last chat's until you leave and come back (#870's review).
+    frame._open = dataclasses.replace(owned, key="own:other", title="Another chat",
+                                      state="working", detail="")
+    frame._update_messages_label()
+    assert gtk_a11y.get_label(frame.chat_list) == "Messages in Another chat"
+    assert _platform_description(frame, frame.chat_list).startswith("working")
+    assert len(sets) == 1
+    frame._set_messages_label("Messages in Express")  # as Express names it
+    assert _platform_description(frame, frame.chat_list) == ""
+    frame._show_no_session()
+    assert _platform_description(frame, frame.chat_list) == ""
+    assert len(sets) == 2
 
 
 def test_a_runtime_chats_status_isnt_rewritten_on_every_tick(frame, monkeypatch):
@@ -16155,20 +20473,20 @@ def test_a_runtime_chats_status_isnt_rewritten_on_every_tick(frame, monkeypatch)
     frame._codex_states.clear()
 
 
-def test_a_held_list_name_is_dropped_when_the_chat_is_unloaded(frame, monkeypatch):
-    """Review of the held name: unloading the chat while in the list mustn't
-    leave its name to be put back later, with no chat open."""
+def test_the_lists_state_goes_when_the_chat_is_unloaded(frame, monkeypatch):
+    """With no chat open the list is "Messages", and says nothing of the
+    last chat's state (#870), in the list or out of it."""
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working")
+    frame._open = dataclasses.replace(owned, state="working", detail="running Bash")
     frame._update_messages_label()
+    assert messages_state(frame).startswith("working: running Bash")
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.state = "idle"
-    frame._update_messages_label()  # held
     frame._show_no_session()
-    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
     assert frame.messages_label.GetLabel() == "&Messages:"
+    assert frame.chat_list.GetName() == "Messages"
+    assert messages_state(frame) == ""
 
 
 def test_both_replies_are_announced_when_a_message_waited(frame, env, monkeypatch):
@@ -16195,10 +20513,10 @@ def test_both_replies_are_announced_when_a_message_waited(frame, env, monkeypatc
         runtime.close()
 
 
-def test_a_chat_that_becomes_yours_is_named_so_even_while_in_the_list(frame, monkeypatch):
-    """Kelly's review of #372: holding the name in the list kept "read-only"
-    for a chat you can send to. Only a state change within the same chat,
-    with the same kind, waits."""
+def test_a_chat_that_becomes_yours_says_so_even_while_in_the_list(frame, monkeypatch):
+    """Review of #372: the list went on saying "read-only" for a chat you
+    can send to. What it is and its state are the list's description (#870),
+    right at once, in the list or out of it; its name is never touched."""
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
     info = SessionInfo(OWN, "copilot:cp-own", "Owned Copilot", "C:/w", "cp-own", provider="copilot",
@@ -16206,15 +20524,15 @@ def test_a_chat_that_becomes_yours_is_named_so_even_while_in_the_list(frame, mon
     monkeypatch.setattr(frame, "_open", info)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: False)
     frame._update_messages_label()
-    assert "read-only" in frame.messages_label.GetLabel()
+    assert messages_state(frame) == "idle, read-only"
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: True)  # loaded as yours
     frame._update_messages_label()
-    assert "read-only" not in frame.messages_label.GetLabel()
-    assert "on Copilot" in frame.chat_list.GetName()
+    assert "read-only" not in messages_state(frame) and "on Copilot" in messages_state(frame)
     info.state = "working"
-    frame._update_messages_label()  # only the state: held while you're there
-    assert "idle" in frame.messages_label.GetLabel()
+    frame._update_messages_label()
+    assert messages_state(frame).startswith("working") and "on Copilot" in messages_state(frame)
+    assert frame.chat_list.GetName() == "Messages in Owned Copilot"
 
 
 def test_stop_says_when_copilot_has_already_answered(frame, env, monkeypatch):
@@ -16310,7 +20628,7 @@ def test_stop_again_says_copilot_was_already_asked(frame, env, monkeypatch):
 def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, env, monkeypatch):
     """Kelly's review of #372: the window's state can say Copilot has
     answered when the next waiting message has already started. Stop then
-    cancels it, and says so, with the 15-second warning."""
+    cancels it, and says so ("Stopping.", #915)."""
     from thechatplace.providers.copilot_runtime import CopilotChatState, Stopped
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
@@ -16327,8 +20645,8 @@ def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, e
     frame.reply_text.SetValue("")
     frame._stop_codex_owned(info)
     assert pump(lambda: frame.reply_text.GetValue() == "Three")
-    assert pump(lambda: any("within 15 seconds" in t and "1 waiting message is back" in t
-                            for t in env["feedback"]))
+    assert pump(lambda: "Stopping. 1 waiting message is back in the message box, unsent."
+                in env["feedback"])
     assert not any("already answered" in t for t in env["feedback"])
     frame._codex_states.clear()
 
@@ -16367,8 +20685,7 @@ def test_a_steer_never_taken_in_comes_back_when_the_turn_ends(frame, env, fake_r
     frame.on_steer()
     frame.reply_text.SetValue("half typed")
     frame.on_stop()
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert frame.reply_text.GetValue() == "Also update the README\n\nhalf typed"
     # Said once the turn's ending has been, so that doesn't cut it off (#663).
     assert pump(lambda: any("steered message for Hub probe wasn't taken in" in text
@@ -16385,6 +20702,7 @@ def test_a_late_steer_says_the_reply_it_follows(frame, env, fake_runner):
 
 def test_steer_on_a_queued_message_after_the_turn_ended_says_so(frame, env, fake_runner):
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("second")
     frame.on_send()
     frame._runners.pop("own-1")
@@ -16399,6 +20717,7 @@ def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runne
     frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     from thechatplace.transcript import USER, ChatMessage
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("Also update the README")
     frame.on_steer()
     last = frame.chat_list.GetString(frame.chat_list.GetCount() - 1)
@@ -16410,7 +20729,7 @@ def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runne
     # Read with its new status, not the old one (the spoken name is cached).
     row = frame.chat_list.GetCount() - 1
     if frame.speech.full_messages_in_list:
-        assert frame._message_item_text(row).startswith("Steering, taken in by Claude:")
+        assert row_name(frame, row).startswith("Steering, taken in by Claude:")
     # The transcript now has it: the row goes, so it isn't there twice.
     frame._chat_loaded = True
     frame._chat_messages = frame._chat_messages + [ChatMessage(USER, "Also update the README")]
@@ -16476,6 +20795,7 @@ def test_a_steering_row_keeps_new_messages_inserted_above_it(frame, env, fake_ru
     # A tail row like a queued one: the list isn't reset under the reader.
     from thechatplace.transcript import ASSISTANT, ChatMessage
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("Also update the README")
     frame.on_steer()
     calls = []
@@ -17348,6 +21668,10 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
                                                                     "C, Claude"], say=said.append)
     try:
         assert dialog.list.GetString(0) == "Restore: A, Claude"
+        # The box at the top has its label just before it: with none it was
+        # "RichEdit Control" to a screen reader (0.6.9 bld11).
+        assert dialog.heading.GetName() == "About this backup"
+        assert dialog.heading.GetPrevSibling().GetLabel() == "About this &backup:"
         assert dialog.restore.GetLabel().replace("&", "") == "Restore 3 Chats"
         dialog.toggle(1)
         assert dialog.list.GetString(1) == "Skip: B, Codex"
@@ -17373,7 +21697,7 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
         key.SetKeyCode(wx.WXK_SPACE)
         dialog._on_list_key(key)
         assert dialog.list.GetString(2) == "Skip: C, Claude"
-        assert dialog.list.GetName() == "Chats"
+        assert dialog.list.GetName() == "Chat list" and dialog.chats.held is None
         # Enter on the list presses Restore, never switching the row (GTK
         # activates a row on Enter): with none chosen, it says so.
         dialog._set_all(False)
@@ -17502,7 +21826,7 @@ def test_restore_chooser_list_is_named_for_screen_readers(frame):
     dialog = RestoreChooserDialog(frame, "Restore 1 chat?", ["A, Claude"])
     try:
         status, name = dialog.list.GetAccessible().GetName(0)
-        assert name == "Chats"
+        assert name == "Chat list"
     finally:
         dialog.Destroy()
 
@@ -17734,7 +22058,7 @@ def test_export_chats_writes_only_the_chosen_ones(frame, env, monkeypatch):
     # Only chats with a history are listed (Hub probe has none).
     assert sorted(r.split(",")[0] for r in made.rows) == ["Blocked one", "Quiet one"]
     assert any(r.startswith("Quiet one, Claude, Repo, last active ") for r in made.rows)
-    assert made.heading.startswith("2 chats in the session list's current view")
+    assert made.heading.startswith("2 chats in the session list as it's filtered now")
     assert folders.asked[-1] == "Export 1 chat to which folder?"
     assert env["feedback"][-1] == "Exporting 1 chat. Progress is in the status bar."
     assert pump(lambda: any(b.startswith("Exported 1 chat to ") for b in env["boxes"]), timeout=20)
@@ -17749,16 +22073,22 @@ def test_export_chats_writes_only_the_chosen_ones(frame, env, monkeypatch):
     assert chooser.made[-1].start_format == "html"
 
 
-def test_export_chats_leaves_out_hidden_chats(frame, env, monkeypatch):
+def test_export_chats_offers_hidden_chats_only_when_the_list_shows_them(frame, env,
+                                                                       monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("Hello")])
     add_transcript(env, "C:\\G\\Repo", "cli-b", [user_text("Hello")])
     select(frame, "Blocked one")
-    key = frame._list_keys[frame.session_list.GetSelection()]
-    frame.hidden.hide(key)
+    frame.on_hide()
     chooser, _folders = _fake_export_dialogs(monkeypatch, env["tmp"], ok=False)
     frame.on_export_chats()
     assert pump(lambda: chooser.made, timeout=20)
     assert [r.split(",")[0] for r in chooser.made[-1].rows] == ["Quiet one"]
+    # Hidden ticked under Show: it's listed, so it's offered (#548).
+    frame._apply_filter(sf.DEFAULT.with_cleared(sf.SHOW, {sf.ARCHIVED}))
+    frame.on_export_chats()
+    assert pump(lambda: len(chooser.made) == 2, timeout=20)
+    assert sorted(r.split(",")[0] for r in chooser.made[-1].rows) == [
+        "Blocked one", "Quiet one"]
 
 
 def test_export_chats_with_nothing_to_export_says_so(frame, env, monkeypatch):
@@ -18103,6 +22433,55 @@ def test_a_chat_started_in_a_worktree_subfolder_stays_there(frame, env):
     frame._note_worktree_move("sub-1", "In a subfolder")
     pump(lambda: False, timeout=1)
     assert frame.store.get("sub-1").cwd == str(folder)
+
+
+@pytest.mark.parametrize("snapshot,said", [
+    # Still refreshing after discovery's brief wait: shown from the last list, not unavailable.
+    (hub.Snapshot(stale_providers={"codex", "muse"}, pending_providers={"codex", "muse"}), None),
+    # A refresh of an earlier outage that hasn't finished yet is still an outage.
+    (hub.Snapshot(stale_providers={"codex", "muse"}, provider_errors={"muse": "Session discovery unavailable"}),
+     "Muse Code discovery unavailable; listed chats may be out of date."),
+])
+def test_f5_names_only_providers_whose_discovery_failed(frame, monkeypatch, snapshot, said):
+    """Every F5 found Codex and Muse still refreshing (they take a second or
+    two; discovery waits 0.05) and called them unavailable."""
+    settle(frame)
+    frame._first_snapshot = False
+    told = []
+    monkeypatch.setattr(frame, "_feedback", told.append)
+    monkeypatch.setattr(frame.sessions, "collect", lambda *args, **kwargs: snapshot)
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    if said is None:
+        assert "discovery unavailable" not in told[-1]
+    else:
+        assert told[-1].endswith(said)
+
+
+
+def test_an_outage_that_says_why_is_announced_with_its_reason(frame, monkeypatch):
+    """Muse Code updated itself to a build the app hadn't checked, and all it
+    said was "discovery is unavailable" (#701). The reason is the app's own
+    words, so it's said, on the outage and on F5."""
+    settle(frame)
+    frame._first_snapshot = False
+    told = []
+    monkeypatch.setattr(frame, "_feedback", told.append)
+    reason = "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."
+    snapshot = hub.Snapshot(stale_providers={"muse"}, provider_errors={"muse": reason},
+                            newly_failed_providers={"muse"})
+    monkeypatch.setattr(frame.sessions, "collect", lambda *args, **kwargs: snapshot)
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1] == reason + " Its listed chats may be out of date."
+    assert any(line.endswith(" " + reason + " Its listed chats may be out of date.")
+               for line in told[:-1])
+    told.clear()
+    snapshot.newly_failed_providers = set()
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1].endswith(" " + reason + " Its listed chats may be out of date.")
+    assert "discovery unavailable" not in told[-1]
 
 
 # -- prompt suggestions (#474) ---------------------------------------------------------------
@@ -18509,3 +22888,680 @@ def test_the_numpad_arrows_play_the_edge_sound_too(frame, env):
     frame._list_end_held = None
     frame._list_end_cue(_edge_key(wx.WXK_NUMPAD_END), wx.WXK_NUMPAD_END, listing)
     assert env["sounds"] == [se.LIST_END] * 4
+
+
+def _choose_message_columns(frame, monkeypatch, fields, seen=None):
+    """View, Message List Columns with ``fields`` chosen and OK pressed."""
+    from thechatplace.ui import dialogs
+
+    def show(self):
+        if seen is not None:
+            seen["title"] = self.GetTitle()
+            seen["available"] = list(self.available.GetStrings())
+            seen["shown"] = list(self.shown.GetStrings())
+            seen["preview"] = self.preview.GetValue()
+        self._shown = list(fields)
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+    frame.on_message_columns()
+
+
+def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
+    """View, Message List Columns: who sent each message can go, and the rows,
+    their names and the row you're on are rewritten at once and saved."""
+    add_transcript(env, "C:\G\Repo", "cli-a", [
+        user_text("How did it go?"),
+        assistant_block(text_block("All **12** passed."), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.chat_list.SetSelection(1)
+    # The row you're on is written at once, not held as a growing reply's is.
+    in_messages(frame, monkeypatch)
+    seen = {}
+    _choose_message_columns(frame, monkeypatch, ["message"], seen)
+    assert frame.chat_rows.held is None
+    assert seen["title"] == "Message List Columns"
+    assert seen["shown"] == ["Favorite (whether you've marked it)",
+                             "Who (you, the AI, a tool)", "Message",
+                             "Cost (what a reply on API credits cost)"]
+    assert seen["available"] == ["Time (when it was sent)"]
+    assert seen["preview"] == "Claude: All 12 passed."  # the selected message, as it reads now
+    assert [frame.chat_list.GetString(i) for i in range(2)] == [
+        "How did it go?", "All 12 passed."]
+    assert row_name(frame, 1) == "All 12 passed."
+    assert frame.chat_list.GetSelection() == 1
+    assert frame.speech.message_fields == ["message"]
+    saved = json.loads((env["tmp"] / "speech.json").read_text(encoding="utf-8"))
+    assert saved["message_fields"] == ["message"]
+    assert env["feedback"][-1] == "Message list columns saved. Each message reads: Message."
+
+
+def test_message_list_columns_put_cost_first(frame, env, monkeypatch):
+    """A chat on API credits can read a reply's cost before its words; your
+    own messages, with no cost, read as before."""
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _load_code(frame, env)
+    priced = ChatMessage(ASSISTANT, "Priced reply", key="priced", cost="Cost: 19 cents")
+    frame._apply_chat(frame._open_generation, True, [*frame._chat_messages, priced], 0, None)
+    assert frame.chat_list.GetString(3) == "Claude: Priced reply. Cost: 19 cents"
+    _choose_message_columns(frame, monkeypatch, ["cost", "speaker", "message"])
+    assert frame.chat_list.GetString(3) == "Cost: 19 cents. Claude: Priced reply."
+    assert frame.chat_list.GetString(0) == "You: Show me."
+    # Find says the message as its row reads, with the chosen columns.
+    assert frame._message_rows.short_line(priced) == "Cost: 19 cents. Claude: Priced reply"
+
+
+def test_message_list_columns_unchanged_says_so(frame, env, monkeypatch):
+    _load_code(frame, env)
+    _choose_message_columns(frame, monkeypatch, list(frame.speech.message_fields))
+    assert env["feedback"][-1] == "Message list columns unchanged."
+
+
+def test_message_list_columns_with_no_chat_preview_a_made_up_reply(frame, env, monkeypatch):
+    seen = {}
+    _choose_message_columns(frame, monkeypatch, ["cost", "message"], seen)
+    assert seen["preview"] == "Favorite. Claude: Done. The tests pass. Cost: 19 cents"
+    assert frame.speech.message_fields == ["cost", "message"]
+
+
+def test_the_message_column_cant_be_removed(frame, env):
+    from thechatplace.ui.dialogs import SessionColumnsDialog
+    from thechatplace.message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS,
+                                              REQUIRED_MESSAGE_FIELDS, clean_message_fields)
+    said = []
+    dialog = SessionColumnsDialog(frame, DEFAULT_MESSAGE_FIELDS, None, said.append,
+                                  columns=MESSAGE_FIELDS, defaults=DEFAULT_MESSAGE_FIELDS,
+                                  clean=clean_message_fields, required=REQUIRED_MESSAGE_FIELDS)
+    try:
+        dialog.shown.SetSelection(2)
+        dialog.remove()
+        assert dialog.fields() == DEFAULT_MESSAGE_FIELDS
+        assert said[-1] == "Message is always shown; move it to change where it's read."
+        dialog.shown.SetSelection(1)
+        dialog.remove()
+        assert dialog.fields() == ["favorite", "message", "cost"]
+        assert said[-1] == "Who removed. 3 columns shown."
+    finally:
+        dialog.Destroy()
+
+
+def test_message_list_columns_in_first_line_mode(frame, env, monkeypatch):
+    # Settings' "whole message in the list" off: rows are first lines, and the
+    # chosen columns go around them too (#845).
+    frame.speech.full_messages_in_list = False
+    _load_code(frame, env)
+    assert frame.chat_list.GetString(1) == "Claude: Two ways:"
+    _choose_message_columns(frame, monkeypatch, ["message", "speaker"])
+    assert frame.chat_list.GetString(1) == "Two ways: Claude"
+    assert frame.chat_list.GetString(0) == "Show me. You"
+
+
+def test_message_list_columns_time_in_a_real_row(frame, env, monkeypatch):
+    from thechatplace.message_columns import spoken_time
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _load_code(frame, env)
+    stamp = "2026-12-03T20:15:00Z"
+    timed = ChatMessage(ASSISTANT, "Timed reply", stamp, key="timed")
+    frame._apply_chat(frame._open_generation, True, [*frame._chat_messages, timed], 0, None)
+    _choose_message_columns(frame, monkeypatch, ["speaker", "message", "time"])
+    assert frame.chat_list.GetString(3) == f"Claude: Timed reply. {spoken_time(stamp)}"
+
+
+def test_message_list_columns_rebuild_the_list_at_once_and_keep_your_place(
+        frame, env, monkeypatch):
+    # Every row changes, so the list is set at once (as Settings does), not
+    # rewritten row by row: each rewrite is a delete and insert a screen
+    # reader hears (#845 review).
+    _load_code(frame, env)
+    frame.chat_list.SetSelection(1)
+    rewritten = []
+    from thechatplace.ui import message_rows
+    monkeypatch.setattr(message_rows, "set_row_text",
+                        lambda *args: rewritten.append(args))
+    _choose_message_columns(frame, monkeypatch, ["message"])
+    assert rewritten == []
+    assert frame.chat_list.GetSelection() == 1
+    assert frame.chat_list.GetString(1).startswith("Two ways. Code block")
+
+
+def test_message_list_columns_that_cant_be_saved_say_so(frame, env, monkeypatch):
+    _load_code(frame, env)
+
+    def fail():
+        raise OSError("disk full")
+    monkeypatch.setattr(frame.speech, "save", fail)
+    _choose_message_columns(frame, monkeypatch, ["message"])
+    assert frame.speech.message_fields == ["message"]
+    assert env["feedback"][-1] == ("Message list columns changed to Message, but couldn't be "
+                                   "saved, so they last until you close The Chat Place: disk full")
+
+
+def test_message_list_columns_preview_names_the_selected_chats_provider(frame, env, monkeypatch):
+    from thechatplace.ui import main_frame as mf
+    assert mf._sample_message("codex").label == "Codex"
+    assert mf._sample_message("").label == "Claude"
+
+
+# -- finding and changing agent members (#885) -----------------------------------------
+
+
+def test_agent_members_announce_location_and_offer_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    asked = []
+
+    def choose(title, prompt, choices, selection=None, **_):
+        asked.append((title, prompt, choices, selection))
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    sentence = "Claude 1's own chat, in Fix 247."
+    assert any(text.startswith(sentence) for text in env["feedback"])
+    assert asked[0][2] == ["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(sentence + " ")
+    shown = []
+    monkeypatch.setattr(frame, "_show_properties", lambda title, lines, *a, **k: shown.extend(lines))
+    frame.on_properties()
+    assert pump(lambda: "Agent conversation: Fix 247, as Claude 1." in shown)
+    # With what kind of chat it is, near the top.
+    assert shown[shown.index("Agent conversation: Fix 247, as Claude 1.") - 1].startswith("Kind: ")
+    frame.on_agent_members()
+    assert asked[-1] == (
+        "Members: Fix 247", "Go to the whole conversation, or another member's own chat?",
+        ["The whole conversation: Fix 247", "Claude 1: Builder (you're here), role: Build",
+         "Claude 2: Hub probe, role: Review"], None)
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
+    assert frame._list_keys[frame.session_list.GetSelection()] == conversation.key
+
+
+@pytest.mark.parametrize("place", ["session_list", "chat_list", "reply_text"])
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_question_changes_chosen_claude(frame, env, monkeypatch, place, what):
+    conversation = _agent_conversation(frame, env)
+    frame.store.update("own-2", model="sonnet", effort="high")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: getattr(frame, place)))
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append((title, prompt, choices))
+        if prompt.endswith("for which agent?"):
+            # A hand-off advances during the question. It must not change the target.
+            conversation.next_index = 1
+            frame.agents.put(conversation)
+            return 0
+        return next(i for i, label in enumerate(choices)
+                    if label.split(" (")[0] == ("Haiku" if what == "model" else "Low"))
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert asked[0][0:2] == (f"Change {what.title()}: Fix 247", f"{what.title()} for which agent?")
+    assert asked[0][2] == [
+        "Claude 1: Builder, now " + ("Sonnet, high" if what == "model" else "high"),
+        "Claude 2: Hub probe, now " + ("the default model, the default effort" if what == "model"
+                                       else "the default effort")]
+    assert getattr(frame.store.get("own-2"), what) == ("haiku" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+    assert "Builder" in env["feedback"][-1]
+    assert frame._open.key == conversation.key
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+@pytest.mark.parametrize("cancel_at", [0, 1])
+def test_agent_setting_cancel_at_either_question(frame, env, monkeypatch, what, cancel_at):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked = []
+
+    def choose(*a, **k):
+        asked.append(a)
+        return None if len(asked) == cancel_at + 1 else 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert len(asked) == cancel_at + 1
+    assert getattr(frame.store.get("own-2"), what) == ""
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_missing_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+
+    def choose(*a, **k):
+        frame.store.remove("own-2")
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert env["feedback"][-1] == "That chat is gone."
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_agent_change_model_reaches_running_member(frame, env, fake_runner, monkeypatch, accepted):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check the synthetic change.")
+    frame.on_send()
+    runner = fake_runner.instances[-1]
+    runner.live, runner.live_ok = True, accepted
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        0 if prompt.endswith("for which agent?") else
+                        next(i for i, c in enumerate(choices) if c.split(" (")[0] == "Sonnet"))
+    frame.on_change_model()
+    assert runner.controls == [("set_model", "sonnet")]
+    expected = ("Builder now uses Sonnet, now and for later turns." if accepted else
+                "Builder now uses Sonnet, from its next turn; the turn running now carries on as it started.")
+    assert pump(lambda: env["feedback"][-1] == expected)
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_settings_work_in_members_own_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    calls = []
+
+    def change(title, prompt, choices, now, **k):
+        calls.append(prompt)
+        return "sonnet" if what == "model" else "high"
+
+    monkeypatch.setattr(frame, "_change_setting", change)
+    getattr(frame, "on_change_" + what)()
+    assert len(calls) == 1 and "Builder" in calls[0]
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "high")
+
+
+def _agent_three_providers(frame, env):
+    from thechatplace import agents
+    conversation = _agent_conversation(frame, env)
+    frame.store.add(OwnSession("cx-885", "Synthetic review", "C:/w", provider="codex",
+                               provider_options={"model": "gpt-test", "effort": "high"}))
+    frame.store.add(OwnSession("cp-885", "Synthetic check", "C:/w", provider="copilot"))
+    conversation.members = [conversation.members[0], agents.Member("codex", "cx-885", "Codex"),
+                            agents.Member("copilot", "cp-885", "Copilot")]
+    frame.agents.put(conversation)
+    return conversation
+
+
+def test_agent_setting_three_providers_and_properties(frame, env, monkeypatch):
+    conversation = _agent_three_providers(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked, reached = [], []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        asked.append((prompt, choices)) or 1)
+    monkeypatch.setattr(frame, "_change_codex_settings", lambda info, what: reached.append((info, what)))
+    frame.on_change_model()
+    frame.on_change_effort()
+    assert len(asked[0][1]) == 3 and len(asked[1][1]) == 2
+    assert asked[0][1][1] == "Codex: Synthetic review, now gpt-test, high"
+    assert asked[1][1][1] == "Codex: Synthetic review, now high"
+    assert [(info.key, what) for info, what in reached] == [("codex:cx-885", "model"), ("codex:cx-885", "effort")]
+    rows = frame._agent_properties(frame._open)
+    assert "Claude 1: the default model, the default effort" in rows
+    assert "Codex: gpt-test, effort high" in rows
+    assert "Copilot: not known" in rows  # Copilot hasn't reported on this chat
+    # Only one agent has effort now; its question is skipped.
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert len(asked) == 2
+    assert reached[-1][0].key == "codex:cx-885"
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert env["feedback"][-1] == "No agent in Fix 247 has an effort setting."
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_copilot_model_from_conversation_prepares_without_leaving(frame, env, monkeypatch, unavailable):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: not unavailable)
+    calls = []
+
+    def action(what, record, *args):
+        calls.append((what, record.cli_session_id, args))
+        if what == "prepare":
+            # A runtime update arrives before prepare completes, as the real runtime does.
+            wx.CallAfter(frame._codex_states.__setitem__, "copilot:cp-885", CopilotChatState(
+                "cp-885", "idle", model="auto", models=(("auto", "Auto"), ("test", "Test model"))))
+
+    monkeypatch.setattr(frame.sessions, "owned_action", action)
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: "test")
+    frame.on_change_model()
+    if unavailable:
+        assert "Copilot isn't available here now" in env["feedback"][-1]
+        assert calls == []
+    else:
+        assert pump(lambda: len(calls) == 2 and "now uses Test model" in env["feedback"][-1])
+        assert calls == [("prepare", "cp-885", ()), ("set_model", "cp-885", ("test",))]
+        assert "Getting Copilot's models." in env["feedback"]  # said before the wait
+    assert frame._open.key == conversation.key
+    frame._codex_states.clear()
+
+
+def test_copilot_member_with_no_models_after_preparing_says_so(frame, env, monkeypatch):
+    """Never the list for a new chat, which isn't this chat's."""
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    calls = []
+    monkeypatch.setattr(frame.sessions, "owned_action",
+                        lambda what, record, *args: calls.append(what))
+    monkeypatch.setattr(frame, "_copilot_models", lambda: (("new", "A new chat's model"),))
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: pytest.fail("no list to show"))
+    frame.on_change_model()
+    assert pump(lambda: "isn't open in Copilot yet" in env["feedback"][-1])
+    assert calls == ["prepare"]
+    assert "Getting Copilot's models." in env["feedback"]
+
+
+def test_agent_settings_are_said_as_the_app_says_them(frame, env):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    claude, codex, copilot = conversation.members
+    said = frame._agent_setting
+    # Claude: nothing chosen is the default, and an effort by its name.
+    assert said(claude, "model") == "the default model, the default effort"
+    frame.store.update("own-2", effort="xhigh")
+    assert said(claude, "model") == "the default model, extra high"
+    assert said(claude, "effort") == "extra high"
+    assert said(claude, "model", properties=True) == "the default model, effort extra high"
+    # Codex: the model chosen, never the one last used.
+    frame.store.update("cx-885", provider="codex", provider_options={"effort": "xhigh"})
+    assert said(codex, "model") == "Codex's default, extra high"
+    frame.store.update("cx-885", provider="codex", provider_options={})
+    assert said(codex, "model") == "Codex's default, Codex's default effort"
+    assert said(codex, "effort") == "Codex's default"
+    # Copilot: a model only; its own until one is chosen.
+    assert said(copilot, "model") == "not known"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="", models=(("test", "Test model"),))
+    assert said(copilot, "model") == "Copilot's own"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="test", models=(("test", "Test model"),))
+    assert said(copilot, "model", properties=True) == "Test model"
+    frame._codex_states.clear()
+    # A chat that's gone is the one thing the app can't say.
+    frame.store.remove("own-2")
+    assert said(claude, "model") == "not known"
+    assert said(claude, "effort") == "not known"
+
+
+def test_codex_model_list_opens_after_the_which_agent_question(frame, env, monkeypatch):
+    """The real question and the real Codex path, with no stand-in for where
+    the focus is: the model list must open, not "you've moved on" (#885)."""
+    from thechatplace.providers.codex_models import CodexModel
+    _agent_three_providers(frame, env)
+    monkeypatch.setattr(frame.sessions, "model_choices", lambda provider: (
+        CodexModel("gpt-test", "GPT Test", ("high",), "high", True),), raising=False)
+    shown = []
+
+    def modal(dialog):
+        shown.append(dialog.GetTitle())
+        if len(shown) == 1:
+            dialog.SetSelection(1)  # Codex
+            return wx.ID_OK
+        return wx.ID_CANCEL
+
+    monkeypatch.setattr(CHOICE_DIALOG, "ShowModal", modal)
+    frame.on_change_model()
+    assert pump(lambda: len(shown) == 2), env["feedback"][-3:]
+    assert shown == ["Change Model: Fix 247", "Change Model"]
+    assert not any("moved on" in text for text in env["feedback"])
+
+
+def test_which_agent_question_puts_the_focus_back_before_the_next_list(frame, env, monkeypatch):
+    """GTK and macOS give the focus back a moment after a dialog closes, and
+    the Codex and Copilot lists open only if it's where it was when they were
+    asked for. So the question puts it back itself (#885)."""
+    _agent_three_providers(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame.reply_text, "SetFocus", lambda: focus.update(on=frame.reply_text))
+
+    def choose(title, prompt, choices, **_):
+        focus["on"] = None  # the question has closed, and the focus isn't back yet
+        return 1
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    marks = []
+    monkeypatch.setattr(frame, "_change_codex_settings",
+                        lambda info, what: marks.append(frame._codex_mark()[0]))
+    frame.on_change_model()
+    assert marks == [frame.reply_text]
+
+
+def test_members_from_another_row_while_a_members_chat_is_loaded(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    # In the session list, on a row that is neither the conversation nor a member.
+    other = next(i for i, key in enumerate(frame._list_keys)
+                 if key != conversation.key and frame._current_info(key) is not None)
+    frame.session_list.SetSelection(other)
+    focus["on"] = frame.session_list
+    asked = []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k: asked.append(choices))
+    frame.on_agent_members()
+    assert asked == [["The whole conversation: Fix 247",
+                      "Claude 1: Builder (you're here), role: Build",
+                      "Claude 2: Hub probe, role: Review"]]
+
+
+def test_members_choosing_the_chat_you_are_in_stays_put(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 1)  # "(you're here)"
+    frame.on_agent_members()
+    assert env["feedback"][-1] == "You're already in Claude 1's own chat."
+    assert frame._chat_loaded and frame._open.cli_session_id == "own-2"  # not loaded again
+
+
+def test_find_in_all_sessions_says_whose_chat_it_landed_in(frame, env, monkeypatch):
+    from thechatplace.search import Match
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    match = Match(frame._open.key, "Builder", frame._chat_messages[0].key, "You", "", "", 0)
+    frame._select_match(match, loaded=True)
+    assert env["feedback"][-1].startswith("Claude 1's own chat, in Fix 247. Loaded Builder. ")
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "copilot"])
+def test_empty_member_chat_announces_location(frame, env, monkeypatch, provider):
+    from thechatplace import agents
+    _agent_conversation(frame, env)
+    conversation = frame.agents.all()[0]
+    record = OwnSession("empty-885", "Empty synthetic chat", "C:/w", provider=provider)
+    frame.store.add(record)
+    conversation.members.append(agents.Member(provider, record.cli_session_id, "Empty agent"))
+    frame.agents.put(conversation)
+    info = record.to_info()
+    # Exercise the actual missing-transcript load path without starting a provider.
+    frame._open = info
+    frame._chat_loaded = False
+    frame._announce_load = True
+    frame._show_missing_transcript(info)
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247. Loaded Empty synthetic chat.")
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247.")
+
+
+def test_members_native_dialog_selects_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    assert pump(lambda: frame._chat_loaded)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    seen = []
+
+    def modal(dialog):
+        # The row the list itself has selected, which is what a screen reader
+        # reads when the dialog opens. wx fills the dialog's own
+        # GetStringSelection only once it's accepted, so before then it's
+        # empty on every platform.
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+        seen.append((dialog.GetSelection(), box.GetSelection(), box.GetString(box.GetSelection())))
+        return wx.ID_OK
+
+    monkeypatch.setattr(CHOICE_DIALOG, "ShowModal", modal)
+    frame.on_agent_members()
+    assert seen == [(0, 0, "The whole conversation: Fix 247")]
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_setting_target_survives_automatic_handoff(frame, env, fake_runner, monkeypatch, what):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(prompt)
+        if prompt == f"{what.title()} for which agent?":
+            # Claude 1's reply goes to Claude 2 while the question is open.
+            _finish(frame, "own-2", "Synthetic review is ready.")
+            assert frame._runners.get("own-1") is not None
+            return 0
+        return next(i for i, c in enumerate(choices)
+                    if c.split(" (")[0] == ("Sonnet" if what == "model" else "Low"))
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert len(asked) == 2
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+def test_members_choice_survives_automatic_handoff(frame, env, fake_runner, monkeypatch):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(choices)
+        # Claude 1's reply goes to Claude 2 while the Members dialog is open.
+        _finish(frame, "own-2", "Synthetic review is ready.")
+        assert frame._runners.get("own-1") is not None
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    frame.on_agent_members()
+    assert asked == [["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]]
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    assert any(text.startswith("Claude 1's own chat, in Fix 247.") for text in env["feedback"])
+
+
+def test_members_cancel_in_a_members_own_chat_stays_there(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    said = len(env["feedback"])
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: None)
+    frame.on_agent_members()
+    settle(frame)
+    assert frame._open.cli_session_id == "own-2"
+    assert env["feedback"][said:] == []
+
+
+@pytest.mark.parametrize("provider", ["codex", "copilot"])
+def test_unavailable_member_turn_status_still_says_where_you_are(frame, env, monkeypatch, provider):
+    conversation = _agent_three_providers(frame, env)
+    member = next(m for m in conversation.members if m.provider == provider)
+    frame._open = frame._agent_member_info(member)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: False)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(f"{member.name}'s own chat, in Fix 247.")
+    assert "isn't available here now" in env["feedback"][-1]
+
+
+def test_codex_defaults_apply_only_to_new_chats_and_wait_for_the_catalog(frame, env):
+    from thechatplace.ui.dialogs import SettingsDialog, NewSessionDialog
+    from thechatplace.providers.codex_models import CodexModel
+    with SettingsDialog(frame, frame.speech, speech.default_options(), page="codex") as settings:
+        assert settings.current_page() == "codex"
+        settings.codex_read_only.SetValue(True)
+        settings.codex_remember_model.SetValue(True)
+        assert not frame.speech.codex_remember_model
+        frame.speech = settings.get_settings()
+    frame.speech.codex_last_model = "sample"
+    frame.speech.codex_last_effort = "high"
+    kwargs = dict(providers=("codex",), provider="codex")
+    models = (CodexModel("sample", "Sample", ("low", "high"), "low", True),)
+    with NewSessionDialog(frame, str(env["tmp"]), **kwargs) as new:
+        assert new.codex_policy()["sandbox"] == "read-only"
+        new._set_codex_models(models, "")
+        assert (new.values()[-1], new.effort()) == ("sample", "high")
+        new._set_codex_models((), "")
+        assert new.model.GetSelection() == wx.NOT_FOUND
+    with NewSessionDialog(frame, str(env["tmp"]), continue_from="Copy", **kwargs) as copy:
+        copy._set_codex_models(models, "")
+        assert copy.codex_policy()["sandbox"] == "read-only"
+        assert (copy.values()[-1], copy.effort()) == ("", "")
+    with SettingsDialog(frame, frame.speech, speech.default_options()) as settings:
+        settings.codex_remember_model.SetValue(False)
+        assert not settings.get_settings().codex_last_model
+        assert not settings.get_settings().codex_last_effort
+
+
+# -- Agent Conversation Hand-offs in one dialog (#909) ------------------------------------------
+
+def test_hand_offs_asks_both_things_in_one_dialog(frame):
+    from thechatplace.agents import MAX_TURN_LIMIT
+    from thechatplace.ui.dialogs import HandOffsDialog
+    dialog = HandOffsDialog(frame, "Uploader fix", "approve", 6, True)
+    try:
+        assert dialog.GetTitle() == "Hand-offs: Uploader fix"
+        assert dialog.choice == "approve" and not dialog.limit.IsEnabled()
+        assert dialog.limit.GetMax() == MAX_TURN_LIMIT and dialog.limit.GetMin() == 1
+        for index, choice in ((1, "each"), (2, "stops")):
+            dialog.how.SetSelection(index)
+            dialog._sync()
+            assert dialog.choice == choice and dialog.limit.IsEnabled()
+        dialog.limit.SetValue(9)
+        assert dialog.turn_limit == 9
+        dialog.how.SetSelection(0)
+        dialog._sync()
+        assert not dialog.limit.IsEnabled()
+    finally:
+        dialog.Destroy()
+
+
+def test_hand_offs_with_automatic_off_offers_settings_and_no_limit(frame):
+    from thechatplace.ui.dialogs import HandOffsDialog
+    # Even for a conversation made automatic before it was turned off.
+    dialog = HandOffsDialog(frame, "Uploader fix", "each", 6, False)
+    try:
+        assert dialog.how.GetCount() == 2 and dialog.choice == "settings"
+        assert "off in Settings" in dialog.how.GetString(1) and not dialog.limit.IsEnabled()
+    finally:
+        dialog.Destroy()

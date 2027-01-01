@@ -282,6 +282,20 @@ def _isolated_long_messages(monkeypatch, tmp_path_factory):
     codex_long_messages.reset()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_usage_reports(monkeypatch, tmp_path_factory):
+    """Usage and Spending's kept reports (#970) go to a folder of this test's
+    own unless it sets its own app_data_dir: a test of a plan read (Muse
+    Code's keeps its report, #701) never writes the real app data."""
+    from thechatplace import platform_paths
+    from thechatplace.providers import usage_figures
+    original_app_data = platform_paths.app_data_dir
+    own = tmp_path_factory.mktemp('usage-reports')
+    monkeypatch.setattr(usage_figures, '_reports_path', lambda: (
+        own if platform_paths.app_data_dir is original_app_data
+        else platform_paths.app_data_dir()) / usage_figures.REPORTS_FILE)
+
+
 @pytest.fixture(scope="session")
 def app():
     """Keep one wx application alive across every GUI test module.
@@ -333,6 +347,15 @@ def _formatted_view_not_given_up():
     dialogs = _sys.modules.get("thechatplace.ui.dialogs")
     if dialogs is not None:
         dialogs._FORMATTED_BROKEN = False
+
+
+@pytest.fixture(autouse=True)
+def _questions_answered_as_message_boxes(monkeypatch):
+    """A Yes or No question goes where the test's ``wx.MessageBox`` does (#774).
+    Only once wx is loaded: windowless test files never import it."""
+    if sys.modules.get("wx") is not None:
+        import yes_no_stand_in
+        yes_no_stand_in.install(monkeypatch.setattr)
 
 
 @pytest.fixture(autouse=True)

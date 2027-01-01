@@ -1240,3 +1240,88 @@ def test_unpriced_disconnect_or_timeout_after_stop_keeps_stopping_flag(connect, 
     report = next(e.data for e in events if e.kind == 'finished')
     assert report['stopping'] is True and report['outcome'] == ''
     assert 'at least' in report['cost_words'] and 'allowance kept' in report['cost_words']
+
+
+
+def test_an_api_sign_in_not_verified_when_opening_isnt_a_refused_send(monkeypatch):
+    """Opening a chat sends nothing: its sign-in failing is a plain error,
+    not a send refused, which the window would answer by giving back files."""
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_execution import CodexExecutionConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent, CodexRpcError
+    monkeypatch.setattr(CodexExecutionConnection, "_initialize", lambda self: None)
+    connection = object.__new__(CodexApiConnection)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("synthetic")
+    connection.request = broken
+    connection.close = lambda: None
+    with pytest.raises(CodexRpcError) as error:
+        connection._initialize()
+    assert not isinstance(error.value, CodexNotSent)
+
+
+def test_a_sign_in_codex_didnt_confirm_is_a_send_not_sent(monkeypatch):
+    """Codex answered the sign-in, but not with the API key's account:
+    nothing was written, so the window gives back what was attached."""
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_execution import CodexExecutionConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    connection = object.__new__(CodexApiConnection)
+    connection._key_loader = lambda: "sk-synthetic"
+    monkeypatch.setattr(CodexExecutionConnection, "_request",
+                        lambda self, method, params, *a, **k: {"type": "chatgpt"})
+    with pytest.raises(CodexNotSent):
+        connection._login_api()
+    assert connection._api_logged_in is False
+
+
+@pytest.mark.parametrize("method", ["turn/start", "turn/steer"])
+def test_a_sign_in_not_sent_just_before_a_message_writes_nothing(monkeypatch, method):
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    connection = object.__new__(CodexApiConnection)
+    connection._api_logged_in = False
+    connection._credential_generation = None
+    written = []
+    connection._request_api = lambda *a, **k: written.append(a)
+
+    def failed():
+        raise CodexNotSent('OpenAI API-key sign-in could not be verified. Nothing was sent.')
+    connection._login_api = failed
+    with pytest.raises(CodexNotSent):
+        connection._request(method, {})
+    assert not written
+
+
+def test_a_sign_in_that_times_out_isnt_called_not_sent():
+    """A timeout may have left the connection in any state: it stays what it
+    is, so the connection is closed and the cause recorded, and the message
+    may have gone as far as the window knows."""
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent, CodexRequestTimeout
+    connection = object.__new__(CodexApiConnection)
+    connection._api_logged_in = False
+    connection._credential_generation = None
+    connection._request_api = lambda *a, **k: None
+
+    def timed_out():
+        raise CodexRequestTimeout()
+    connection._login_api = timed_out
+    with pytest.raises(CodexRequestTimeout) as error:
+        connection._request('turn/start', {})
+    assert not isinstance(error.value, CodexNotSent)
+
+
+def test_no_api_key_just_before_a_message_stays_its_own_refusal(monkeypatch):
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_rpc import ApiCreditsRefused
+    connection = object.__new__(CodexApiConnection)
+    connection._api_logged_in = False
+    connection._credential_generation = None
+
+    def no_key():
+        raise ApiCreditsRefused('Add an OpenAI API key in Tools, API Keys before sending. Nothing was sent.')
+    connection._login_api = no_key
+    with pytest.raises(ApiCreditsRefused):
+        connection._request('turn/start', {})

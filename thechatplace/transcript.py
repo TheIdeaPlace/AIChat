@@ -31,8 +31,11 @@ What the chat shows, and why:
   another one through Remote Control, are shown as from that session (#123),
   not as something you typed. One that arrives while Claude is working is an
   ``attachment`` record (``queued_command`` with ``origin.kind == "peer"``);
-  one that starts a turn is a user message wrapped in
-  ``<cross-session-message from="..." from-name="...">``.
+  one that starts a turn is a user record with a top-level ``origin`` of
+  that kind, ``isMeta`` and a line of Claude Code's before the
+  ``<cross-session-message from="..." from-name="...">`` wrapper (Claude
+  Code 2.1.333), or, from older versions, a plain user message that starts
+  with the wrapper.
 
 No wx imports: everything here is testable on its own.
 """
@@ -94,6 +97,9 @@ CARRIED = "carried"
 #: text (most are signed and empty). Activity: hidden unless Show Tool
 #: Activity is on, never spoken live, never a reply.
 THINKING = "thinking"
+#: The row a topic starts with, in a chat with several (#780, ``topics``).
+#: The Chat Place's own, never in a transcript, and not a message.
+TOPIC = "topic"
 MAX_COMMAND_OUTPUT = 16_384
 
 LABELS = {
@@ -119,6 +125,7 @@ LABELS = {
     RELAY: "Relay",
     CARRIED: "Earlier conversation",
     THINKING: "Claude, thinking",
+    TOPIC: "Topic",
 }
 
 #: Kinds hidden unless "show tool activity" is on.
@@ -159,20 +166,32 @@ class ChatMessage:
     #: A reply on API credits: what it cost, as its last line ("Cost: 19
     #: cents", #692). From The Chat Place's own store, never the transcript.
     cost: str = ""
+    #: A reply after which Claude's timers or watches ended with the chat's
+    #: process: which ones won't run (#749), said after the reply, before
+    #: its cost. From The Chat Place's own store, never the transcript.
+    note: str = ""
+    #: In a chat with topics (#780): the native id of the one it's in, ""
+    #: in any other chat. Branch from Here copies from that session.
+    topic: str = ""
 
     @property
     def whole_without_cost(self) -> str:
         """The text with its detail: what Copy copies. A reply's cost line
         is left out (#692), as a copied reply is pasted elsewhere, often
-        into a prompt."""
+        into a prompt; so is its note (#749), which isn't Claude's words."""
         return f"{self.text}\n\n{self.detail}" if self.detail else self.text
 
     @property
+    def trailer(self) -> str:
+        """What The Chat Place adds after a reply: its note, then its cost."""
+        return " ".join(part for part in (self.note, self.cost) if part)
+
+    @property
     def whole(self) -> str:
-        """The text with its detail, and a reply's cost as its last line:
-        what Enter shows, Export saves and Find searches."""
-        text = self.whole_without_cost
-        return f"{text}\n\n{self.cost}" if self.cost else text
+        """The text with its detail, then a reply's note and cost as its last
+        lines: what Enter shows, Export saves and Find searches."""
+        parts = [self.whole_without_cost] + [p for p in (self.note, self.cost) if p]
+        return "\n\n".join(parts)
 
     @property
     def label(self) -> str:
@@ -204,11 +223,11 @@ class ChatMessage:
 
     def list_line(self) -> str:
         """One line for the chat list: who spoke, then the first line, and a
-        reply's cost at its end (#692)."""
+        reply's note (#749) and cost (#692) at its end."""
         line = f"{self.label}: {self.first_line()}"
-        if not self.cost:
+        if not self.trailer:
             return line
-        return f"{line}{'' if line.endswith(('.', '!', '?', '…', ':')) else '.'} {self.cost}"
+        return f"{line}{'' if line.endswith(('.', '!', '?', '…', ':')) else '.'} {self.trailer}"
 
     def full_text(self) -> str:
         return f"{self.label}:\n{self.whole}"
@@ -298,6 +317,11 @@ class Transcript:
     #: cached input and output tokens. 0 until a reply says, and again after
     #: the conversation is compacted.
     context_tokens: int = 0
+    #: Input tokens of every reply so far, by where they came from (#978):
+    #: read from the cache, written to it, and neither.
+    cache_read: int = 0
+    cache_written: int = 0
+    uncached_input: int = 0
     #: The model of Claude's latest reply ("claude-opus-5-5").
     model: str = ""
     compactions: int = 0
@@ -324,6 +348,9 @@ class Transcript:
     #: whether its latest reply ended its turn (no tool call after it).
     handback: str = ""
     ended: bool = False
+    #: How long the latest turn took, in milliseconds, where the provider
+    #: wrote it down (#1014). 0 while it runs, or when it didn't.
+    turn_ms: int = 0
 
     def latest_turn_edits(self) -> List[FileEdit]:
         """The changes made since your latest message."""
@@ -355,6 +382,11 @@ _ANY_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9_-]*>")
 _INTERRUPT = re.compile(r"^\[Request interrupted by user[^\]]*\]", re.IGNORECASE)
 _CROSS_SESSION = re.compile(r"^\s*<cross-session-message\b([^>]*)>(.*?)(?:</cross-session-message>\s*)?$",
                             re.DOTALL)
+#: The wrapper with Claude Code's own lines around it (2.1.333). Up to the
+#: last closing tag, as the wrapper alone is read: a message that quotes the
+#: tag, or holds another, isn't cut at the first.
+_CROSS_SESSION_INSIDE = re.compile(
+    r"<cross-session-message\b([^>]*)>(.*)</cross-session-message>", re.DOTALL)
 _ATTRIBUTE = re.compile(r'([A-Za-z][A-Za-z0-9_-]*)="([^"]*)"')
 
 # Tool input fields worth naming in a one-line activity summary, in order.
@@ -417,6 +449,9 @@ class TranscriptParser:
         #: changed nothing, so it's applied only once it succeeds.
         self._task_calls: Dict[str, Tuple[str, dict]] = {}
         self._last_assistant_id: Optional[str] = None
+        #: The reply last counted in the cache totals, and what it added: each
+        #: part of a reply is a record of its own, with the reply's usage.
+        self._counted: tuple = (None, (0, 0, 0))
 
     # -- public -------------------------------------------------------------
 
@@ -461,6 +496,12 @@ class TranscriptParser:
             post = meta.get('postTokens') if isinstance(meta, dict) else None
             self.transcript.context_tokens = post if type(post) is int and post >= 0 else 0
             return [self._add(COMPACTION, compaction_text(meta), record)]
+        if kind == "system" and record.get("subtype") == "turn_duration":
+            # Written as a turn ends, though not by every way of running
+            # Claude Code: turn_length_ms works it out for the others.
+            took = record.get("durationMs")
+            self.transcript.turn_ms = took if type(took) is int and took > 0 else 0
+            return []
         if kind == "attachment":
             return self._attachment(record)
         if kind == "file-history-snapshot":
@@ -492,9 +533,23 @@ class TranscriptParser:
                 "output_tokens") if isinstance(usage.get(k), (int, float)))
             if total:
                 self.transcript.context_tokens = total
+            self._count_input(message.get("id"), usage)
         model = message.get("model")
         if isinstance(model, str) and model and not model.startswith("<"):
             self.transcript.model = model
+
+    def _count_input(self, reply, usage: dict) -> None:
+        new = tuple(n if type(n) is int and n > 0 else 0 for n in (
+            usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens"),
+            usage.get("input_tokens")))
+        last, old = self._counted
+        if not reply or reply != last:
+            old = (0, 0, 0)
+        t = self.transcript
+        t.cache_read += new[0] - old[0]
+        t.cache_written += new[1] - old[1]
+        t.uncached_input += new[2] - old[2]
+        self._counted = (reply, new)
 
     def _add(self, kind: str, text: str, record: dict, key: str = "") -> ChatMessage:
         item = ChatMessage(kind=kind, text=text.strip(),
@@ -518,6 +573,12 @@ class TranscriptParser:
             added.append(self._add(CONTEXT, "Summary of the earlier conversation:\n"
                                    + _plain_text(content), record))
             return added
+        peer = peer_message(record)
+        if peer is not None:
+            # Another session's message that started this turn (#123), as
+            # Claude Code 2.1.333 writes it: marked isMeta, so looked for
+            # before that makes it hidden context.
+            return self._peer_turn(peer[0], peer[1], record)
         if record.get("isMeta"):
             text = _plain_text(content)
             if text.strip():
@@ -611,17 +672,21 @@ class TranscriptParser:
         item.sender = " ".join(sender.split()) or "another session"
         return [item]
 
+    def _peer_turn(self, sender: str, body: str, record: dict) -> List[ChatMessage]:
+        """Another session's message started this turn. It counts as a
+        turn, so the files Claude changes for it are listed with it."""
+        added = self._peer(sender, body, record)
+        if added:
+            self.transcript.turns += 1
+            self.transcript.turn_ms = 0
+            for item in added:
+                item.turn = self.transcript.turns  # it starts the new turn
+        return added
+
     def _user_text(self, text: str, record: dict, new_turn: bool = True) -> List[ChatMessage]:
         peer = _cross_session(text)
         if peer is not None:
-            # Another session's message started this turn. It counts as a
-            # turn, so the files Claude changes for it are listed with it.
-            added = self._peer(peer[0], peer[1], record)
-            if added:
-                self.transcript.turns += 1
-                for item in added:
-                    item.turn = self.transcript.turns  # it starts the new turn
-            return added
+            return self._peer_turn(peer[0], peer[1], record)
         output = re.fullmatch(r"\s*<local-command-(stdout|stderr)>(.*?)</local-command-\1>\s*", text, re.DOTALL)
         if output:
             body = clean_command_output(_SYSTEM_REMINDER.sub("", output.group(2)))
@@ -644,6 +709,7 @@ class TranscriptParser:
             return [self._add(INTERRUPTED, "You stopped Claude.", record)]
         if new_turn:
             self.transcript.turns += 1
+            self.transcript.turn_ms = 0
         return [self._add(USER, text, record)]
 
     def _tool_result(self, block: dict, record: dict) -> ChatMessage:
@@ -946,15 +1012,55 @@ def _chain_id(value) -> str:
 _CHAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 
 
-def _cross_session(text: str) -> Optional[Tuple[str, str]]:
+def peer_message(record) -> Optional[Tuple[str, str]]:
+    """``(sender, body)`` if a user record is a message from another Claude
+    session (#123), or None: a top-level ``origin`` whose ``kind`` is
+    "peer", as Claude Code 2.1.333 writes one that starts a turn. The
+    record is marked ``isMeta``, and its text has a line of Claude Code's
+    before the ``<cross-session-message>`` wrapper and one after, so
+    neither the text's start nor ``isMeta`` says what it is. The same
+    shape comes on ``claude -p``'s output as the message is taken in, so
+    ``claude_cli`` asks here too.
+
+    The sender is the session's name, or "" when it has none (an address is
+    noise to listen to). Any other ``origin``, or a record that isn't one,
+    is None: it's read as it always was. Never raises."""
+    if not isinstance(record, dict):
+        return None
+    origin = record.get("origin")
+    if not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return None
+    message = record.get("message")
+    text = _plain_text(message.get("content") if isinstance(message, dict) else None)
+    # A subagent's report coming back has the same origin (``_attachment``):
+    # Claude's own helper, not another session.
+    if (origin.get("handback") or origin.get("senderTaskId")
+            or text.lstrip().startswith("<agent-message")):
+        return None
+    parsed = _cross_session(text, anywhere=True)
+    body = origin.get("body")
+    if not isinstance(body, str) or not body.strip():
+        body = parsed[1] if parsed else ""
+    body = _SYSTEM_REMINDER.sub("", body).strip()
+    if not body:
+        return None
+    name = origin.get("name")
+    sender = name if isinstance(name, str) and name.strip() else (parsed[0] if parsed else "")
+    return " ".join(sender.split()), body
+
+
+def _cross_session(text: str, anywhere: bool = False) -> Optional[Tuple[str, str]]:
     """``(sender, body)`` from a ``<cross-session-message ...>`` wrapper, or None.
+    ``anywhere``: the wrapper may have text before and after it, for a
+    record already known to be another session's (``peer_message``).
 
     The sender is ``from-name`` (``name`` in older versions), or "" when the
     message doesn't name it. ``encoded="1"`` means the body is HTML-escaped.
     Claude Code always writes a ``from`` address, so text you typed that merely
     starts with the tag isn't taken for a message from another session.
     """
-    match = _CROSS_SESSION.match(text)
+    match = (_CROSS_SESSION_INSIDE.search(text) if anywhere
+             else _CROSS_SESSION.match(text))
     if not match:
         return None
     attributes = {k: html.unescape(v) for k, v in _ATTRIBUTE.findall(match.group(1))}
@@ -1409,6 +1515,71 @@ def latest_relocation(path: Path, tails=(64 * 1024, 1024 * 1024)) -> str:
     return ""
 
 
+#: The token counts in a model's part of a ``cost-state`` record, the ones
+#: claude_cli.result_tokens adds up in a result's modelUsage.
+_COST_TOKENS = ("inputTokens", "outputTokens", "cacheReadInputTokens",
+                "cacheCreationInputTokens")
+
+
+def saved_cost(path: Path, block: int = 1024 * 1024
+               ) -> Optional[Tuple[float, Dict[str, float], Optional[int]]]:
+    """(total dollars, {model: dollars}, tokens) Claude Code last saved as
+    what a chat had cost, or None if it saved nothing that can be read
+    (#960). It writes a ``cost-state`` record when the chat's process ends,
+    and the newest is what a ``--resume`` or a fork restores into its
+    ``total_cost_usd`` (checked with 2.1.347). Read from the end, a block at
+    a time and all the way if need be: a turn can run for days and write
+    many megabytes after the last one."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            offset, rest = handle.tell(), b""
+            while offset > 0:
+                size = min(block, offset)
+                offset -= size
+                handle.seek(offset)
+                lines = (handle.read(size) + rest).split(b"\n")
+                # The first may be cut short: it goes with the block before.
+                rest = lines.pop(0) if offset > 0 else b""
+                for line in reversed(lines):
+                    found = _cost_state(line)
+                    if found is not None:
+                        return found
+    except OSError:
+        return None
+    return None
+
+
+def _cost_state(line: bytes) -> Optional[Tuple[float, Dict[str, float], Optional[int]]]:
+    """A ``cost-state`` line's cost (``saved_cost``), or None if it isn't one."""
+    if b'"cost-state"' not in line:
+        return None
+    record = _json_line(line)
+    if record is None or record.get("type") != "cost-state":
+        return None
+    total = record.get("totalCostUSD")
+    if not _is_cost(total):
+        return None
+    usage = record.get("modelUsage")
+    usage = usage if isinstance(usage, dict) else {}
+    models, tokens = {}, 0
+    for model, used in usage.items():
+        used = used if isinstance(used, dict) else {}
+        if _is_cost(used.get("costUSD")):
+            models[model] = float(used["costUSD"])
+        counts = [used.get(name, 0) for name in _COST_TOKENS]
+        if tokens is not None and all(type(n) is int and n >= 0 for n in counts):
+            tokens += sum(counts)
+        else:
+            tokens = None
+    return float(total), models, tokens if usage else None
+
+
+def _is_cost(value) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and 0 <= value < float("inf"))
+
+
 class _FactsReader:
     """One transcript's facts, read as the file grows (whole lines only)."""
 
@@ -1505,7 +1676,35 @@ def _edge(handle, offset: int, size: int = 64) -> bytes:
 def record_time_ms(record: dict) -> int:
     """A record's ``timestamp`` (ISO 8601, "Z" for UTC) in milliseconds since
     the epoch, or 0 if it has none that can be read."""
-    stamp = record.get("timestamp")
+    return stamp_ms(record.get("timestamp"))
+
+
+#: What an AI's turn is made of, for how long it took.
+_WORK_KINDS = frozenset({ASSISTANT, QUESTION, PLAN, ERROR, INTERRUPTED, TOOL, TOOL_RESULT, THINKING})
+
+
+def turn_length_ms(messages, turn: int) -> int:
+    """How long turn ``turn`` took, from the times of its messages: from the
+    one that started it to the last thing the AI did (#1014). 0 when that
+    can't be told: no times, or something woke the AI after a reply (a timer,
+    or background work finishing), which is hours later as often as not."""
+    started = ended = 0
+    answered = False
+    for message in messages:
+        if message.turn != turn:
+            continue
+        if message.kind == EVENT and answered:
+            return 0
+        if not started and message.kind in (USER, PEER):
+            started = stamp_ms(message.timestamp)
+        elif started and message.kind in _WORK_KINDS:
+            ended = max(ended, stamp_ms(message.timestamp))
+            answered = answered or message.kind == ASSISTANT
+    return max(0, ended - started)
+
+
+def stamp_ms(stamp) -> int:
+    """An ISO 8601 time in milliseconds since the epoch, or 0."""
     if not isinstance(stamp, str) or not stamp:
         return 0
     try:

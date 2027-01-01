@@ -16,6 +16,7 @@ import wx
 
 from thechatplace import platform_paths, speech
 
+import yes_no_stand_in
 from records import lines
 
 FAKE_COMMANDS = [
@@ -87,6 +88,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     (the probe photographs it); the tests keep it out, because it opens
     modal and waits."""
     patch(platform_paths, "find_codex", lambda: None)
+    patch(platform_paths, "find_muse", lambda *args, **kwargs: platform_paths.MuseLookup())
     # Never this computer's own Copilot CLI sessions (#352).
     patch(platform_paths, "copilot_sessions_dir", lambda: root / "copilot" / "session-state")
     # Nor its Copilot CLI, settings, hooks or organisation policy.
@@ -115,17 +117,25 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(bugreport, "claude_code_version", lambda: "2.1.286 (Claude Code)")
     patch(bugreport, "cli_version", lambda provider: {
         "claude": "2.1.286 (Claude Code)", "codex": "0.163.0", "copilot": "1.0.105"}[provider])
+    # Pasting reads env["pasted"], never the real clipboard (#701).
+    from thechatplace.ui import paste
+    pasted = {"text": ""}
+    patch(paste, "clipboard_text", lambda: pasted["text"])
     copied = []
     patch(main_frame.MainFrame, "_copy_text",
             lambda self, text: copied.append(text) or True)
     # Nor the real claude for its sign-in (#52): signed in, unless a test says not.
-    from thechatplace import codex_signin, copilot_signin, signin
+    from thechatplace import codex_signin, copilot_signin, muse_signin, signin
     patch(signin, "check", lambda *a, **k: signin.SignIn(
         True, signed_in=True, method="claude.ai", plan="max", email="k@example.com"))
+    patch(signin, "check_with_ending", lambda *a, **k: signin.check())
     patch(codex_signin, "check", lambda *a, **k: codex_signin.SignIn(
         True, signed_in=True, method="ChatGPT"))
     patch(copilot_signin, "check", lambda *a, **k: copilot_signin.SignIn(
         True, signed_in=True, login="synthetic-user", host="https://github.com"))
+    patch(muse_signin, "check", lambda *a, **k: muse_signin.SignIn(
+        False, signed_in=False, missing=True,
+        problem="Muse Code wasn't found", install_help=platform_paths.muse_install_help()))
     # Nor the real claude for a folder's slash commands (#23).
     patch(main_frame, "fetch_commands", lambda exe, cwd: list(FAKE_COMMANDS))
     # Nor for its agents and output styles (#468).
@@ -211,6 +221,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(platform_paths, "open_local_folder", lambda path: opened.append(("folder", path)))
     boxes = []
     patch(wx, "MessageBox", lambda *a, **k: boxes.append(a[0]) or wx.YES)
+    yes_no_stand_in.install(patch)  # the app's Yes or No questions, answered there too
     # No real Windows notifications (#20): they're recorded. The hidden test
     # window is never the active one, so every notification would show.
     notified = []
@@ -292,7 +303,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     return {"desktop": desktop, "cowork": cowork, "projects": projects, "spoken": spoken,
             "kept": kept, "about": about, "again": again, "forgotten": forgotten,
             "no_resay": no_resay,
-            "copied": copied, "feedback": feedback, "opened": opened, "boxes": boxes, "tmp": root,
+            "copied": copied, "pasted": pasted, "feedback": feedback, "opened": opened, "boxes": boxes, "tmp": root,
             "live": live, "notified": notified, "activated": activated, "mcp": mcp,
             "sounds": sounds, "previews": previews, "sound_stops": sound_stops, "players": players}
 
@@ -370,6 +381,9 @@ def close_frame(window, delete: bool = True) -> None:
         window._closing = True
         window._runners.clear()
         window.stop_timers()
+        monitor = getattr(window, "_muse_monitor_thread", None)
+        if monitor is not None:
+            monitor.close()  # its thread watched for the rest of the run (#701)
         app.ProcessPendingEvents()  # what the pool handed back, before anything is closed
         closes = [window.sessions.close] if cleanup is None else []
         if not on_close_ran:
@@ -454,8 +468,19 @@ class FakeRunner:
     def __init__(self, command, cwd, prompt, on_event, images=None, remote_control=None,
                  task_list=False, mcp_config=None, disabled_mcp=(), context_usage=False,
                  billing="subscription", api_key_name="", ledger=None, chat_id="",
-                 purpose="turn", cost_baselines=None, suggestions=False, allow_overage=False):
+                 purpose="turn", cost_baselines=None, suggestions=False, allow_overage=False,
+                 wait_slots=None, online_seconds=0):
         self.allow_overage = allow_overage  # usage credits for this turn (#722)
+        # Kept open for Claude's waits (#749, Part 2): a test sets
+        # ``waiting_for_waits`` and ``held`` (the waits holding it).
+        self.wait_slots = wait_slots
+        self.waiting_for_waits = False
+        self.held = []
+        self.pending_waits = []
+        # Online for Remote Control after its turn (#118): how long the
+        # window asked for, and, set by a test, until when it's online.
+        self.online_seconds = online_seconds
+        self.online_until = None
         self.command, self.cwd, self.prompt, self.on_event = command, cwd, prompt, on_event
         self.suggestions = suggestions  # prompt suggestions asked for (#474)
         # How the turn is charged (#658), as the window asked.
@@ -491,6 +516,13 @@ class FakeRunner:
 
     def cancel(self):
         self.cancelled = True
+        # As TurnRunner: stopped with no turn running, kept open and idle.
+        # A test sets ``wakes_at_stop`` for a message that woke the chat
+        # just before Stop reached it: a turn stopped, not an idle chat.
+        if getattr(self, "wakes_at_stop", False):
+            self.waiting_for_waits = False
+        if self.waiting_for_waits:
+            self.idle_end = True
 
     def join(self, timeout=None):
         self.joined = timeout
@@ -521,11 +553,32 @@ class FakeRunner:
         return ([("steer", text) for text in self.steering]
                 + [("now", text) for text in getattr(self, "now_untaken", [])])
 
+    @property
+    def kept_open(self):
+        return self.waiting_on_background or self.waiting_for_waits
+
+    def held_waits(self):
+        return list(self.held)
+
+    def online_until_now(self):
+        return self.online_until if self.waiting_for_waits else None
+
+    def go_offline(self, reason=""):
+        self.went_offline = getattr(self, "went_offline", 0) + 1
+        self.online_until = None
+
+    def refresh_online(self):
+        self.refreshed = getattr(self, "refreshed", 0) + 1
+
+    def waits_to_lose(self):
+        return list(self.pending_waits or self.held)
+
     def send_follow_up(self, prompt, images=None):
-        if not self.waiting_on_background:
+        if not (self.waiting_on_background or self.waiting_for_waits):
             return False
         self.follow_ups = getattr(self, "follow_ups", []) + [(prompt, images)]
         self.waiting_on_background = False
+        self.waiting_for_waits = False
         return True
 
     def _control(self, subtype, value, on_done):

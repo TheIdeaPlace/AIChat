@@ -1,0 +1,213 @@
+{
+ "title": "Set Starting Balance",
+ "class": "StartingBalanceDialog",
+ "size": [
+  464,
+  266
+ ],
+ "client": [
+  448,
+  227
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Provider:",
+   "rect": [
+    8,
+    8,
+    48,
+    16
+   ],
+   "best": [
+    48,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Choice",
+   "name": "Provider",
+   "label": "",
+   "rect": [
+    8,
+    24,
+    432,
+    23
+   ],
+   "best": [
+    127,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "Claude API credits"
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Amount in dollars:",
+   "rect": [
+    8,
+    55,
+    99,
+    16
+   ],
+   "best": [
+    99,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Amount in dollars",
+   "label": "",
+   "rect": [
+    10,
+    73,
+    432,
+    23
+   ],
+   "best": [
+    110,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "50.00"
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Start &date (year-month-day):",
+   "rect": [
+    8,
+    102,
+    152,
+    16
+   ],
+   "best": [
+    152,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Start date (year-month-day)",
+   "label": "",
+   "rect": [
+    10,
+    120,
+    432,
+    23
+   ],
+   "best": [
+    110,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "2026-12-01"
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Spending The Chat Place records from the start date on is taken from the balance.\nSpending outside The Chat Place isn't counted.",
+   "rect": [
+    8,
+    149,
+    432,
+    31
+   ],
+   "best": [
+    432,
+    31
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Save",
+   "rect": [
+    170,
+    196,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Remove Balance",
+   "rect": [
+    251,
+    196,
+    108,
+    23
+   ],
+   "best": [
+    108,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    365,
+    196,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

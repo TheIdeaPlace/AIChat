@@ -311,6 +311,12 @@ def _label(control) -> str:
         return ""
 
 
+def widest_row(listbox) -> int:
+    """The width a list box needs inside its frame to show every row whole."""
+    from thechatplace.ui.a11y import widest_row as widest
+    return widest(listbox)
+
+
 def describe(window: wx.TopLevelWindow) -> dict:
     """Every shown control under ``window``: class, name, label, rectangle
     (in the window's client coordinates), best size, and what looks wrong.
@@ -346,6 +352,14 @@ def describe(window: wx.TopLevelWindow) -> dict:
             if isinstance(child, wx.ListBox):
                 entry["items"] = [child.GetString(i) for i in range(min(child.GetCount(), 12))]
                 entry["selection"] = child.GetSelection()
+                # Lists whose rows are meant to be read whole on screen (most
+                # lists are content, wider than any window, and are left be).
+                # Measured row by row: wx's best size for a list box doesn't
+                # always go by its rows.
+                if getattr(child, "rows_must_fit", False) and \
+                        widest_row(child) > child.GetClientSize().width:
+                    entry["problems"].append("row cut off: the list is narrower than its "
+                                             "longest row")
             elif isinstance(child, wx.TextCtrl):
                 entry["value"] = child.GetValue()[:400]
             elif isinstance(child, wx.Choice):
@@ -570,19 +584,29 @@ def s_main_own(frame, env):
 
 
 def _agents_world(frame, env, pending=True):
-    """An agent conversation (#248): the probe's own session and a second
-    one that reviewed it, with a reply waiting to be handed on."""
+    """An agent conversation (#248): a chat that built a fix and a second
+    one that reviewed it, with a reply waiting to be handed on. Both are its
+    own, not the probe's "Visual probe", so a surface or an Orca step with it
+    can come anywhere among the others, and it can be asked for twice (#885)."""
     import fake_env
     from records import assistant_block, text_block, user_text
     from thechatplace import agents
     from thechatplace.own_store import OwnSession
+    made = next((c for c in frame.agents.all() if c.title == "Uploader fix"), None)
+    if made is not None:
+        return made
     cwd = env["folders"]["Scratch"]
-    probe = agents.Member("claude", "own-1", "Claude", "Build the uploader fix")
+    builder = agents.Member("claude", "probe-builder", "Claude", "Build the uploader fix")
     reviewer = agents.Member("claude", "probe-review", "Claude 2", "Review each change")
-    members = [probe, reviewer]
+    members = [builder, reviewer]
     members[0].name, members[1].name = agents.member_names(members)
     conversation = agents.new_conversation("Uploader fix", members)
     conversation.briefed = [0, 1]
+    fake_env.add_transcript(env, cwd, "probe-builder", [
+        user_text("Make the uploader flush before it signals."),
+        assistant_block(text_block(LONG_MESSAGE), "b1")])
+    frame.store.add(OwnSession("probe-builder", "Uploader build", cwd,
+                               last_activity_ms=fake_env.now_ms()))
     fake_env.add_transcript(env, cwd, "probe-review", [
         user_text(agents.outgoing(agents.new_conversation("Uploader fix", members), 1,
                                   agents.relay_text(conversation, 0, "Flushed before signalling."))),
@@ -597,6 +621,16 @@ def _agents_world(frame, env, pending=True):
     frame.refresh_sessions(force=True)
     fake_env.pump(lambda: any(k.startswith("agents:") for k in frame._list_keys), timeout=10)
     return conversation
+
+
+def _keep_agent_conversations(frame):
+    """A session controller a surface made for itself reads agent
+    conversations too, as the window's own does (MainFrame.__init__): without
+    them a conversation couldn't be opened after a Codex or Copilot surface
+    (#885, found by the Orca steps)."""
+    from thechatplace.providers.agents import AgentConversations
+    frame.sessions.add_provider(AgentConversations(
+        frame.agents, frame._agent_member_info, frame.sessions.open_reader))
 
 
 def s_main_agents(frame, env):
@@ -663,9 +697,53 @@ def d_agent_new_copilot(frame, env):
     return show
 
 
+def d_agent_new_muse(frame, env):
+    """A new Muse Code chat as the second agent (#701): its permission is
+    New Session's four profiles, on Ask me."""
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    folder = env["folders"]["Scratch"]
+
+    def show():
+        dialog = AgentConversationDialog(frame, [], ["claude", "codex", "copilot", "muse"],
+                                         folders=[folder])
+        dialog.chats[1].SetSelection(3)
+        dialog._sync()
+        frame._modal(dialog)
+    return show
+
+
 def d_agent_hand_off(frame, env):
     s_main_agents(frame, env)
     return frame.on_send_reply_to
+
+
+def d_agent_hand_offs_mode(frame, env):
+    """Session, Agent Conversation Hand-offs (#909): automatic, so the turn
+    limit counts."""
+    s_main_agents(frame, env)
+    from thechatplace.ui.dialogs import HandOffsDialog
+    return lambda: frame._modal(HandOffsDialog(frame, "Uploader fix", "stops", 6, True))
+
+
+def d_agent_members_own(frame, env):
+    import fake_env
+    conversation = _agents_world(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    fake_env.pump(lambda: frame._chat_loaded)
+    frame.reply_text.SetFocus()
+    return frame.on_agent_members
+
+
+def d_agent_model(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_model
+
+
+def d_agent_effort(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_effort
 
 
 def s_main_compacted(frame, env):
@@ -728,6 +806,80 @@ def s_main_own_steering(frame, env):
     frame._update_send_state()
 
 
+def add_topics_chat(frame, env):
+    """An own chat with one exchange in it, loaded: Support desk (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    from thechatplace.own_store import OwnSession
+    folder = env["folders"]["Scratch"]
+    frame.store.add(OwnSession("own-topics", "Support desk", folder, started=True,
+                               last_activity_ms=fake_env.now_ms()))
+    fake_env.add_transcript(env, folder, "own-topics", [
+        user_text("Where is the log kept?"),
+        assistant_block(text_block("In the app's own folder. Help, Report a Bug opens it."),
+                        "topic-m1")])
+    frame.refresh_sessions(force=True)
+    if not fake_env.pump(lambda: any("Support desk" in frame.session_list.GetString(i)
+                                     for i in range(frame.session_list.GetCount())),
+                         timeout=10):
+        raise RuntimeError("Support desk isn't in the session list")
+    _open(frame, "Support desk")
+
+
+def _second_topic(frame, name=""):
+    """The loaded chat on a second topic, as its first message leaves it."""
+    from thechatplace.claude_cli import new_session_id
+    old, current = frame._open.cli_session_id, new_session_id()
+    frame.store.start_topic(old, current, name)
+    frame.store.update(current, started=True)
+    frame._change_topic(frame._open, old, current)
+    frame._topic_changed(current)
+
+
+def s_main_topics(frame, env):
+    """A chat with two topics, each under a row of its own (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    add_topics_chat(frame, env)
+    _second_topic(frame)
+    fake_env.add_transcript(env, env["folders"]["Scratch"], frame._open.cli_session_id, [
+        user_text("Can the new mail sound be turned off?"),
+        assistant_block(text_block("Yes. It's in Settings, on the Sounds tab."), "topic-m2")])
+    if not fake_env.pump(lambda: frame._refresh_chat() or frame.chat_list.GetCount() == 6,
+                         timeout=10):
+        raise RuntimeError("the second topic didn't load")
+
+
+def s_main_topic_reply(frame, env):
+    """The reply box for an earlier topic with a long name, on its title."""
+    import fake_env
+    s_main_topics(frame, env)
+    frame.store.name_topic(frame._open.cli_session_id, "own-topics",
+                           "Where the log is kept, and how to send it to support")
+    frame._open.topics = frame.store.get(frame._open.cli_session_id).to_info().topics
+    frame._reread_topics()
+    if not fake_env.pump(lambda: "how to send" in frame.chat_list.GetString(0), timeout=10):
+        raise RuntimeError("the first topic has no new name")
+    frame.chat_list.SetSelection(0)
+    frame.chat_list.SetFocus()
+    frame.on_reply_in_topic()
+
+
+def d_new_topic(frame, env):
+    add_topics_chat(frame, env)
+    return frame.on_new_topic
+
+
+def d_go_to_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_go_to_topic
+
+
+def d_rename_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_rename_topic
+
+
 def s_main_attachments(frame, env):
     _open(frame, "Visual probe")
     folder = Path(env["folders"]["Scratch"])
@@ -768,6 +920,11 @@ def s_main_kept(frame, env):
 
 
 def s_main_codex(frame, env, *, file_changes=False):
+    _add_codex_preview(frame, env, file_changes=file_changes)
+    _open(frame, "Codex history preview")
+
+
+def _add_codex_preview(frame, env, *, file_changes=False):
     """Synthetic prototype only; no installed CLI/account or UI opt-in."""
     import dataclasses
     from thechatplace.providers.claude import ClaudeConversations
@@ -805,7 +962,8 @@ def s_main_codex(frame, env, *, file_changes=False):
                 # than reporting discovery as unavailable.
                 return {"data": [] if params.get("archived") else [thread], "nextCursor": None}
             if method == "thread/turns/list":
-                return {"data": [{"id": "turn", "startedAt": updated - 600}], "nextCursor": None}
+                return {"data": [{"id": "turn", "status": "completed", "startedAt": updated - 600,
+                                  "completedAt": updated, "durationMs": 600_000}], "nextCursor": None}
             if method == "thread/items/list":
                 return {"data": [{"turnId": "turn", "item": item} for item in items],
                         "nextCursor": None}
@@ -813,18 +971,152 @@ def s_main_codex(frame, env, *, file_changes=False):
 
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(Connection())])
-    snapshot = dataclasses.replace(frame._snapshot,
-                                   sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
+    _keep_agent_conversations(frame)
+    info = session_from_thread(thread, False)
+    snapshot = dataclasses.replace(frame._snapshot, sessions=[*frame._snapshot.sessions, info])
     frame._apply_snapshot(snapshot, [], {}, False)
-    _open(frame, "Codex history preview")
+    return info
+
+
+def _muse_probe(frame, env, *, unavailable=False, empty=False):
+    """Install an in-memory read-only Muse backend for UI probes.
+
+    This deliberately does not import or start Muse.  It exercises the same
+    ``SessionController`` reader/capability boundary as the real adapter,
+    while keeping probe runs safe on a developer workstation.
+    """
+    import dataclasses
+    from thechatplace.providers.base import SessionCapabilities, Snapshot
+    from thechatplace.providers.claude import ClaudeConversations
+    from thechatplace.session_controller import SessionController
+    from thechatplace.sessions import STATUS_UNAVAILABLE, SessionInfo
+    from thechatplace.transcript import ASSISTANT, USER, ChatMessage, Transcript
+
+    title = "Muse Code history preview"
+    info = SessionInfo("external", "muse:synthetic", title,
+                       str(env["folders"]["Scratch"]), "synthetic",
+                       provider="muse", provider_label="Muse Code",
+                       # Muse cannot infer another host's live state from its
+                       # catalog. Keep the probe aligned with production.
+                       state=STATUS_UNAVAILABLE,
+                       detail="Muse Code history is unavailable" if unavailable else "")
+
+    class Reader:
+        def __init__(self):
+            self.transcript = Transcript(messages=[
+                ChatMessage(USER, "Explain the upload test.", key="muse-user",
+                            assistant_name="Muse Code"),
+                ChatMessage(ASSISTANT, "The upload waits for the server before sending.",
+                            key="muse-answer", assistant_name="Muse Code")], turns=1)
+
+        def refresh(self):
+            return False
+
+    class Provider:
+        provider_id = "muse"
+
+        def __init__(self):
+            self.reader = Reader()
+
+        def collect(self):
+            return Snapshot(sessions=[] if empty else [dataclasses.replace(info)])
+
+        def has_history(self, session):
+            return not unavailable
+
+        def open_reader(self, session):
+            return None if unavailable else self.reader
+
+        def last_reply(self, session):
+            return "The upload waits for the server before sending."
+
+        def capabilities(self, session):
+            return SessionCapabilities(read=True)
+
+    frame._list_timer.Stop()
+    frame.sessions = SessionController([ClaudeConversations(), Provider()])
+    existing = [session for session in frame._snapshot.sessions
+                if session.key != info.key]
+    snapshot = dataclasses.replace(frame._snapshot, sessions=existing if empty else [*existing, info])
+    frame._apply_snapshot(snapshot, [], {}, False)
+    return info
+
+
+def s_main_muse(frame, env):
+    """Synthetic Muse Code history in the shared read-only conversation view."""
+    _muse_probe(frame, env)
+    _open(frame, "Muse Code history preview")
+
+
+def s_main_muse_owned(frame, env, queued=("Run the unit tests next.",)):
+    """A Muse Code chat of the app's own at work, with messages waiting for
+    its turn (#701). Muse Code is made up: it says a turn runs, and takes
+    nothing."""
+    import dataclasses
+    import fake_env
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.base import SessionCapabilities
+    from thechatplace.sessions import WORKING
+
+    info = _muse_probe(frame, env)
+    record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="muse", started=True)
+    frame.store.add(record)
+    own = dataclasses.replace(record.to_info(), state=WORKING)
+    muse = frame.sessions._providers["muse"]
+    muse.collect = lambda found=muse.collect(): dataclasses.replace(
+        found, sessions=[dataclasses.replace(own)])
+    muse.capabilities = lambda session: SessionCapabilities(
+        send=True, approvals=True, steer=True, aside=True, branch=True, attachments=True)
+    muse.owned_ready = lambda record: True
+    muse.prepare_owned = lambda record: None
+    muse.poll_owned = lambda record: {"state": "running", "turn_id": "turn-1", "pending": ()}
+    frame._apply_snapshot(dataclasses.replace(frame._snapshot, sessions=[
+        *(s for s in frame._snapshot.sessions if s.provider != "muse"), own]), [], {}, False)
+    frame.open_session(own)
+    frame._poll_muse_owned(record)
+    fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy
+                  and not frame._codex_preparing
+                  and frame._muse_runtime.get(info.cli_session_id), timeout=10)
+    for text in queued:
+        frame._muse_put(own.key, frame._muse_item(text, text, ()))
+    frame._update_send_state()
+
+
+def s_main_muse_unavailable(frame, env):
+    """Synthetic Muse outage after a readable transcript was loaded."""
+    _muse_probe(frame, env, unavailable=False)
+    _open(frame, "Muse Code history preview")
+    # Exercise the same callback used by a failed background reader. The
+    # already loaded transcript must remain visible and the safe status must
+    # be persistent without exposing the transport exception.
+    frame._apply_chat(frame._open_generation, False, [], 0,
+                      RuntimeError("synthetic Muse transport details"))
+
+
+def s_main_muse_restore(frame, env):
+    """Return from the Muse outage probe to the original Visual probe chat."""
+    from thechatplace import session_filter as sf
+    frame._apply_filter(sf.DEFAULT)  # every chat not archived or hidden (#548)
+    _open(frame, "Visual probe")
+    frame.focus_messages()
+
+
+def s_main_muse_empty(frame, env):
+    """A successful empty Muse catalog, with other providers still available."""
+    from thechatplace import session_filter as sf
+    frame.unload_session()
+    _muse_probe(frame, env, empty=True)
+    frame._apply_filter(sf.from_old_view("provider:muse", frame._filter_context()))
+    frame.focus_sessions()
 
 
 def s_main_codex_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_owned(frame, env):
@@ -835,8 +1127,8 @@ def s_main_codex_owned(frame, env):
     from thechatplace.sessions import WORKING
     import fake_env
 
-    s_main_codex(frame, env)
-    info = frame._open
+    # Opening the preview and then the owned chat announces the same load twice.
+    info = _add_codex_preview(frame, env)
     record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="codex")
     frame.store.add(record)
     state = CodexChatState(info.cli_session_id, WORKING, "turn", "inProgress",
@@ -859,13 +1151,14 @@ def s_main_codex_owned(frame, env):
 
 
 def s_main_codex_last_message(frame, env):
-    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, FIELD_LAST_MESSAGE]
     frame.sessions._providers["codex"].fill_last_messages(
         s for s in frame._snapshot.sessions if s.provider == "codex")
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_interrupted(frame, env):
@@ -940,6 +1233,7 @@ def s_main_copilot(frame, env, events=None, title="Copilot history preview", cli
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     provider = CopilotProvider(root)
     frame.sessions = SessionController([ClaudeConversations(), provider])
+    _keep_agent_conversations(frame)
     snapshot = dataclasses.replace(frame._snapshot,
                                    sessions=[*frame._snapshot.sessions,
                                              *provider.collect().sessions])
@@ -1058,11 +1352,12 @@ def s_main_copilot_auto(frame, env):
 
 
 def s_main_copilot_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_COPILOT
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_copilot(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_COPILOT)
+    frame._apply_filter(sf.from_old_view("provider:copilot", frame._filter_context()))
 
 
 def s_main_activity(frame, env):
@@ -1153,6 +1448,12 @@ def d_shortcuts_plain(frame, env):
     return lambda: frame._modal(ShortcutsDialog(frame))
 
 
+def d_muse_login(frame, env):
+    from thechatplace.ui.dialogs import MuseLoginDialog
+    dialog = MuseLoginDialog(frame, "https://meta.ai/device", "ABCD-EFGH", lambda: None)
+    return lambda: frame._muse_modal(dialog)
+
+
 def d_user_guide(frame, env):
     return frame.on_user_guide
 
@@ -1184,14 +1485,35 @@ def d_message_plain(frame, env):
     return frame.on_read_message
 
 
-def d_settings(frame, env):
+def d_settings(frame, env, page=None):
+    """Settings on its first tab, Speech, or on ``page`` (``SETTINGS_PAGES``)."""
     def show():
         # Made-up files are tiny. Finish their queued copies so the retention
         # count is stable across probe captures, independently of scheduling.
         from thechatplace.history_keeper import keeper
         keeper().wait_idle()
-        frame.on_settings()
+        frame.on_settings(page=page)
     return show
+
+
+def d_settings_reading(frame, env):
+    return d_settings(frame, env, "reading")
+
+
+def d_settings_chats(frame, env):
+    return d_settings(frame, env, "chats")
+
+
+def d_settings_claude(frame, env):
+    return d_settings(frame, env, "claude")
+
+
+def d_settings_api_credits(frame, env):
+    return d_settings(frame, env, "api-credits")
+
+
+def d_settings_updates(frame, env):
+    return d_settings(frame, env, "updates")
 
 
 def d_sounds(frame, env):
@@ -1237,23 +1559,28 @@ class _ProbeGallery:
         return self.entries
 
 
-def d_sound_gallery(frame, env):
-    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+def probe_gallery():
+    """The made-up gallery: two schemes."""
     from theideaplace_appkit import soundgallery
-    from thechatplace import sound_events
-    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     entries = [soundgallery.Entry("rain-at-night", "Rain at Night", "Synthetic Author", "CC0-1.0",
                                   "Soft, low sounds for working late, with a quiet tap for tools.",
                                   "rain-at-night-" + "a" * 16 + ".tcpsounds", 1000, "a" * 64, 12),
                soundgallery.Entry("bright-bells", "Bright Bells", "Another Author", "CC-BY-4.0",
                                   "Clear bells.", "bright-bells-" + "b" * 16 + ".tcpsounds",
                                   1000, "b" * 64, 15)]
+    return _ProbeGallery(entries)
+
+
+def d_sound_gallery(frame, env):
+    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+    from thechatplace import sound_events
+    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     added = sound_events.Scheme("user-" + "b" * 32, "Bright Bells", False,
                                 source={"gallery": "bright-bells", "sha256": "b" * 64})
 
     def show():
         dialog = SoundGalleryDialog(frame, sound_events.load_schemes({}) + [added],
-                                    lambda: _ProbeGallery(entries), frame._say)
+                                    probe_gallery, frame._say)
         try:
             dialog.ShowModal()
         finally:
@@ -1262,9 +1589,16 @@ def d_sound_gallery(frame, env):
 
 
 def d_settings_codex(frame, env):
+    """Settings' Codex tab with Codex installed."""
     from thechatplace import platform_paths
     platform_paths.find_codex = lambda: "synthetic-native-codex"
-    return d_settings(frame, env)
+    return d_settings(frame, env, "codex")
+
+
+def d_settings_codex_missing(frame, env):
+    from thechatplace import platform_paths
+    platform_paths.find_codex = lambda: None
+    return d_settings(frame, env, "codex")
 
 
 def d_settings_copilot(frame, env):
@@ -1272,7 +1606,27 @@ def d_settings_copilot(frame, env):
     folder = env["tmp"] / "copilot" / "session-state" / "synthetic-copilot"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "events.jsonl").touch()
-    return d_settings(frame, env)
+    return d_settings(frame, env, "chats")
+
+
+def d_settings_muse(frame, env):
+    """Settings on Windows with Muse Code installed and its preview on: its
+    preview check box (#701) and its git check box (OpenSSL), which is
+    hidden while the preview is off, show. Put back afterwards."""
+    from thechatplace import platform_paths
+
+    def show():
+        original = platform_paths.offers_muse_git_options, platform_paths.find_muse
+        preview = frame.speech.muse_enabled
+        platform_paths.offers_muse_git_options = lambda: True
+        platform_paths.find_muse = lambda *a, **k: platform_paths.MuseLookup("muse.exe")
+        frame.speech.muse_enabled = True
+        try:
+            d_settings(frame, env, "chats")()  # the tab they're on (#939)
+        finally:
+            platform_paths.offers_muse_git_options, platform_paths.find_muse = original
+            frame.speech.muse_enabled = preview
+    return show
 
 
 def d_settings_speech_problem(frame, env):
@@ -1291,6 +1645,105 @@ def d_settings_speech_problem(frame, env):
 
 def d_new_session(frame, env):
     return frame.on_new_session
+
+
+def d_new_session_codex_remembered(frame, env):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "gpt-5.5"
+    frame.speech.codex_last_effort = "high"
+    return lambda: frame._modal(NewSessionDialog(
+        frame, str(env["folders"]["Scratch"]), providers=("claude", "codex"),
+        provider="codex", load_models=lambda done: None))
+
+
+def _claude_probe_catalog():
+    """A synthetic Claude Code model list, shaped like initialize's (#843)."""
+    from thechatplace.claude_cli import ClaudeModel
+    every = ("low", "medium", "high", "xhigh", "max")
+    return (ClaudeModel("", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("opus", "Opus 5.5", "For complex work and everyday tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks",
+                        "claude-sonnet-5-5", every),
+            ClaudeModel("haiku", "Haiku 5.5", "Fastest for quick answers", "claude-haiku-5-5", every),
+            ClaudeModel("claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks",
+                        "claude-opus-4-8", every, True, True),
+            ClaudeModel("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers",
+                        "claude-haiku-4-5-20251001", (), False, True))
+
+
+def d_model_details(frame, env):
+    """About models for Claude, from New Session with Claude Code's list read."""
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    owner._claude_catalogs["subscription"] = _claude_probe_catalog()
+    owner._claude_status["subscription"] = ("Claude Code's own list, read at 2:41 PM. The "
+                                            "versions and effort levels are what Claude Code reported.")
+    owner._on_provider()
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Claude", choices, "sonnet", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_new_session_claude_versions(frame, env):
+    """New Session once Claude Code's list is read: each model with its
+    version, and Effort as the chosen model takes it (#843)."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    dialog._claude_catalogs["subscription"] = _claude_probe_catalog()
+    dialog._on_provider()
+    dialog._choose_model("claude-haiku-4-5-20251001")
+    return lambda: frame._modal(dialog)
+
+
+def d_model_details_codex(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "subscription", (
+        CodexModel("probe-fast", "Synthetic fast model", ("low", "high"), "low", False,
+                   "For small tasks that need a quick response.", ("text",)),
+        CodexModel("probe-deep", "Synthetic reasoning model", ("medium", "high"), "medium", True,
+                   "For difficult analysis across several files.", ("text", "image"))))
+    status = "Synthetic provider catalog fetched for the visual probe."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex", choices, "probe-fast", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("copilot", "subscription", (("", "Copilot's configured model"),
+        ("probe", "Synthetic Copilot model (1x)")))
+    status = ("The models Copilot offered its latest chat here. Refresh reads that list "
+              "again; it doesn't start a chat.")
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "probe", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot_empty(frame, env):
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]),
+                             providers=("copilot",), provider="copilot")
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_api(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "api", (
+        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True, catalog_source="dated"),
+        CodexModel("probe-unpriced", "Synthetic unpriced model", (), "", False)))
+    status = "Dated API choices. Live choices may be unavailable; refresh does not update the dated price table."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex, API credits", choices, "gpt-5-nano", status,
+        lambda done: done(choices, status), frame._feedback))
 
 
 def d_new_session_worktree(frame, env):
@@ -1403,6 +1856,7 @@ def d_new_session_unpriced(frame, env):
     dialog._api_models = (CodexModel('future-model', 'Future model', ('low',), 'low', False),)
     dialog.charge.SetSelection(1)
     dialog._on_charge()
+    dialog._choose_model("future-model")
     return lambda: frame._modal(dialog)
 
 
@@ -1429,6 +1883,16 @@ def d_express_continue(frame, env):
                 "Continue it here, as a copy you can reply to?")
     return lambda: frame._modal(ContinueHereQuestionDialog(frame, express.reply_title(info),
                                                            question))
+
+
+def d_yes_no(frame, env):
+    """The dialog every Yes or No question is asked with (#774), with the
+    longest kind: deleting a chat for good."""
+    from thechatplace.ui import dialogs
+    real = getattr(dialogs.YesNoDialog, "real", dialogs.YesNoDialog)
+    return lambda: frame._modal(real(
+        frame, 'Delete "Visual probe" permanently? Its conversation (Claude Code\'s transcript) is '
+        "deleted from this computer and can't be brought back.", "Delete Session Permanently"))
 
 
 def d_codex_new(frame, env):
@@ -1478,11 +1942,81 @@ def d_copilot_continue(frame, env):
         source_state=WORKING, copilot_models=models))
 
 
+def d_muse_continue(frame, env):
+    """Continue Here from a chat started in Muse Code that may still be
+    working (#701): the longest note, and Model and Effort starting on the
+    original chat's own."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    from thechatplace.sessions import WORKING
+    choices = {"models": (("muse-probe-a", "muse-probe-a", ("low", "medium", "high"), "high"),
+                          ("muse-probe-b", "muse-probe-b", ("minimal", "low", "high", "max"), "max")),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
+        continue_from="Muse Code still working", providers=("muse",), provider="muse",
+        source_state=WORKING, load_muse_choices=lambda done: done(choices, False)))
+
+
 def d_copilot_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
                                                 providers=("claude", "codex", "copilot"),
                                                 provider="copilot"))
+
+
+def d_muse_new(frame, env):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    # Synthetic choices shaped like installed Muse 1.4.24's, so Model,
+    # Effort and Permission mode show their lists, not only Muse's defaults.
+    choices = {"models": (("muse-probe-a", "muse-probe-a", ("low", "medium", "high"), "high"),
+                          ("muse-probe-b", "muse-probe-b", ("minimal", "low", "high", "max"), "max")),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
+                                                providers=("claude", "muse"),
+                                                provider="muse",
+                                                load_muse_choices=lambda done: done(choices, False)))
+
+
+def d_muse_approval(frame, env):
+    """Muse Code asks permission to run a command in an owned chat."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    # Shaped as the window builds it from a 1.5.0 request: the heading
+    # says what it would do and the tool, the box holds the command (#701).
+    # The tool's name is a long one, so the layout check measures the
+    # heading wrapped.
+    dialog = MuseApprovalDialog(frame, "Muse probe chat",
+                                "pytest -q tests/test_muse_execution.py",
+                                '{"command": "pytest -q tests/test_muse_execution.py"}', "approval",
+                                heading="Muse Code wants to run a command, using "
+                                        "synthetic_server__run_a_command_in_the_workspace")
+    return lambda: frame._modal(dialog)
+
+
+def d_muse_question(frame, env):
+    """An actual answer entry, rather than an allow/deny decision."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    dialog = MuseApprovalDialog(frame, "Muse probe chat", "Choose a test scope", "",
+                                "question", questions=({
+                                    "id": "scope", "header": "Scope",
+                                    "question": "Which synthetic tests should run?",
+                                    "selection": {"mode": "single"},
+                                    "options": [{"label": "Focused tests"},
+                                                {"label": "Full suite"}],
+                                },))
+    return lambda: frame._modal(dialog)
+
+
+def d_chat_permissions_muse(frame, env):
+    """Chat, Chat Settings, Chat Permissions for an owned Muse Code chat:
+    nothing is kept here, so there are no rules to remove."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.ui.dialogs import ChatPermissionsDialog
+    from thechatplace.ui.permission_hosts import MusePermissions
+    record = OwnSession("probe-muse", "Muse probe chat",
+                        str(env["folders"]["Scratch"]), provider="muse", started=True)
+    host = MusePermissions(frame, record.to_info(), record)
+    return lambda: frame._modal(ChatPermissionsDialog(frame, record.title, host))
 
 
 def d_new_session_copilot(frame, env):
@@ -1593,8 +2127,9 @@ def d_codex_mode(frame, env, plan=False):
     dialog = single_choice_dialog(frame, codex_permission_prompt(frame, title, folder, access),
         'Change Permission Mode', [label + (' (now)' if value == now else '')
                                    + (' (file access now)' if plan and value == grant else '')
-                                   for value, label in choices])
-    dialog.SetSelection([value for value, _label in choices].index(now))
+                                   for value, label in choices],
+        list_name='Permission mode',
+        selection=[value for value, _label in choices].index(now))
     return lambda: frame._modal(dialog)
 
 
@@ -1615,8 +2150,8 @@ def d_copilot_change_mode(frame, env):
     labels = [f"{label} (now)" if value == COPILOT_AUTO else label
               for value, label in offered]
     dialog = single_choice_dialog(frame, f"Mode for {title}:",
-                                  "Change Permission Mode", labels)
-    dialog.SetSelection(len(labels) - 1)
+                                  "Change Permission Mode", labels,
+                                  selection=len(labels) - 1)
     return lambda: frame._modal(dialog)
 
 
@@ -1647,7 +2182,7 @@ def d_codex_models(frame, env):
         dialog._set_codex_models((CodexModel('synthetic', 'Synthetic Codex model',
             ('low', 'medium', 'high', 'xhigh'), 'medium', True),), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(4)
         frame._modal(dialog)
     return show
@@ -1765,7 +2300,10 @@ def d_ask_aside(frame, env, provider='Claude'):
     def ask(question, on_event):
         runners.append(on_event)
         return Asked()
-    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider)
+    # Its feedback is the window's, as the app gives it (codex_extras.py,
+    # claude_extras.py), so "Stopped asking" reaches a screen reader (#936).
+    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider,
+                            feedback=frame._feedback)
     dialog.question.SetValue("Which file did you change for the upload bug?")
     dialog.on_ask()
     runners[0](AsideEvent("done", "uploader.py: it now flushes and closes the file before it "
@@ -1831,6 +2369,120 @@ def d_codex_tools(frame, env):
                                   CodexTool('ccd_session_mgmt', 'connected', off_for_chat=False, is_session_tools=True),
                                   CodexTool('app:demo', 'available', app_id='demo', display_name='Project documents')], '')
     return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
+
+
+def d_codex_tools_apps_unavailable(frame, env):
+    """Codex couldn't list apps (#729): the "Apps unavailable" row after the
+    configured servers, selected, so its neutral button and its words in
+    Details show."""
+    from thechatplace.providers.codex_tools import CodexTool, apps_unavailable
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    host = CodexConnectedTools(frame, frame._open)
+    rows = [CodexTool('project-notes', 'connected', ('find_notes',), False),
+            CodexTool('reference-search', 'off', (), True),
+            apps_unavailable('Codex timed out while listing apps.')]
+    host.load = lambda done: done(rows, '')
+
+    def opener():
+        dialog = ConnectedToolsDialog(frame, 'Codex review', host)
+        dialog._fill(rows, select=len(rows) - 1)
+        return frame._modal(dialog)
+    return opener
+
+
+def d_codex_tools_more_apps(frame, env):
+    """The ChatGPT catalog as one row (#729's end-to-end test): the servers,
+    the apps the account can use, then "More ChatGPT apps", selected, so its
+    neutral button and its words in Details show."""
+    from thechatplace.providers.codex_tools import CodexTool, more_apps
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    host = CodexConnectedTools(frame, frame._open)
+    rows = [CodexTool('project-notes', 'connected', ('find_notes',), False),
+            CodexTool('reference-search', 'off', (), True),
+            CodexTool('app:docs', 'available', app_id='docs', display_name='Project documents'),
+            CodexTool('app:maps', 'available', app_id='maps', display_name='Trail maps'),
+            more_apps(5022)]
+    host.load = lambda done: done(rows, '')
+
+    def opener():
+        dialog = ConnectedToolsDialog(frame, 'Codex review', host)
+        dialog._fill(rows, select=len(rows) - 1)
+        return frame._modal(dialog)
+    return opener
+
+
+def d_codex_tools_read_only(frame, env):
+    """A Codex chat started elsewhere (#729's acceptance test): the servers
+    set up for its folder, with no Turn Off for This Chat, since its tools
+    can't change here."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    info = SimpleNamespace(cli_session_id='probe-elsewhere', is_own=False, title='Codex review',
+                           key=None)
+    host = CodexConnectedTools(frame, info)
+    host.load = lambda done: done([
+        CodexTool('project-notes', 'configured', off_for_chat=False, read_only=True),
+        CodexTool('everything', 'configured', off_for_chat=False, read_only=True,
+                  auth='unsupported')], '')
+    return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
+
+
+def d_codex_tools_sign_in(frame, env):
+    """Connected Tools' Sign In asks before opening a server's sign-in page
+    (#598), titled for what it is, with where it goes and the whole address on
+    the Address box's one line, and no Answer Later (#729's acceptance
+    test). The dialog the host itself builds."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import sign_in_dialog
+    s_main_codex_owned(frame, env)
+    server = CodexTool('project-notes', 'needs-auth', (), False)
+    url = ('https://notes.example/authorize?response_type=code&client_id=probe-client'
+           '&redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback&state=probe')
+    return lambda: frame._modal(sign_in_dialog(frame, server, url, feedback=frame._feedback))
+
+
+def s_main_codex_queue_edited(frame, env):
+    from dataclasses import replace
+    from thechatplace.providers.codex_input import CodexInput
+    import wx
+    import fake_env
+    s_main_codex_owned(frame, env)
+    info = frame._open
+    state = frame._codex_states[info.key]
+    queued = CodexInput('Run the unit tests next.')
+    state = replace(state, queued=(queued,))
+    frame._codex_states[info.key] = state
+    runtime = frame.sessions._providers['codex'].runtime
+    def take(record, index, expected):
+        assert index == 0 and expected is queued
+        runtime.snapshot = lambda native: replace(state, queued=())
+        wx.CallAfter(frame._on_owned_update, 'codex', replace(state, queued=()))
+        return expected
+    runtime.take_queued = take
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 1)
+    frame.edit_queued()
+    fake_env.pump(lambda: frame.reply_text.GetValue().startswith('Run the unit tests next.'), timeout=10)
+
+
+def d_codex_tool_approval(frame, env):
+    from thechatplace.providers.codex_requests import decode_request, ELICITATION
+    from thechatplace.ui.dialogs import ElicitationDialog
+    request = decode_request('probe-tool-approval', ELICITATION, {
+        'threadId':'probe', 'turnId':'turn', 'serverName':'project-notes', 'mode':'form',
+        'message':'Allow project-notes to run tool "update_note"?',
+        'requestedSchema':{'type':'object','properties':{}},
+        '_meta':{'codex_approval_kind':'mcp_tool_call',
+                 'tool_params':{'note':'build checklist','text':'Run the tests before publishing.'}}})
+    return lambda: frame._modal(ElicitationDialog(frame, 'Codex review', request.elicitation(),
+                                                 feedback=frame._feedback))
 
 
 def d_codex_tools_empty(frame, env):
@@ -2011,6 +2663,18 @@ def d_manage_groups(frame, env):
     return frame.on_manage_groups
 
 
+def d_filter_sessions(frame, env):
+    """View, Show Sessions, Filter Sessions (#548), with two groups and a
+    filter that narrows two categories, so cleared rows show beside ticked
+    ones."""
+    from thechatplace import session_filter as sf
+    frame.groups.create("Releases")
+    frame.groups.create("Website")
+    frame._set_filter(sf.DEFAULT.with_cleared(sf.AI, {"copilot"}).with_cleared(
+        sf.STATUS, {"idle"}))
+    return frame.on_filter_sessions
+
+
 def d_command_picker(frame, env):
     import fake_env
     from thechatplace.ui.main_frame import _folder_key
@@ -2087,6 +2751,29 @@ def d_find_all(frame, env):
                for info in (frame._current_info(key) for key in frame._list_keys) if info]
     results = search_sessions(targets, "the")
     return lambda: frame._open_find_results(results)
+
+
+def d_favorite_messages(frame, env):
+    """Tools, Favorite Messages (#312): a long message, a list of commands to
+    copy from, and one whose chat has been deleted."""
+    import dataclasses
+    from thechatplace.favorites import message_favorite
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _open(frame, "Visual probe")
+    stamp = "2026-10-06T07:00:00Z"
+    commands = ChatMessage(
+        ASSISTANT, "The commands you use most:\n\n```bash\ngit status\ngit log -1\n```\n\nAnd to "
+        "clean up:\n\n```powershell\nRemove-Item build -Recurse\n```", stamp, "commands")
+    for message in (commands, frame._chat_messages[-1]):
+        frame.favorites.add(message_favorite(frame._open, frame._chat_messages, message))
+    frame.favorites.add(dataclasses.replace(
+        message_favorite(frame._open, [commands], commands), id="gone", chat_key="own:gone",
+        native_id="gone", title="Release checklist", chat_deleted=True))
+    return frame.on_favorite_messages
+
+
+def d_favorite_messages_empty(frame, env):
+    return frame.on_favorite_messages
 
 
 def d_changes(frame, env):
@@ -2296,6 +2983,61 @@ def d_usage(frame, env):
     return frame.on_usage
 
 
+def _usage_spending_data(env):
+    """Made-up figures for every built-in provider: a Claude report from two
+    hours ago, Claude API spending with a starting balance, a Codex report
+    read six hours ago (longer than its five-hour window, so its row is the
+    stale "when read" wording, #976), and a Copilot report from its last read."""
+    import datetime
+    from thechatplace import spend_ledger
+    from thechatplace.providers import usage_figures, usage_sources
+    now = time.time()
+    # Fixed reset times, far enough ahead to be named by date, and ages
+    # relative to now, so every picture says the same.
+    resets = time.mktime((2030, 3, 1, 9, 0, 0, 0, 0, -1))
+    usage_sources.save_claude_report({"status": "allowed", "unifiedWindows": {
+        "five_hour": {"utilization": 0.12, "resetsAt": resets},
+        "seven_day": {"utilization": 0.85, "resetsAt": resets + 86400}}}, now=now - 7200)
+    ledger = spend_ledger.default_ledger("claude")
+    done = ledger.reserve("own-1")
+    ledger.settle(done, 31.40)
+    ledger.close(done, complete=True)
+    usage_figures.set_starting_balance("claude-api", usage_figures.Balance(
+        50.0, datetime.date(2026, 12, 1)))
+    usage_figures.save_report("codex", {"rateLimitsByLimitId": {"codex": {
+        "limitName": "Codex", "primary": {"usedPercent": 40, "windowDurationMins": 300,
+                                          "resetsAt": int(resets)}}}}, now - 6 * 3600)
+    usage_figures.save_report("copilot", {"premium_interactions": {
+        "usedRequests": 186, "entitlementRequests": 300}}, now - 3 * 3600)
+
+
+def d_usage_spending(frame, env):
+    """Tools, Usage and Spending (Ctrl+Shift+4) with every built-in
+    provider's figures, read synchronously so the picture has them."""
+    from thechatplace.providers import usage_figures
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    from thechatplace.providers.usage_sources import plan_checks
+    from types import SimpleNamespace
+    checks = SimpleNamespace(plan_check=lambda provider: lambda: "Codex usage report updated.")
+    _usage_spending_data(env)
+    groups = usage_figures.gather()
+
+    def show():
+        dialog = UsageSpendingDialog(frame, frame._copy_usage_spending, frame._feedback,
+                                     gather=lambda: groups, plan_checks=plan_checks(checks))
+        dialog._loaded(dialog._request, groups)
+        return frame._modal(dialog)
+    return show
+
+
+def d_starting_balance(frame, env):
+    """Set Starting Balance, on the Claude API's saved balance."""
+    from thechatplace.providers import usage_figures
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
+    _usage_spending_data(env)
+    return lambda: frame._modal(StartingBalanceDialog(frame, usage_figures.balance_sources()))
+
+
 def d_usage_breakdown(frame, env):
     """Usage and Context with what fills the context (#468), as Claude Code
     answered get_context_usage at the end of the latest turn."""
@@ -2324,7 +3066,6 @@ def d_stop_background_task(frame, env):
     dialog = single_choice_dialog(frame, "Background work in Visual probe. Stop which?",
                                   "Stop Background Task",
                                   [live_turn.background_choice(e, 190.0) for e in entries])
-    dialog.SetSelection(0)
     return lambda: frame._modal(dialog)
 
 
@@ -2397,6 +3138,12 @@ def d_about_you_codex(frame, env):
 
 def d_session_columns(frame, env):
     return frame.on_session_columns
+
+
+def d_message_columns(frame, env):
+    """View, Message List Columns, with no chat open: its preview is a
+    made-up reply with a cost."""
+    return frame.on_message_columns
 
 
 def d_prompts(frame, env):
@@ -2660,13 +3407,32 @@ def d_rename(frame, env):
     return frame.on_rename
 
 
+def d_rename_other(frame, env):
+    """Another app's session (#1003): what an empty name does, then the label."""
+    _select(frame, "Fix the flaky upload test")
+    return frame.on_rename
+
+
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-hand-offs-mode": ("dialog", d_agent_hand_offs_mode,
+                             "Agent Conversation Hand-offs: how replies go across, and the turn limit"),
+    "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
+    "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
+    "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
+    "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
+    "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
+    "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
+    "about-models-copilot": ("dialog", d_model_details_copilot, "About models, cached Copilot choices"),
+    "about-models-api": ("dialog", d_model_details_api, "About models, dated API prices"),
     'main-openai-unpriced': ('window', s_main_openai_unpriced, 'Status bar with priced spending, unpriced tokens and an allowance'),
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
     "main-start": ("window", s_main_start, "Main window as it opens: session list, no session loaded"),
+    "main-topics": ("window", s_main_topics, "A chat with two topics, each under a row of its own"),
+    "main-topic-reply": ("window", s_main_topic_reply,
+                         "The reply box named for an earlier topic with a long name"),
     "main-own": ("window", s_main_own, "An own session loaded: messages and the reply box"),
     "main-api-chat": ("window", s_main_api_chat,
                       "A chat on API credits loaded: its row, heading and title say so, and "
@@ -2687,6 +3453,14 @@ SURFACES = {
                   "Kept Claude history after its original transcript is removed: read-only"),
     "main-codex": ("window", s_main_codex,
                    "Synthetic Codex history in the shared window: read-only controls and Codex labels"),
+    "main-muse": ("window", s_main_muse,
+                  "Synthetic Muse Code history in the shared window: read-only controls and Muse Code labels"),
+    "main-muse-owned": ("window", s_main_muse_owned,
+                        "Owned Muse Code chat at work, with a message queued behind its turn"),
+    "main-muse-unavailable": ("window", s_main_muse_unavailable,
+                              "Loaded synthetic Muse Code history with a safe history-read failure status"),
+    "main-muse-empty": ("window", s_main_muse_empty,
+                        "Empty Muse Code filter with persistent guidance to start a Muse conversation and refresh"),
     "main-codex-owned": ("window", s_main_codex_owned,
                          "Owned Codex chat with send/stop controls, queued text and a draft"),
     "main-codex-interrupted": ("window", s_main_codex_interrupted,
@@ -2721,13 +3495,22 @@ SURFACES = {
     "main-narrow": ("window", s_main_narrow, "An own session in a 640 by 480 window"),
     "shortcuts-page": ("dialog", d_shortcuts_page, "Help, Keyboard Shortcuts (formatted page)"),
     "shortcuts-plain": ("dialog", d_shortcuts_plain, "Keyboard Shortcuts as plain text"),
+    "muse-login": ("dialog", d_muse_login, "Muse Code device-code sign-in"),
     "user-guide": ("dialog", d_user_guide, "Help, User Guide (formatted page)"),
     "message-formatted": ("dialog", d_message_formatted,
                           "A message read as a formatted page: heading, list, code, table, link"),
     "whole-chat": ("dialog", d_whole_chat, "A whole chat as one page, on the selected message"),
     "message-plain": ("dialog", d_message_plain, "The same message as plain text"),
-    "settings": ("dialog", d_settings, "Settings with no Codex installation"),
-    "settings-codex": ("dialog", d_settings_codex, "Settings with Codex automatically included"),
+    "settings": ("dialog", d_settings, "Settings, Speech tab"),
+    "settings-reading": ("dialog", d_settings_reading, "Settings, Reading tab"),
+    "settings-chats": ("dialog", d_settings_chats,
+                       "Settings, Chats tab, with no Codex installation"),
+    "settings-claude": ("dialog", d_settings_claude, "Settings, Claude tab"),
+    "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
+    "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
+    "settings-codex-missing": ("dialog", d_settings_codex_missing, "Settings, installing Codex"),
+    "settings-codex": ("dialog", d_settings_codex,
+                       "Settings, Codex tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
     "sounds-own-scheme": ("dialog", d_sounds_own_scheme, "Tools, Sounds on a scheme of your own"),
     "sound-gallery": ("dialog", d_sound_gallery, "Tools, Sounds, Browse Gallery: two schemes, one added"),
@@ -2735,7 +3518,10 @@ SURFACES = {
     "sound-tutorial-from-sounds": ("dialog", d_sound_tutorial_from_sounds,
                                    "Tools, Sounds, Sound Tutorial: the scheme Sounds shows"),
     "settings-copilot": ("dialog", d_settings_copilot,
-                         "Settings once Copilot CLI has a session: its check box shows"),
+                         "Settings, Chats tab, once Copilot CLI has a session: its check box shows"),
+    "settings-muse": ("dialog", d_settings_muse,
+                      "Settings, Chats tab, with Muse Code installed and its preview on (Windows): "
+                      "its preview and Git check boxes"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),
@@ -2745,11 +3531,17 @@ SURFACES = {
     "new-session-fable-plan": ("dialog", d_new_session_fable_plan,
                                "New Session on a Max plan, with Fable chosen and its note "
                                "(#722)"),
+    "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
+                                    "New Session with Claude Code's model list read: versions, "
+                                    "a pinned Haiku 4.5 and its Effort (#843)"),
+    "new-session-codex-remembered": ("dialog", d_new_session_codex_remembered,
+                                     "New Session with remembered Codex model and effort while the list loads"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
     "express-continue": ("dialog", d_express_continue,
                          "Express's R on a chat that can't be replied to: Continue Here or Cancel"),
+    "yes-no": ("dialog", d_yes_no, "A Yes or No question: Delete Session Permanently, No default"),
     "usage-credits": ("dialog", d_usage_credits,
                       "Use usage credits? when a Fable turn would be charged to usage credits, "
                       "Cancel default (#722)"),
@@ -2761,8 +3553,15 @@ SURFACES = {
     "codex-auto-review": ("dialog", d_codex_auto_review, "New Codex chat with automatic approval review selected"),
     "codex-review-history": ("dialog", d_codex_review_history, "Automatic reviewer, boundaries and recent decisions"),
     "copilot-new": ("dialog", d_copilot_new, "New Session with Copilot selected as Provider"),
+    "muse-new": ("dialog", d_muse_new, "New Session with Muse Code selected as Provider"),
+    "muse-approval": ("dialog", d_muse_approval, "Muse Code asks permission to run a command"),
+    "muse-question": ("dialog", d_muse_question, "Answer a Muse Code question with a choice or typed text"),
+    "chat-permissions-muse": ("dialog", d_chat_permissions_muse,
+                              "Chat Permissions: an owned Muse Code chat keeps no rules"),
     "copilot-continue": ("dialog", d_copilot_continue,
                          "Continue Here from a Copilot CLI chat that may still be working"),
+    "muse-continue": ("dialog", d_muse_continue,
+                      "Continue Here from a Muse Code chat that may still be working"),
     "new-session-copilot": ("dialog", d_new_session_copilot,
                             "New Session for Copilot, choosing from the models it offered"),
     "copilot-permission": ("dialog", d_copilot_permission, "Copilot asks to run a command, once"),
@@ -2795,6 +3594,16 @@ SURFACES = {
     "ask-aside": ("dialog", d_ask_aside, "Ask Aside: questions about a chat, one answered"),
     "codex-aside": ("dialog", d_codex_aside, "Codex Ask Aside using the shared question history"),
     "codex-tools": ("dialog", d_codex_tools, "Codex MCP selection through explicitly authorised copies"),
+    "codex-tools-apps-unavailable": ("dialog", d_codex_tools_apps_unavailable,
+                                     "Codex Connected Tools when Codex couldn't list apps"),
+    "codex-tools-more-apps": ("dialog", d_codex_tools_more_apps,
+                              "Codex Connected Tools with the ChatGPT apps not set up as one row"),
+    "codex-tools-read-only": ("dialog", d_codex_tools_read_only,
+                              "Codex Connected Tools in a chat started elsewhere"),
+    "codex-tools-sign-in": ("dialog", d_codex_tools_sign_in,
+                            "Connected Tools' Sign In asks before opening a sign-in page"),
+    "codex-tool-approval": ("dialog", d_codex_tool_approval, "Codex tool-call consent with exact arguments and a one-time answer"),
+    "main-codex-queue-edited": ("window", s_main_codex_queue_edited, "A queued Codex message returned to its draft without stopping the turn"),
     "codex-tools-empty": ("dialog", d_codex_tools_empty,
                           "Codex Connected Tools with none set up: why, and how to add one"),
     "codex-commands": ("dialog", d_codex_commands, "Codex commands and explicit skills"),
@@ -2821,6 +3630,7 @@ SURFACES = {
                          "Claude asks about text it wrote just before, with an option's preview"),
     "plan": ("dialog", d_plan, "Claude's plan to approve"),
     "manage-groups": ("dialog", d_manage_groups, "Session, Manage Groups"),
+    "filter-sessions": ("dialog", d_filter_sessions, "View, Show Sessions, Filter Sessions"),
     "command-picker": ("dialog", d_command_picker, "Insert Command or Skill"),
     "bug-report": ("dialog", d_bug_report, "Help, Report a Bug"),
     "code-blocks": ("dialog", d_code_blocks, "Tools, Lists: a message's code blocks"),
@@ -2832,6 +3642,10 @@ SURFACES = {
     "local-file-reading": ("dialog", d_local_file_reading,
                            "Formatted reading: local document and missing file links"),
     "find-all": ("dialog", d_find_all, "View, Find in All Sessions: the results"),
+    "favorite-messages": ("dialog", d_favorite_messages,
+                          "Tools, Favorite Messages: messages from two chats, one deleted"),
+    "favorite-messages-empty": ("dialog", d_favorite_messages_empty,
+                                "Tools, Favorite Messages with none"),
     "changes": ("dialog", d_changes, "Tools, Lists: Changed Files"),
     "lists-codex-files": ("dialog", d_lists_codex_files, "Codex Changed Files: updates, additions, deletions and renames"),
     "lists-codex-deleted-file": ("dialog", d_lists_codex_deleted_file, "Codex Changed Files: a deleted file's old line range"),
@@ -2847,6 +3661,10 @@ SURFACES = {
     "lists-codex-owned-no-tasks": ("dialog", d_lists_codex_owned_no_tasks, "Tools, Tasks: owned Codex chat with no tasks"),
     "properties-codex-tasks": ("dialog", d_properties_codex_tasks, "Codex Properties with live task progress"),
     "usage": ("dialog", d_usage, "Tools, Usage and Context"),
+    "usage-spending": ("dialog", d_usage_spending,
+                       "Tools, Usage and Spending with every provider's figures"),
+    "starting-balance": ("dialog", d_starting_balance,
+                         "Usage and Spending, Set Starting Balance"),
     "usage-breakdown": ("dialog", d_usage_breakdown,
                         "Usage and Context with what fills a Claude chat's context"),
     "stop-background-task": ("dialog", d_stop_background_task,
@@ -2859,6 +3677,7 @@ SURFACES = {
     "about-you": ("dialog", d_about_you, "Tools, What AI Knows About You: Claude"),
     "about-you-codex": ("dialog", d_about_you_codex, "What AI Knows About You: Codex"),
     "session-columns": ("dialog", d_session_columns, "View, Session List Columns"),
+    "message-columns": ("dialog", d_message_columns, "View, Message List Columns"),
     "prompts": ("dialog", d_prompts, "Chat, Prompts"),
     "keyboard-shortcuts": ("dialog", d_keyboard_shortcuts,
                            "Tools, Customize Keyboard Shortcuts: one key changed, one removed"),
@@ -2881,6 +3700,9 @@ SURFACES = {
     'openai-usage': ('dialog', d_openai_usage, 'OpenAI Usage with estimated maximum and unknown spending'),
     "relay": ("dialog", d_relay, "Send Reply to Another Chat: a Codex reply going to a Claude chat"),
     "express-reply": ("dialog", d_express_reply, "Express's reply box (R), named for its chat"),
+    "new-topic": ("dialog", d_new_topic, "New Topic: its name, with the next number offered"),
+    "go-to-topic": ("dialog", d_go_to_topic, "Go to Topic: a chat's topics in a list"),
+    "rename-topic": ("dialog", d_rename_topic, "Rename Topic: a new name for one"),
     "rewind": ("dialog", d_rewind, "Retry from Here on your first message: Conversation only chosen"),
     "rewind-files": ("dialog", d_rewind_files,
                      "Retry from Here with Conversation and files chosen: the warning in What Happens"),
@@ -2894,9 +3716,12 @@ SURFACES = {
                               "Three new Codex agents with automatic approval review selected"),
     "agent-new-copilot": ("dialog", d_agent_new_copilot,
                           "New Agent Conversation with a new Claude chat and a new Copilot chat"),
+    "agent-new-muse": ("dialog", d_agent_new_muse,
+                       "New Agent Conversation with a new Claude chat and a new Muse Code chat"),
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
+    "rename-other": ("dialog", d_rename_other, "Rename Session on a Claude desktop app session"),
     "main-empty": ("window", s_main_start, "Main window with no sessions at all (a first run)"),
 }
 
@@ -2913,28 +3738,47 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "agent-members-own": "SingleChoiceDialog",
+    "agent-model": "SingleChoiceDialog",
+    "agent-effort": "SingleChoiceDialog",
+    "about-models": "ModelDetailsDialog",
+    "about-models-codex": "ModelDetailsDialog",
+    "about-models-copilot": "ModelDetailsDialog",
+    "about-models-copilot-empty": "ModelDetailsDialog",
+    "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
+    "muse-login": "MuseLoginDialog",
     "user-guide": "FormattedMessageDialog",
     "message-formatted": "FormattedMessageDialog",
     "whole-chat": "FormattedMessageDialog",
     "message-plain": "MessageDialog",
     "settings": "SettingsDialog",
+    "settings-reading": "SettingsDialog",
+    "settings-chats": "SettingsDialog",
+    "settings-claude": "SettingsDialog",
+    "settings-api-credits": "SettingsDialog",
+    "settings-updates": "SettingsDialog",
     "settings-codex": "SettingsDialog",
+    "settings-codex-missing": "SettingsDialog",
     "sounds": "SoundsDialog",
     "sounds-own-scheme": "SoundsDialog",
     "sound-gallery": "SoundGalleryDialog",
     "sound-tutorial": "SoundTutorialDialog",
     "sound-tutorial-from-sounds": "SoundTutorialDialog",
     "settings-copilot": "SettingsDialog",
+    "settings-muse": "SettingsDialog",
     "settings-speech-problem": "SettingsDialog",
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
+    "new-session-claude-versions": "NewSessionDialog",
+    "new-session-codex-remembered": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
     "express-continue": "ContinueHereQuestionDialog",
+    "yes-no": "YesNoDialog",
     "usage-credits": "UsageCreditsDialog",
     "new-session-worktree": "NewSessionDialog",
     "new-session-branch-in-use": "NewSessionDialog",
@@ -2942,7 +3786,12 @@ DIALOG_CLASSES = {
     "codex-auto-review": "NewSessionDialog",
     "codex-review-history": "ChatPermissionsDialog",
     "copilot-new": "NewSessionDialog",
+    "muse-new": "NewSessionDialog",
+    "muse-approval": "MuseApprovalDialog",
+    "muse-question": "MuseApprovalDialog",
+    "chat-permissions-muse": "ChatPermissionsDialog",
     "copilot-continue": "NewSessionDialog",
+    "muse-continue": "NewSessionDialog",
     "new-session-copilot": "NewSessionDialog",
     "copilot-permission": "CodexPermissionDialog",
     "copilot-permission-keep": "CodexPermissionDialog",
@@ -2968,6 +3817,11 @@ DIALOG_CLASSES = {
     "ask-aside": "AskAsideDialog",
     "codex-aside": "AskAsideDialog",
     "codex-tools": "ConnectedToolsDialog",
+    "codex-tools-apps-unavailable": "ConnectedToolsDialog",
+    "codex-tools-more-apps": "ConnectedToolsDialog",
+    "codex-tools-read-only": "ConnectedToolsDialog",
+    "codex-tools-sign-in": "ElicitationDialog",
+    "codex-tool-approval": "ElicitationDialog",
     "codex-tools-empty": "ConnectedToolsDialog",
     "codex-commands": "CommandPickerDialog",
     "codex-collaboration": "SingleChoiceDialog",
@@ -2985,6 +3839,7 @@ DIALOG_CLASSES = {
     "question-preview": "QuestionDialog",
     "plan": "PlanDialog",
     "manage-groups": "ManageGroupsDialog",
+    "filter-sessions": "SessionFilterDialog",
     "command-picker": "CommandPickerDialog",
     "bug-report": "BugReportDialog",
     "code-blocks": "ListsDialog",
@@ -2993,6 +3848,8 @@ DIALOG_CLASSES = {
     "local-file-code": "ListsDialog",
     "local-file-reading": "FormattedMessageDialog",
     "find-all": "FindResultsDialog",
+    "favorite-messages": "FavoriteMessagesDialog",
+    "favorite-messages-empty": "FavoriteMessagesDialog",
     "changes": "ListsDialog",
     "lists-codex-files": "ListsDialog",
     "lists-codex-deleted-file": "ListsDialog",
@@ -3007,6 +3864,8 @@ DIALOG_CLASSES = {
     "lists-codex-approvals": "ListsDialog",
     "properties-codex-tasks": "PropertiesDialog",
     "usage": "UsageDialog",
+    "usage-spending": "UsageSpendingDialog",
+    "starting-balance": "StartingBalanceDialog",
     "usage-breakdown": "UsageDialog",
     "stop-background-task": "SingleChoiceDialog",
     "usage-codex": "UsageDialog",
@@ -3016,6 +3875,7 @@ DIALOG_CLASSES = {
     "about-you": "AboutYouDialog",
     "about-you-codex": "AboutYouDialog",
     "session-columns": "SessionColumnsDialog",
+    "message-columns": "SessionColumnsDialog",
     "prompts": "PromptsDialog",
     "keyboard-shortcuts": "KeyboardShortcutsDialog",
     "key-capture": "KeyCaptureDialog",
@@ -3038,12 +3898,18 @@ DIALOG_CLASSES = {
     "rewind": "RewindDialog",
     "rewind-files": "RewindDialog",
     "rewind-files-only": "RewindDialog",
+    "agent-hand-offs-mode": "HandOffsDialog",
     "agent-new": "AgentConversationDialog",
     "agent-new-three": "AgentConversationDialog",
     "agent-new-copilot": "AgentConversationDialog",
+    "agent-new-muse": "AgentConversationDialog",
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",
+    "rename-other": "TextEntryDialog",
+    "go-to-topic": "SingleChoiceDialog",
+    "rename-topic": "TextEntryDialog",
+    "new-topic": "TextEntryDialog",
 }
 
 #: What a formatted-page surface shows instead where there's no web view

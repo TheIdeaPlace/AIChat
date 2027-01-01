@@ -165,6 +165,25 @@ def test_enter_in_new_sessions_about_permissions_says_where_to_go(frame, env, mo
         event.SetControlDown(True)
         dialog._on_char_hook(event)
         assert started == [1]
+        # Not one pressed in a dialog open over it and passed up (#894):
+        # that goes on, and nothing starts under the dialog.
+        over = wx.Dialog(dialog, title="Over New Session")
+        try:
+            inner = wx.Button(over, label="In it")
+            passed_up = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            passed_up.SetKeyCode(wx.WXK_RETURN)
+            passed_up.SetControlDown(True)
+            passed_up.SetEventObject(inner)
+            dialog._on_char_hook(passed_up)
+            assert passed_up.GetSkipped() and started == [1]
+            own = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            own.SetKeyCode(wx.WXK_RETURN)
+            own.SetControlDown(True)
+            own.SetEventObject(dialog.title_text)
+            dialog._on_char_hook(own)
+            assert started == [1, 1]
+        finally:
+            over.Destroy()
         # Elsewhere Enter goes on as before.
         assert not _char_hook_enter(dialog, dialog._on_char_hook, dialog.title_text, monkeypatch)
     finally:
@@ -202,6 +221,19 @@ def test_enter_in_continue_heres_about_continuing_says_where_to_go(frame, env, m
     try:
         assert _char_hook_enter(dialog, dialog._on_char_hook, dialog.note, monkeypatch)
         assert said == ["Tab to First message, or on to Start."]
+    finally:
+        dialog.Destroy()
+
+
+def test_continue_here_starts_in_first_message_before_it_shows(frame, env, monkeypatch):
+    """Moved there only once it was up, JAWS read Folder first and never said
+    the dialog's title."""
+    from thechatplace.ui import dialogs
+    focused = []
+    monkeypatch.setattr(dialogs.TypingBox, "SetFocus", lambda self: focused.append(self))
+    dialog = dialogs.NewSessionDialog(frame, str(env["tmp"]), continue_from="Desk")
+    try:
+        assert focused == [dialog.message]  # the later move hasn't run yet
     finally:
         dialog.Destroy()
 
@@ -343,7 +375,6 @@ def test_the_default_button_look_is_read_from_windows(frame):
 def test_the_default_button_look_is_never_there_off_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert platform_paths.has_default_button_look(1234) is False
-    assert platform_paths.press_access_key(1, 2, "l", 0) is False
 
 
 # -- what a read-only box reports ---------------------------------------------------------------

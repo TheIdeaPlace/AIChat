@@ -94,7 +94,7 @@ goto :end
 
 :no_python
 echo ERROR: The Chat Place needs Python 3.11 or later. Install it from python.org
-echo (with "Add python.exe to PATH" ticked) and run winsetup.bat again.
+echo (with "Add python.exe to PATH" checked) and run winsetup.bat again.
 set "RESULT=1"
 goto :end
 

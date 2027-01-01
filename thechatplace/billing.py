@@ -67,6 +67,8 @@ import re
 import time
 from typing import Optional
 
+from theideaplace_appkit import cli_agents
+
 ROUTE_SUBSCRIPTION = "subscription"
 ROUTE_API = "api"
 ROUTES = (ROUTE_SUBSCRIPTION, ROUTE_API)
@@ -321,7 +323,7 @@ CLAUDE_AI_SOURCE = "claude.ai"
 #: Code, so it arrives from a settings file's ``env``.
 SETUP_TOKEN_SOURCE = "CLAUDE_CODE_OAUTH_TOKEN"
 #: Token sources that are the subscription.
-SUBSCRIPTION_TOKEN_SOURCES = (CLAUDE_AI_SOURCE, SETUP_TOKEN_SOURCE)
+SUBSCRIPTION_TOKEN_SOURCES = cli_agents.CLAUDE_SUBSCRIPTION_TOKEN_SOURCES
 
 
 def token_problem_source(account: dict):
@@ -332,11 +334,9 @@ def token_problem_source(account: dict):
     ANTHROPIC_AUTH_TOKEN from a settings file's ``env`` (checked with
     2.1.325), or a source this version doesn't know, is a token The Chat
     Place didn't choose and can't check the billing of, so it stops the
-    message; apiKeyHelper is caught as a key first (``key_source``)."""
-    source = account.get("tokenSource")
-    if _no_source(source) or source in SUBSCRIPTION_TOKEN_SOURCES:
-        return None
-    return source
+    message; apiKeyHelper is caught as a key first (``key_source``).
+    app-kit's ``cli_agents.claude_token_problem_source`` (#910)."""
+    return cli_agents.claude_token_problem_source(account)
 
 
 def account_problem(route: str, init_body) -> Optional[str]:

@@ -178,9 +178,18 @@ def test_restore_backup_asks_first_and_imports_everything(tmp_path, monkeypatch)
     monkeypatch.setattr(platform_paths, "desktop_sessions_dirs", lambda: [])
     monkeypatch.setattr(platform_paths, "cowork_sessions_dirs", lambda: [])
     from thechatplace.providers import claude_backup
+    from thechatplace.favorites import FavoritesStore, message_favorite
+    from thechatplace.sessions import SessionInfo
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    favorites = FavoritesStore()
+    for native, text in (("two-id", "Reply two"), ("gone-id", "Kept"), ("one-id", "Reply one")):
+        info = SessionInfo("terminal", f"terminal:{native}", native, "", native)
+        said = ChatMessage(ASSISTANT, text, key=text)
+        favorites.set_chat(info, True)
+        favorites.add(message_favorite(info, [said], said))
     dest = tmp_path / "dest"
     dest.mkdir()
-    made = backup.create(dest, collectors=[claude_backup.inventory]).path
+    made = backup.create(dest, collectors=[claude_backup.inventory, backup.tcp_inventory]).path
     manifest = backup.verify(made).manifest
     store = ImportedStore(tmp_path / "imported")
     asked = []
@@ -200,6 +209,11 @@ def test_restore_backup_asks_first_and_imports_everything(tmp_path, monkeypatch)
     outcome = restore_backup(made, manifest, None, store=store, confirm=lambda plan, sessions: True)
     assert outcome.counts["added"] == 1 and outcome.counts["unchanged"] == 1
     assert len(store.all()) == 2
+    # Restored for the first time, a chat brings its favorites (#312); one
+    # here already is left as it is.
+    assert [c.chat_key for c in outcome.favorite_chats] == [
+        s.key for s in store.all() if s.native_id == "one-id"]
+    assert [now.text for _was, now in outcome.favorite_messages] == ["Reply one", "Kept"]
     # Nothing was left behind in the temporary folders, and the original
     # Claude folder wasn't touched.
     assert sorted(p.name for p in (claude / "projects").iterdir()) == ["C--one", "C--two"]
@@ -356,7 +370,7 @@ def test_restore_summary_says_hidden_after_the_restored_chats():
                              hidden=["imported:x"])
     assert restore_summary(outcome).startswith(
         "Restore finished: 2 chats restored, 1 of them hidden, as it was "
-        "(View, Show Sessions, Hidden), 3 already here.")
+        "(check Hidden under Show in Filter Sessions to list them), 3 already here.")
     outcome = RestoreOutcome({"added": 0, "updated": 0, "unchanged": 3, "failed": 0}, [],
                              hidden=["imported:x"])
     assert "hidden" not in restore_summary(outcome)

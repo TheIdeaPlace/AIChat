@@ -40,8 +40,27 @@ KNOWN = {}
 def _problems(window) -> list:
     window.Layout()
     info = ui_probe.describe(window)
-    return [f"{c['class']} {c['label'] or c['name']!r}: {p}"
-            for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+    return ([f"{c['class']} {c['label'] or c['name']!r}: {p}"
+             for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+            + _number_boxes_framed_wrongly(window))
+
+
+def _number_boxes_framed_wrongly(window) -> list:
+    """Number boxes whose edit box isn't framed as a Windows dialog's is
+    (#118): JAWS read the end of a number again in one without the sunken
+    edge, and one with wx's border too has two frames. Every surface is
+    looked through, so a new number box can't be missed."""
+    from native_dialog import number_box_frame_problem
+    found = []
+    for child in window.GetChildren():
+        if child.IsTopLevel():
+            continue
+        if isinstance(child, wx.SpinCtrl):
+            problem = number_box_frame_problem(child.GetHandle())
+            if problem:
+                found.append(f"SpinCtrl {child.GetName()!r}: {problem}")
+        found += _number_boxes_framed_wrongly(child)
+    return found
 
 
 def _panels_named_by_wx(window) -> list:
@@ -94,6 +113,28 @@ def test_a_panel_windows_names_is_found(app):
     try:
         wx.Panel(dialog)
         assert _panels_named_by_wx(dialog) == ["Panel: Windows names it 'panel'"]
+    finally:
+        dialog.Destroy()
+
+
+def test_a_list_whose_rows_must_fit_is_found_cutting_one_off(app):
+    """The check itself: a row wider than its list is found, only in a list
+    marked rows_must_fit, and not once the list is wide enough."""
+    def cut(dialog):
+        return [p for p in _problems(dialog) if "row cut off" in p]
+    dialog = wx.Dialog(None, title="Rows probe", size=(800, 400))
+    try:
+        rows = wx.ListBox(dialog, pos=(0, 0), size=(120, 100),
+                          choices=["A row much too long to fit in a list this narrow"])
+        # A dialog's only child is stretched to fill it, so a second control
+        # keeps the list at the narrow size the check has to catch.
+        wx.StaticText(dialog, label="x", pos=(400, 0))
+        assert cut(dialog) == []
+        rows.rows_must_fit = True
+        assert ui_probe.widest_row(rows) > rows.GetClientSize().width
+        assert len(cut(dialog)) == 1, _problems(dialog)
+        rows.SetClientSize(ui_probe.widest_row(rows) + 2, 80)
+        assert cut(dialog) == []
     finally:
         dialog.Destroy()
 

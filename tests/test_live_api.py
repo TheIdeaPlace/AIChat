@@ -8,7 +8,8 @@ settings file can't send the key elsewhere and that a refused key is said at
 once.
 
 Skipped unless TCP_LIVE_API=1 and TCP_LIVE_API_KEY_FILE names a file holding a
-real key; never in CI. A run spends a few cents at most, on Haiku. Run this before
+real key, or is "app" for the key The Chat Place already keeps on this computer
+(so it never has to be put in a file); never in CI. A run spends a few cents at most, on Haiku. Run this before
 any build with an API-credits change goes to a person: every fake in the other
 tests is only as right as what we believed Claude Code says, and #662 shipped
 because a believed answer was wrong (initialize names a helper's key as
@@ -34,10 +35,15 @@ pytestmark = pytest.mark.skipif(not LIVE, reason="live API checks: set TCP_LIVE_
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     """The key kept the app's way, in a scratch app-data folder; the real claude."""
+    where = os.environ["TCP_LIVE_API_KEY_FILE"]
+    # Read before app_data_dir is the scratch one; only ever read.
+    text = (platform_paths.load_secret(platform_paths.CLAUDE_API_KEY_SECRET) or ""
+            if where == "app" else Path(where).read_text(encoding="utf-8"))
     monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path)
-    text = Path(os.environ["TCP_LIVE_API_KEY_FILE"]).read_text(encoding="utf-8")
-    key = re.search(r"sk-ant-[A-Za-z0-9_\-]+", text).group(0)
-    assert billing.looks_like_key(key)
+    found = re.search(r"sk-ant-[A-Za-z0-9_\-]+", text)
+    usable = found is not None and billing.looks_like_key(found.group(0))
+    assert usable, "no usable key there"        # never the key itself in a failure
+    key = found.group(0)
     platform_paths.save_secret(platform_paths.CLAUDE_API_KEY_SECRET, key)
     lookup = platform_paths.find_claude()
     assert lookup.path, lookup.problem
@@ -320,4 +326,81 @@ def test_the_apps_fork_path_counts_only_the_copys_own_message(world):
     assert added == pytest.approx(copy_total - source_total, rel=0.01)
     assert 0 < added < copy_total
     assert "lantern" in final.text.lower()
+    assert ledger.totals().held == 0
+
+
+def test_a_copy_counts_from_what_claude_code_saved_not_an_old_record(world):
+    # #960: the app's record of the source was out of date, so the copy's
+    # first message was charged with what the source had cost since.
+    ledger, folder, exe = world["ledger"], world["folder"], world["claude"]
+    source, copy = str(uuid.uuid4()), str(uuid.uuid4())
+    run_ok(claude_cli.build_new_command(exe, source, "Live old record", "default", model="haiku"),
+           folder, "Reply with the single word one.", ledger)
+    source_total = ledger.recorded_baseline(source)[0]
+    saved = claude_cli._saved_cost_of(folder, source)
+    assert saved is not None and saved.total >= source_total - 1e-9, (saved, source_total)
+    ledger.set_baseline(source, source_total / 10, {}, tokens=1, clean=True)
+    before = ledger.totals().spent
+    runner, final = run_ok(claude_cli.build_fork_command(exe, source, copy, "Live copy", "default",
+                                                         model="haiku"),
+                           folder, "Reply with the single word two.", ledger)
+    added = ledger.totals().spent - before
+    assert runner.costs.restored is True and not runner.costs.guessed
+    assert added == pytest.approx(ledger.recorded_baseline(copy)[0] - saved.total, rel=0.01)
+    assert final.data["cost_usd"] == pytest.approx(added, rel=0.01)
+    assert ledger.totals().held == 0
+
+
+def _with_an_earlier_cost(world, dollars):
+    """A new chat whose saved cost is then ``dollars`` more, as after a long
+    time on the subscription. The transcript is this test's own."""
+    folder, exe, session = world["folder"], world["claude"], str(uuid.uuid4())
+    run_ok(claude_cli.build_new_command(exe, session, "Live earlier cost", "default",
+                                        model="haiku"),
+           folder, "Reply with the single word one.", world["ledger"])
+    path = platform_paths.transcript_path(folder, session)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    state = [json.loads(x) for x in lines if '"cost-state"' in x][-1]
+    state["totalCostUSD"] += dollars
+    next(iter(state["modelUsage"].values()))["costUSD"] += dollars
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(state) + "\n")
+    return session, state["totalCostUSD"]
+
+
+def test_an_earlier_cost_over_the_limit_doesnt_stop_a_turn(world):
+    # --max-budget-usd counts the process's own spending, not what it
+    # restored: $50 of history under a $1 limit (#960).
+    ledger, folder, exe = world["ledger"], world["folder"], world["claude"]
+    source, earlier = _with_an_earlier_cost(world, 50.0)
+    ledger.set_limits(5, 1)
+    before = ledger.totals().spent
+    runner, final = run_ok(claude_cli.build_fork_command(exe, source, str(uuid.uuid4()),
+                                                         "Live copy", "default", model="haiku"),
+                           folder, "Reply with the single word two.", ledger)
+    assert runner.costs._last_total > earlier          # it was restored
+    added = ledger.totals().spent - before
+    assert 0 < added < 0.05 and final.data["cost_usd"] == pytest.approx(added, rel=0.01)
+    assert ledger.totals().held == 0
+
+
+def test_a_turn_stopped_at_its_limit_counts_its_own_cost(world):
+    ledger, folder, exe = world["ledger"], world["folder"], world["claude"]
+    source, earlier = _with_an_earlier_cost(world, 50.0)
+    (Path(folder) / "a.txt").write_text("lantern", encoding="utf-8")
+    # Checked between requests: on Sonnet the first, which asks for the tool,
+    # is already over a cent (Haiku is too cheap to get there).
+    ledger.set_limits(5, 0.01)
+    before = ledger.totals().spent
+    runner, events = run(claude_cli.build_fork_command(exe, source, str(uuid.uuid4()),
+                                                       "Live limit", "default", model="sonnet"),
+                         folder, "Use the Read tool on a.txt, then tell me the word in it.",
+                         ledger)
+    final = events[-1]
+    assert final.is_error, f"never reached the limit: {final.data.get('cost_usd')}"
+    assert "per-message limit of 1 cent" in final.text, billing.scrub(final.text)[:300]
+    added = ledger.totals().spent - before
+    assert 0.01 <= added < 0.30
+    assert added == pytest.approx(runner.costs._last_total - earlier, rel=0.01)
+    assert final.data["cost_usd"] == pytest.approx(added, rel=0.01)
     assert ledger.totals().held == 0

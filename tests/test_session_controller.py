@@ -328,6 +328,49 @@ def test_owned_foreign_missing_catalog_is_unknown_and_disabled_provider_stays_hi
     assert not controller.capabilities(result).send
 
 
+@pytest.mark.parametrize("provider", ["codex", "copilot"])
+def test_a_stopped_row_stops_saying_so_once_a_turn_runs_elsewhere(provider):
+    # #915: "idle: stopped" comes from the window's record, written when the
+    # turn you stopped ended. A turn run after it in the provider's own app
+    # (the thread or log written later) clears it; the stopped turn's own
+    # last writes, just after the record, don't.
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.base import Snapshot
+    from thechatplace.sessions import IDLE, SORT_STATUS, STOPPED_SLACK_MS, WORKING
+
+    stopped_ms = 1_800_000_000_000
+    row = info(provider)
+    row.source, row.state = "external", IDLE
+
+    class Backend:
+        provider_id = provider
+
+        def collect(self):
+            return Snapshot(sessions=[row])
+
+    owned = OwnSession(row.cli_session_id, "Mine", "/local", provider=provider,
+                       detail="stopped", stopped_ms=stopped_ms)
+    controller = SessionController([Backend()])
+
+    def reads(last_activity_ms, turn_started_ms=0, state=IDLE):
+        row.state, row.detail = state, ""
+        row.last_activity_ms, row.turn_started_ms = last_activity_ms, turn_started_ms
+        result = controller.collect(lambda: Snapshot(), SORT_STATUS, owned=[owned]).sessions[0]
+        return (result.state, result.detail)
+
+    assert reads(stopped_ms - 2000) == (IDLE, "stopped")
+    assert reads(stopped_ms + STOPPED_SLACK_MS) == (IDLE, "stopped")  # its own last writes
+    assert reads(stopped_ms + 60_000, state=WORKING) == (WORKING, "")  # running elsewhere
+    assert reads(stopped_ms + 60_000) == (IDLE, "")  # and finished there
+    # Copilot's log is written by a resume or shutdown too: when its latest
+    # turn began is what counts, when the provider can tell.
+    assert reads(stopped_ms + 60_000, turn_started_ms=stopped_ms - 9000) == (IDLE, "stopped")
+    assert reads(stopped_ms - 2000, turn_started_ms=stopped_ms + 60_000) == (IDLE, "")
+    # A record from before stopped_ms was kept: no time to go by, so it stays.
+    owned.stopped_ms = 0
+    assert reads(stopped_ms + 60_000) == (IDLE, "stopped")
+
+
 def test_properties_resolves_claude_path_once_and_reads_that_file(tmp_path, monkeypatch):
     from thechatplace.providers.claude import ClaudeConversations
     from records import assistant_block, text_block, lines

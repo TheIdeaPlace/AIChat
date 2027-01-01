@@ -18,6 +18,7 @@ import wx
 from .. import live_turn, sound_events
 from ..claude_cli import PERMISSION_MODE_VALUES, TURN_ENDED, normalize_permission_mode
 from ..speech import ANNOUNCE_FULL
+from .dialogs import ask_yes_no
 
 
 class LiveTurns:
@@ -185,8 +186,11 @@ class LiveTurns:
         background work as it goes. Codex is asked only when you choose it,
         and it says if none are running, so it's on for its own chats."""
         info = info if info is not None else self._open
+        # Muse, like Codex, is asked when you choose it (task/list), and says
+        # if nothing is running; only its chats started here can stop work.
         return bool(self._background_entries(info)) or (
-            info is not None and info.provider in ('codex', 'codex-api') and info.is_own)
+            info is not None and info.provider in ('codex', 'codex-api') and info.is_own) or (
+            info is not None and info.provider == "muse" and info.is_own and self._can_edit(info))
 
     def on_stop_background_task(self):
         """Chat, Stop Background Task: end one shell command or agent Claude
@@ -194,6 +198,12 @@ class LiveTurns:
         info = self._open
         if info is not None and info.provider in ('codex', 'codex-api') and info.is_own:
             self._codex_control(info, '/background')
+            return
+        if info is not None and info.provider == "muse":
+            if info.is_own and self._can_edit(info):
+                self._stop_muse_task(info)
+            else:
+                self._require_capability("send", info)  # says it's Muse Code's, read-only
             return
         if info is None or info.provider != "claude" or not info.is_own:
             self._feedback("Load one of your Claude chats with background work running first.")
@@ -203,7 +213,10 @@ class LiveTurns:
         if runner is None or not entries:
             self._feedback(f"No background work is running in {info.title}.")
             return
-        now = runner.started_at + runner.elapsed()
+        # One read of the turn's clock: ``started_at`` moves when a turn
+        # starts in a chat kept open, so adding ``elapsed()`` to it isn't one.
+        clock = getattr(runner, "now", None)
+        now = clock() if callable(clock) else runner.started_at + runner.elapsed()
         index = self._choose("Stop Background Task",
                              f"Background work in {info.title}. Stop which?",
                              [live_turn.background_choice(e, now) for e in entries])
@@ -221,9 +234,8 @@ class LiveTurns:
         if not still_running():
             self._feedback(live_turn.already_finished_text(description))
             return
-        if wx.MessageBox(f"Stop {description}? Claude Code ends it at once; the turn and any "
-                         "other background work carry on.", "Stop Background Task",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(f"Stop {description}? Claude Code ends it at once; the turn and any "
+                          "other background work carry on.", "Stop Background Task", self):
             return
         if not still_running():
             self._feedback(live_turn.already_finished_text(description))

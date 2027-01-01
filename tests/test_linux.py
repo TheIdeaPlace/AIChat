@@ -302,6 +302,38 @@ def test_a_line_starting_like_a_command_is_spoken_not_run(tmp_path):
     assert heard.read_text(encoding="utf-8") == "First line.\n !-!CANCEL all\nLast !-! line.\n"
 
 
+def fgets_pieces(data: bytes, size: int = 16384):
+    """What ``spd-say -e`` reads each time: ``fgets(line, 16384, stdin)``
+    (MAX_LINELEN in speech-dispatcher's say.c), a line or 16383 bytes of it."""
+    for line in data.splitlines(keepends=True):
+        while line:
+            yield line[:size - 1]
+            line = line[size - 1:]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the bash script")
+def test_no_piece_spd_say_reads_of_a_long_line_starts_like_a_command(tmp_path):
+    """A piece starting with !-! in the middle of a long line was still run
+    as a command: the escape only sees the start of each line (#418)."""
+    import subprocess
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    heard = tmp_path / "heard.txt"
+    fake = bin_dir / "spd-say"
+    fake.write_text(f'#!/bin/sh\ncat > "{heard}"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    reply = "word " * 3276 + "abc!-!CANCEL all" + " more" * 4000
+    assert any(piece.startswith(b"!-!") for piece in fgets_pieces(reply.encode()))
+    text = tmp_path / "say.txt"
+    text.write_text(speech._speechd_lines(reply), encoding="utf-8")
+    script = speech._script_dir() / "speak-engine-linux.sh"
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    subprocess.run(["bash", str(script), "--path", str(text)], env=env, check=True, timeout=10)
+    pieces = list(fgets_pieces(heard.read_bytes()))
+    assert not any(piece.startswith(b"!-!") for piece in pieces)
+    assert all(piece.endswith(b"\n") for piece in pieces[:-1])  # each line read whole
+
+
 # -- what Orca reads for a message row (#11) -----------------------------------------------
 
 def test_a_rows_description_is_the_rest_of_its_message():
@@ -430,6 +462,33 @@ def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
         label.SetLabel("&Messages in Visual probe:")
         idle()
         assert gtk_a11y.label_target_is_inner(label, listbox) is True
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_gtks_cursor_goes_to_the_selected_row(app):
+    """wx's SetSelection leaves GTK's cursor behind, so the arrow keys went on
+    from another row (#830)."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        listbox = wx.ListBox(frame, choices=["One", "Two", "Three"])
+        chosen = []
+        listbox.Bind(wx.EVT_LISTBOX, lambda e: chosen.append(e.GetSelection()))
+        frame.Show()
+        listbox.SetSelection(0)
+        gtk_a11y.set_list_cursor(listbox, 0)
+        assert gtk_a11y.list_cursor(listbox) == 0
+        # One event came by here on CI, for row 0, as the first cursor was made;
+        # moving it to the selected row, which is what Alt+L does, sends none.
+        chosen.clear()
+        listbox.SetSelection(2)
+        assert gtk_a11y.list_cursor(listbox) == 0, "what this is against"
+        assert gtk_a11y.set_list_cursor(listbox, 2)
+        assert (listbox.GetSelection(), gtk_a11y.list_cursor(listbox)) == (2, 2)
+        assert not gtk_a11y.set_list_cursor(listbox, 2)  # there already
+        assert chosen == []
     finally:
         frame.Destroy()
 
@@ -596,3 +655,104 @@ def test_no_event_being_handled_is_no_activation():
     pytest.importorskip("wx")
     from thechatplace.ui import gtk_a11y
     assert gtk_a11y.activated_by() is None
+
+
+@atk
+def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
+    """wxGTK makes a group box's or radio box's label the label of the
+    control after it, and Orca read that instead of the control's name:
+    "Reading messages check box" for Open full messages as a formatted page,
+    and "Announcements, Announce when..." (#939). Settings takes them away
+    at idle; none is left once it has shown."""
+    import wx
+    from thechatplace.ui.dialogs import SettingsDialog
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        dialog.Show()
+        for _ in range(25):
+            wx.GetApp().ProcessPendingEvents()
+            wx.WakeUpIdle()
+            wx.YieldIfNeeded()
+        assert gtk_a11y.forget_labels(dialog.formatted) == 0
+        assert gtk_a11y.forget_labels(dialog.all_sessions) == 0
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
+# -- the focus and the window in front --------------------------------------------------------
+
+class _DropDown:
+    """A wx.Choice as GTK has it: emptied to be refilled, it loses the focus."""
+    def __init__(self, labels, focused):
+        self.labels, self.focused, self.asked = list(labels), focused, 0
+
+    def GetStrings(self):
+        return self.labels
+
+    def Set(self, labels):
+        self.labels, self.focused = list(labels), False
+
+    def SetFocus(self):
+        self.focused, self.asked = True, self.asked + 1
+
+
+@pytest.mark.parametrize("focused", [True, False])
+def test_a_drop_down_refilled_under_you_keeps_the_focus(monkeypatch, focused):
+    """New Session's Effort, as Codex's list came in (#996)."""
+    from thechatplace.ui.dialogs import _refill
+    monkeypatch.setattr(gtk_a11y, "holds_focus", lambda choice: choice.focused)
+    choice = _DropDown(["High (remembered)"], focused)
+    _refill(choice, ["Low", "High"])
+    assert choice.labels == ["Low", "High"] and choice.asked == focused
+    _refill(choice, ["Low", "High"])  # the same again: nothing is touched
+    assert choice.asked == focused
+
+
+@atk
+def test_gtks_own_word_on_whether_a_drop_down_has_the_focus(app):
+    """Which wx doesn't have when you came to it with Tab, and not after GTK
+    took the focus from it, refilled (#996)."""
+    import wx
+    from thechatplace.ui.dialogs import _refill
+    window = wx.Frame(None)
+    try:
+        panel = wx.Panel(window)
+        first, second = wx.Choice(panel, choices=["a"]), wx.Choice(panel, choices=["b"])
+        window.Show()
+        second.SetFocus()
+        assert gtk_a11y.holds_focus(second) and not gtk_a11y.holds_focus(first)
+        _refill(first, ["a", "c"])
+        assert gtk_a11y.holds_focus(second)
+        _refill(second, ["b", "d"])
+        assert gtk_a11y.holds_focus(second)
+        second.Set(["e", "f"])
+        assert not gtk_a11y.holds_focus(second)  # why _refill puts it back
+    finally:
+        window.Destroy()
+
+
+def test_the_window_in_front_while_no_control_has_the_focus(monkeypatch):
+    """wx.GetActiveWindow is the control with the focus on Linux, and None on a
+    drop-down you came to with Tab; an announcement then went to another
+    voice, as if the app were in the background (#996)."""
+    import wx
+    from thechatplace.ui import main_frame
+
+    class Window(wx.TopLevelWindow):
+        def __init__(self, active):  # never made: only asked
+            self.active = active
+
+        def IsActive(self):
+            return self.active
+    behind, front = Window(False), Window(True)
+    monkeypatch.setattr(wx, "GetActiveWindow", lambda: None)
+    monkeypatch.setattr(wx, "GetTopLevelWindows", lambda: [behind, object(), front])
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    assert main_frame._active_top_level() is front
+    front.active = False
+    assert main_frame._active_top_level() is None
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert main_frame._active_top_level() is None

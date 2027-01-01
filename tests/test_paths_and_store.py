@@ -356,7 +356,15 @@ def test_store_keeps_the_model(tmp_path):
     assert OwnSessionStore(path).get("id-1").model == "opus"
 
 
-@pytest.mark.parametrize("stored", [None, 5, "sonnet[1m]", "--help", "made-up"])
+def test_store_keeps_a_pinned_version(tmp_path):
+    # Chosen in About models (#843): kept, as an alias is.
+    path = tmp_path / "sessions.json"
+    OwnSessionStore(path).add(OwnSession("id-1", "First", "C:\a", model="claude-opus-4-8"))
+    assert OwnSessionStore(path).get("id-1").model == "claude-opus-4-8"
+
+
+@pytest.mark.parametrize("stored", [None, 5, "sonnet[1m]", "--help", "made-up",
+                                    "claude-sonnet-4-6[1m]", "claude-gpt-1"])
 def test_store_loads_an_unoffered_model_as_the_default(tmp_path, stored):
     # Older stores have no model; anything the picker can't offer (a hand
     # edit, or a 1M context model, which bills usage credits) is never

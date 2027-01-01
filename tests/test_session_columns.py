@@ -1,12 +1,15 @@
-"""The session list's columns and its status views (#134), without wx."""
+"""The session list's columns, and its status views (#134), now the filter's
+Status (#548), without wx."""
 import json
 
 import pytest
 
+from thechatplace import session_filter as sf
 from thechatplace.sessions import (DEFAULT_FIELDS, DESKTOP, FIELD_IDS, FIELDS,
-                                   NEEDS_YOU, OWN, VIEWS, WORKING, SessionInfo, clean_fields,
-                                   field_short_name, in_view, view_spoken)
+                                   NEEDS_YOU, OWN, WORKING, SessionInfo, clean_fields,
+                                   field_short_name)
 from thechatplace.speech import SpeechSettings
+from old_views import in_view
 
 NOW = 1_800_000_000_000
 
@@ -109,7 +112,8 @@ def test_a_newer_versions_columns_are_ignored_on_load(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"session_fields": ["model", "status", "title"]}),
                     encoding="utf-8")
-    assert SpeechSettings.load(path).session_fields == ["status", "title", "provider", "charged", "cost"]
+    assert SpeechSettings.load(path).session_fields == ["status", "title", "favorite", "provider",
+                                                        "charged", "cost"]
 
 
 def test_default_settings_do_not_share_one_list():
@@ -139,19 +143,18 @@ def test_status_views(view, expected):
     assert [s.key for s in SESSIONS if in_view(s, view)] == expected
 
 
-def test_status_views_are_in_the_menu_and_remembered(tmp_path):
-    values = [v for v, _label in VIEWS]
-    assert {"working", "new_reply", "idle"} <= set(values)
-    assert view_spoken("working") == "working sessions"
-    assert view_spoken("new_reply") == "sessions with a new reply"
-    assert view_spoken("idle") == "idle sessions"
+def test_status_is_a_filter_category_and_an_old_view_is_still_read(tmp_path):
+    items = sf.BY_ID[sf.STATUS].items(sf.Context())
+    assert [(i.name, i.spoken) for i in items] == [
+        ("Needs you", "needs you"), ("Working", "working"), ("Idle", "idle")]
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"session_view": "new_reply"}), encoding="utf-8")
-    assert SpeechSettings.load(path).session_view == "new_reply"
+    assert SpeechSettings.load(path).session_view == "new_reply"  # becomes the filter
 
 
-def test_show_sessions_access_keys_are_all_different():
-    keys = [label[label.index("&") + 1].lower() for _v, label in VIEWS]
+def test_filter_sessions_access_keys_are_all_different():
+    labels = [c.label for c in sf.CATEGORIES] + ["&Count:", "&Reset"]
+    keys = [label[label.index("&") + 1].lower() for label in labels]
     assert len(keys) == len(set(keys))
 
 
@@ -200,8 +203,8 @@ def test_older_custom_columns_gain_provider_once_without_losing_choices(tmp_path
                 'codex_enabled': codex_enabled, 'announce_own': False}
     path.write_text(json.dumps(original), encoding='utf-8')
     settings = SpeechSettings.load(path)
-    assert settings.session_fields == ['last_message', 'status', 'title', 'provider', 'charged',
-                                       'cost', 'kind']
+    assert settings.session_fields == ['last_message', 'status', 'title', 'favorite', 'provider',
+                                       'charged', 'cost', 'kind']
     assert not settings.announce_own
     assert json.loads(path.read_text()) == original  # loading never overwrites the old file
     settings.save(path)
@@ -217,7 +220,7 @@ def test_existing_provider_position_is_preserved_on_upgrade(tmp_path):
     path.write_text(json.dumps({'session_fields': columns}), encoding='utf-8')
     # Charged to (#658) goes in once, just after Provider.
     assert SpeechSettings.load(path).session_fields == [
-        'provider', 'charged', 'cost', 'title', 'started', 'last_message']
+        'provider', 'charged', 'cost', 'title', 'favorite', 'started', 'last_message']
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex', 'ollama'])
@@ -233,8 +236,8 @@ def test_kind_describes_source_independently_of_provider(provider, source, kind)
 def test_upgrade_without_title_places_provider_first(tmp_path):
     path = tmp_path / 'settings.json'
     path.write_text(json.dumps({'session_fields': ['status', 'last_message']}))
-    assert SpeechSettings.load(path).session_fields == ['provider', 'charged', 'cost', 'status',
-                                                        'last_message']
+    assert SpeechSettings.load(path).session_fields == ['favorite', 'provider', 'charged',
+                                                        'cost', 'status', 'last_message']
 
 
 def test_charged_to_is_added_once_and_a_removal_is_kept(tmp_path):
@@ -244,7 +247,8 @@ def test_charged_to_is_added_once_and_a_removal_is_kept(tmp_path):
     path.write_text(json.dumps({'session_fields': ['title', 'provider', 'status'],
                                 'provider_column_added': True}))
     settings = SpeechSettings.load(path)
-    assert settings.session_fields == ['title', 'provider', 'charged', 'cost', 'status']
+    assert settings.session_fields == ['title', 'favorite', 'provider', 'charged', 'cost',
+                                       'status']
     settings.session_fields.remove('charged')
     settings.save(path)
     assert json.loads(path.read_text())['charged_column_added'] is True
@@ -262,10 +266,12 @@ def test_charged_to_is_added_once_and_a_removal_is_kept(tmp_path):
 ])
 def test_charged_to_goes_after_title_or_first_without_provider(tmp_path, saved, expected):
     path = tmp_path / 'settings.json'
-    # Provider was added before and then removed, so only Charged to is new.
-    path.write_text(json.dumps({'session_fields': saved, 'provider_column_added': True}))
+    # Provider was added before and then removed, and so was Favorite, so only
+    # Charged to and Cost are new.
+    path.write_text(json.dumps({'session_fields': saved, 'provider_column_added': True,
+                                'favorite_column_added': True}))
     assert SpeechSettings.load(path).session_fields == expected
 
 
-def test_default_columns_read_provider_immediately_after_title():
-    assert DEFAULT_FIELDS[:2] == ['title', 'provider']
+def test_default_columns_read_provider_after_title_and_favorite():
+    assert DEFAULT_FIELDS[:3] == ['title', 'favorite', 'provider']

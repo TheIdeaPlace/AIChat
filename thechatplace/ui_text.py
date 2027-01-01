@@ -15,6 +15,14 @@ def key_name(shortcut: str, platform=None) -> str:
     """Translate app-authored key names, before inserting any chat/user text."""
     if (platform or sys.platform) != "darwin":
         return shortcut
+    # A command's key as the app's text writes it (Windows'), and its own
+    # default key on a Mac, where that one belongs to macOS: Usage and
+    # Spending's (commands.Command.mac_key), as Cmd+Shift+4 takes a
+    # screenshot. Only a whole key is changed, and no command may be given
+    # Cmd+Shift+3, 4 or 5 on a Mac (keymap.refusal), so no other key is ever
+    # said as this one.
+    if shortcut == "Ctrl+Shift+4":
+        return "Cmd+Option+4"
     # A Mac has no access keys: "(Attach Files button, Alt+I)" names the button.
     shortcut = shortcut.replace(", Alt+I)", ")")
     shortcut = shortcut.replace("Alt+F4", "Cmd+Q").replace("Alt+Tab", "Cmd+Tab").replace("Applications key / ", "")
@@ -22,7 +30,13 @@ def key_name(shortcut: str, platform=None) -> str:
                       lambda match: MENU_NAMES[match.group(1)] + " menu (VO+M)", shortcut)
     text = re.sub(r"\bEnter\b", "Return", shortcut.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+"))
     return (text.replace("Win+Shift+S", "Control+Cmd+Shift+4")
-            .replace(" Option+Return on a Mac", ""))
+            .replace(" Option+Return on a Mac", "")
+            .replace(MAC_USAGE_KEY_NOTE, ""))
+
+
+#: Said after Usage and Spending's key where every platform reads the same
+#: text (the published shortcuts pages); dropped on a Mac, which is told the key.
+MAC_USAGE_KEY_NOTE = " (Cmd+Option+4 on a Mac)"
 
 
 #: The first choice of a Codex chat's model or effort, and how Properties
@@ -109,6 +123,26 @@ def codex_saved_rules_text(count):
     return "Saved command rules have not been checked. " + CODEX_SAVED_RULES_NOTE
 
 
+#: What an Unrestricted Muse Code chat's commands can reach, said by its
+#: warning, Chat Permissions and New Session alike. Checked by hand on
+#: Windows (2026-12-10): they run outside Muse Code's sandbox, as you, and
+#: reach every Credential Manager entry. Not checked on a Mac or Linux, so it
+#: says what they can reach, not "run as you" (only on Windows do sandboxed
+#: commands run as a separate account).
+MUSE_UNRESTRICTED_REACH = ("can use anything your account can, including the sign-ins and "
+                           "passwords your computer has saved")
+
+#: What a Muse Code profile without your review means, asked before a chat
+#: is started on it (New Session) or changed to it (Change Permission Mode).
+MUSE_MODE_WARNINGS = {
+    ":auto-review": ("With Auto-review, an AI reviewer, and any trusted permission hooks, may "
+                     "approve restricted actions in {title} without asking you. Use Auto-review?"),
+    ":unrestricted": ("With Unrestricted, nothing asks you: {title} runs with no file sandbox and "
+                      "no approval prompts, and its commands get direct network access. "
+                      "They " + MUSE_UNRESTRICTED_REACH + ". Use Unrestricted?"),
+}
+
+
 #: The window, in Tab order. The Help dialog and the README both describe it.
 LAYOUT = (
     "One window, three parts, in Tab order: the session list; the messages of the "
@@ -118,6 +152,10 @@ LAYOUT = (
     "Shift+Tab goes back the same way. Provider (which AI) and Kind (where the session started) "
     "are default session-list columns; View, Session List Columns can remove or reorder them."
 )
+
+#: The group of the main window's access keys, which a Mac doesn't have.
+ACCESS_KEYS_GROUP = ("Access keys, from anywhere in the window, the status bar included "
+                     "(Windows and Linux)")
 
 #: Every shortcut, grouped. The Help dialog and the README both list these.
 SHORTCUTS = [
@@ -135,6 +173,18 @@ SHORTCUTS = [
         ("Escape in the messages or the reply box",
          "Back to the session list, on the same session"),
         ("Backspace in the messages", "Also back to the session list"),
+    ]),
+    # The window's own access keys (#795): window_keys.KEYS. Left out of the
+    # list on a Mac, which has none.
+    (ACCESS_KEYS_GROUP, [
+        ("Alt+L", "Go to the session list, on the chat you have open"),
+        ("Alt+M", "Go to the messages"),
+        ("Alt+Y", "Go to the reply box; in a chat you can't reply to here, it says so"),
+        ("Alt+D, Alt+P", "Send, Stop; you stay where you were"),
+        ("Alt+O, Alt+I", "Commands, Attach Files (Open in Claude in a desktop app chat)"),
+        ("Alt+E", "Continue Here, in a chat you reply to somewhere else"),
+        ("Alt+A", "Show or hide tool activity, as Ctrl+T does; you stay where you were"),
+        ("Alt+N, Alt+R", "New Session, Refresh"),
     ]),
     ("Session list", [
         ("Enter", "Load that session and move to its messages"),
@@ -161,13 +211,17 @@ SHORTCUTS = [
                "every few seconds, without moving rows while you're in it)"),
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
-        ("Alt+V, H", "Show Sessions: all, needs you or working, needs you, working, with a "
-                     "new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote "
-                     "Control, ungrouped (in no group), Claude chats, Codex chats, GitHub "
-                     "Copilot chats, archived, hidden, or one of your groups"),
+        ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
+                         "type, status, new reply, Remote Control, favorites, group, and whether "
+                         "archived or hidden ones show; the "
+                         "choice is remembered"),
+        ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
+                     "session that isn't archived or hidden"),
         ("Alt+V, C", "Session List Columns: choose what each session's line says and in "
                      "what order, such as status first; in the dialog, Enter adds, Delete "
                      "removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move"),
+        ("Alt+V, U", "Message List Columns: choose what each message's line says (who sent "
+                     "it, the message, its cost, its time) and in what order"),
         ("Ctrl+E", "Export the selected (or loaded) session as Markdown, a web page or "
                    "plain text"),
         ("F2", "Rename the selected session (a desktop app or terminal session's new name "
@@ -183,12 +237,14 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; View, Show Sessions, Hidden lists hidden "
-                   "sessions, and Session, Bring Back Session returns one"),
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
+                   "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
                          "(other chats can only be hidden); on an agent "
                          "conversation, delete the conversation and keep its chats"),
+        ("Ctrl+D", "Favorite: make the selected (or loaded) session a favorite, or take that "
+                   "back; Filter Sessions can list only favorites"),
         ("Ctrl+F", "Show only sessions whose title, folder or what they need contains some "
                    "text; Escape in the list shows them all again"),
     ]),
@@ -204,11 +260,15 @@ SHORTCUTS = [
         ("Up, Down, Home and End in Express", "Move between the chats, each read with what "
                                               "it's doing and its newest line"),
         ("Enter in Express", "Open that chat"),
+        ("Applications key / Shift+F10 in Express", "Open the selected chat's menu"),
+        ("Delete in Express", "Hide the selected chat"),
+        ("Shift+Delete in Express", "Confirm permanent deletion of the selected chat"),
         ("Shift+Enter in Express", "Read that chat's whole latest reply"),
         ("R in Express", "Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter "
                          "starts a new line, and you stay in Express"),
         ("Ctrl+C in Express", "Copy that chat's latest reply"),
         ("Alt+Enter in Express", "That chat's Properties"),
+        ("Ctrl+D in Express", "Make that chat a favorite, or take that back"),
         ("Escape in Express", "Back to the session list, on the Express row"),
     ]),
     ("Messages", [
@@ -217,8 +277,9 @@ SHORTCUTS = [
          "code block); Alt+P reads it as plain text instead; Escape comes back to it"),
         ("Ctrl+C", "Copy the whole message"),
         ("Ctrl+Shift+C", "Copy the message's last code block"),
-        ("Ctrl+Enter on a queued message", "Send it now (Claude chats): Claude stops what it's doing and "
-                                           "answers it"),
+        ("Ctrl+D on a message", "Favorite: make the message a favorite, or take that back"),
+        ("Ctrl+Enter on a queued message", "Send it now: Claude interrupts to answer it; Codex steers it "
+                                           "into the running turn without interruption"),
         ("Ctrl+Alt+Enter on a queued message", "Steer it: into the running turn now, without "
                                                "stopping it"),
         ("Ctrl+Shift+Z on one of your messages", "Retry from Here (Claude and Codex chats): start a new "
@@ -272,9 +333,6 @@ SHORTCUTS = [
         ("Ctrl+V with a picture or files copied", "Attach the picture (a screenshot from Win+Shift+S, say), "
                                                   "or files copied in File Explorer or the Finder, to a "
                                                   "Claude or Codex message"),
-        ("Ctrl+Shift+M", "Other machines: list your sessions on other computers and send one "
-                         "a message, through Claude in the loaded Chat Place session (it needs "
-                         "Remote Control on)"),
         ("Ctrl+Shift+E", "Send Reply to Another Chat: the selected reply (or the latest one) "
                          "goes to another Chat Place chat, Claude, Codex or Copilot, or a new "
                          "one, labelled with who wrote it; read and change it first, then Enter "
@@ -297,7 +355,19 @@ SHORTCUTS = [
         ("Ctrl+Shift+S", "Find in All Sessions: search the messages of every session in the "
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
+        ("Ctrl+B", "Favorite Messages: every message you've made a favorite, from every chat; "
+                         "Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
+        ("Ctrl+Shift+M", "New Topic, in a Claude chat started here: name it, then send its "
+                         "first message, which starts it. Earlier messages stay in the list for "
+                         "you but aren't sent to Claude any more"),
+        ("F8, Shift+F8", "Next or previous topic in the loaded chat. On a topic's title, Tab "
+                         "goes to the reply box for that topic, and Shift+Delete deletes the "
+                         "topic. Chat, Topics (Alt+C, O) also has Go to Topic, Reply in This "
+                         "Topic, Rename Topic, Export Topic and Delete Topic"),
+        ("Ctrl+Shift+4", "Usage and Spending" + MAC_USAGE_KEY_NOTE + ": every provider's plan limits and API spending in "
+                         "one list, whichever chat is loaded, each with how old it is; "
+                         "Ctrl+C copies a line"),
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
                          "approve its plan (the loaded session first, then another chat "
                          "waiting for an answer). Escape in the dialog answers later. In "
@@ -318,7 +388,9 @@ SHORTCUTS = [
                       "Option+Return on a Mac"),
         ("F1", "This list of shortcuts"),
         ("Alt+H, G", "The user guide, read by heading"),
-        ("Ctrl+Comma", "Settings: announcements, speech, notifications and more"),
+        ("Ctrl+Comma", "Settings, in seven tabs: Speech, Reading, Chats, Claude, API Credits, "
+                       "Updates and Codex. Ctrl+Page Down and Ctrl+Page Up change the tab (also "
+                       "Cmd+Shift+] and Cmd+Shift+[ on a Mac)"),
         ("Ctrl+Shift+R", "Repeat the last announcement"),
         ("Ctrl+Shift+X", "Mute All Sounds: silence every sound at once, or bring them back "
                          "(Tools, Sounds chooses them)"),
@@ -490,6 +562,79 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     return cut_line(text.replace("|", " "), limit)
 
 
+#: What already ends a sentence, so nothing is added after it: a full stop,
+#: a question or exclamation mark (and the full-width ones), an ellipsis, and
+#: a colon, which the next sentence follows well enough ("Pick a file:." is
+#: no better than "Which file?.").
+_SENTENCE_ENDS = ".?!…:。？！"
+#: A quote or bracket closing after one of those: 'He asked "which file?"'.
+_CLOSERS = "\"'”’»)]"
+
+
+def end_sentence(text: str) -> str:
+    """``text`` with a full stop after it, unless it already ends a
+    sentence: "Claude asks: Which file?" rather than "Which file?." (#291),
+    and a text cut short keeps its "…" rather than "….". Every line that puts
+    a sentence after someone else's words joins them with this (Turn Status
+    said "…on every push?. Ctrl+Shift+A answers.", 0.6.7 bld12's acceptance
+    test)."""
+    text = text.rstrip()
+    return text if text.rstrip(_CLOSERS).endswith(tuple(_SENTENCE_ENDS)) else f"{text}."
+
+
+def answer_words(asked: str) -> str:
+    """What a chat is waiting for, then the key that answers it: "Claude
+    asks: Which test? Ctrl+Shift+A answers." One wording for the line under
+    the reply box (which the status bar shows), Turn Status, the "needs you"
+    announcement and its notification, and "Next:" after an answer, for
+    every AI, so none of them puts a full stop after a question mark or
+    after the "…" of a command cut short, or leaves one out."""
+    return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
+
+
+#: Where a word too long for a line breaks best: after one of these.
+_WORD_BREAKS = "_-./\\"
+
+
+def wrap_to_width(text: str, width: float, measure) -> str:
+    """``text`` in lines no wider than ``width``, as ``measure(part)`` measures
+    them (a dialog's text extent, in pixels): at spaces, then a word too long
+    for a line after an underscore, hyphen, dot or slash, then between
+    letters. wx's own Wrap breaks only at spaces, so a tool's name such as
+    synthetic_server__write_a_file ran off a narrow dialog (#701). Nothing is
+    dropped but the spaces lines break at."""
+    lines: List[str] = []
+    line = ""
+    for word in text.split(" "):
+        joined = f"{line} {word}" if line else word
+        if measure(joined) <= width:
+            line = joined
+            continue
+        if line:
+            lines.append(line)
+            line = ""
+        # The word on lines of its own until what's left of it fits.
+        while word and measure(word) > width:
+            # The longest start of it that fits (at least one letter), found
+            # by halving: it's rewrapped on every size change as the dialog
+            # is dragged, so not one letter more at a time.
+            fits, most = 1, len(word) - 1
+            while fits < most:
+                middle = (fits + most + 1) // 2
+                if measure(word[:middle]) <= width:
+                    fits = middle
+                else:
+                    most = middle - 1
+            cut = max((index + 1 for index in range(fits) if word[index] in _WORD_BREAKS
+                       and index + 1 < len(word)), default=fits)
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    if line or not lines:
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     """Plain text as one line of about ``limit`` characters: all whitespace
     one space, and a long one cut at a word with "…". Nothing else changed,
@@ -571,6 +716,9 @@ def shortcuts_with_yours(keys=None):
         return SHORTCUTS
     from .keymap import normalize, spoken  # keymap needs this module first
     remapped = keys.remapped()
+    # Each default as this platform has it, by the key the text is written
+    # with: a Mac's own (Cmd+Option+4) is what it was changed from there.
+    own_defaults = {keys.written(c): keys.default(c) for c, _ in keys.items()}
     groups = []
     for group, items in SHORTCUTS:
         rows = []
@@ -586,7 +734,7 @@ def shortcuts_with_yours(keys=None):
                     return match.group(0)
                 if default not in remapped:
                     return match.group(0)
-                was.append(spoken(default, "win32"))
+                was.append(spoken(own_defaults.get(default, default), "win32"))
                 return spoken(remapped[default], "win32") if remapped[default] else "No key"
 
             key = _KEY_IN_TEXT.sub(yours, key)
@@ -600,6 +748,14 @@ def shortcuts_with_yours(keys=None):
     return groups
 
 
+def _shown_groups(keys, platform):
+    """``shortcuts_with_yours``, without the window's access keys on a Mac,
+    which has none (#795). ``platform`` "all" (the published pages) keeps them."""
+    mac = (platform or sys.platform) == "darwin"
+    return [(group, items) for group, items in shortcuts_with_yours(keys)
+            if not (mac and group == ACCESS_KEYS_GROUP)]
+
+
 def shortcuts_html(*, platform=None, keys=None) -> str:
     """The same list as a page body: a heading and a table per group, with
     the keys as row headers, so a screen reader moves by heading (H) and
@@ -609,7 +765,7 @@ def shortcuts_html(*, platform=None, keys=None) -> str:
     parts = ["<h1>Keyboard shortcuts</h1>", f"<p>{html.escape(LAYOUT)}</p>"]
     if platform == "all":
         parts.append(f"<p>{html.escape(SHORTCUTS_PLATFORM_NOTE)}</p>")
-    for number, (group, items) in enumerate(shortcuts_with_yours(keys), start=1):
+    for number, (group, items) in enumerate(_shown_groups(keys, platform), start=1):
         # The table takes its name from the heading above it, so the group
         # is named once, not as a heading and again as a separate label.
         parts.append(f'<h2 id="group{number}">{html.escape(group)}</h2>')
@@ -629,7 +785,7 @@ def shortcuts_text(*, platform=None, keys=None) -> str:
     lines: List[str] = [LAYOUT, ""]
     if platform == "all":
         lines += [SHORTCUTS_PLATFORM_NOTE, ""]
-    for group, items in shortcuts_with_yours(keys):
+    for group, items in _shown_groups(keys, platform):
         lines.append(f"{group}:")
         for key, action in items:
             if platform != "all":

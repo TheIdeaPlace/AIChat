@@ -17,16 +17,19 @@ import ui_probe  # noqa: E402
 
 
 #: wx's own dialogs the probe photographs, which aren't classes of ours.
-WX_DIALOGS = {"TextEntryDialog", "SingleChoiceDialog"}
+WX_DIALOGS = {"TextEntryDialog"}
 
 
 def test_every_dialog_is_photographed_or_says_why_not():
-    from thechatplace.ui import (api_keys_dialog, dialogs, keys_dialog, sound_gallery_dialog,
-                                 sounds_dialog, subagent_chat)
+    from thechatplace.ui import (api_keys_dialog, dialogs, favorites_dialog, filter_dialog, keys_dialog,
+                                 sound_gallery_dialog,
+                                 sounds_dialog, subagent_chat, usage_spending_dialog)
     # Dialogs live in dialogs.py, and a few in modules of their own (#468).
-    classes = {name for module in (api_keys_dialog, dialogs, keys_dialog, sound_gallery_dialog,
-                                   sounds_dialog, subagent_chat)
-               for name, cls in inspect.getmembers(module, inspect.isclass)
+    classes = {cls.__name__ for module in (api_keys_dialog, dialogs, favorites_dialog, filter_dialog, keys_dialog,
+                                   sound_gallery_dialog,
+                                   sounds_dialog, subagent_chat, usage_spending_dialog)
+               for _name, found in inspect.getmembers(module, inspect.isclass)
+               for cls in [getattr(found, "real", found)]  # not the tests' YesNoDialog
                if issubclass(cls, wx.Dialog) and cls.__module__ == module.__name__}
     covered = set(ui_probe.DIALOG_CLASSES.values()) | set(ui_probe.NOT_PHOTOGRAPHED)
     assert classes - covered == set(), "add a surface to tools/ui_probe.py for these dialogs"
@@ -159,6 +162,26 @@ def test_surfaces_show_their_made_up_content(opened, tmp_path, monkeypatch):
         assert "Renamed from: old_test.py" in files[3].detail
     finally:
         ui_probe.close_frame(frame)
+    env, frame = world("muse")
+    try:
+        ui_probe.s_main_muse(frame, env)
+        assert [m.text for m in frame._chat_messages] == [
+            "Explain the upload test.",
+            "The upload waits for the server before sending.",
+        ]
+        assert "Muse Code" in frame.session_heading.GetLabel()
+        assert not frame.own_reply.IsShown()
+    finally:
+        ui_probe.close_frame(frame)
+    env, frame = world("muse-unavailable")
+    try:
+        ui_probe.s_main_muse_unavailable(frame, env)
+        row = next(s for s in frame.session_list.GetStrings()
+                   if s.startswith("Muse Code history preview"))
+        assert "Muse Code" in row
+        assert "Muse Code history is unavailable" in frame._status_latest
+    finally:
+        ui_probe.close_frame(frame)
     env, frame = world("owned")
     try:
         ui_probe.s_main_codex_owned(frame, env)
@@ -188,6 +211,49 @@ def test_surfaces_show_their_made_up_content(opened, tmp_path, monkeypatch):
     try:
         ui_probe.d_lists_decisions(frame, env)
         assert len(lists.decision_items(frame._chat_messages, None)) == 2
+    finally:
+        ui_probe.close_frame(frame)
+
+
+def test_muse_probe_history_outage_and_restore_is_one_readable_sequence(
+        tmp_path, monkeypatch, app):
+    env = ui_probe.build_world(tmp_path / "muse-sequence", monkeypatch.setattr,
+                               formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    try:
+        import orca_speech
+        orca_speech.muse_history(frame, env)
+        step = next(step for step in orca_speech.STEPS if step.trigger == "muse-history")
+        assert step.expect[1] in frame.chat_list.GetString(frame.chat_list.GetSelection())
+        orca_speech.muse_outage(frame, env)
+        assert sum(row.startswith("Muse Code history preview")
+                   for row in frame.session_list.GetStrings()) == 1
+        assert [message.text for message in frame._chat_messages] == [
+            "Explain the upload test.",
+            "The upload waits for the server before sending.",
+        ]
+        assert "Muse Code history is unavailable" in frame._status_latest
+        orca_speech.muse_restore(frame, env)
+        assert frame._open.title == "Visual probe"
+        assert frame.chat_list.GetCount() > 0
+        assert sum(row.startswith("Muse Code history preview")
+                   for row in frame.session_list.GetStrings()) == 1
+    finally:
+        ui_probe.close_frame(frame)
+
+
+def test_empty_muse_probe_explains_enter_and_returns_to_original_chat(tmp_path, monkeypatch, app):
+    env = ui_probe.build_world(tmp_path / "muse-empty", monkeypatch.setattr,
+                               formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    try:
+        ui_probe.s_main_muse_empty(frame, env)
+        assert frame.session_list.GetCount() == 0
+        assert "No Muse Code conversations were found" in frame.chat_list.GetString(0)
+        frame.on_open_session()
+        assert "No Muse Code conversations were found" in frame._status_latest
+        ui_probe.s_main_muse_restore(frame, env)
+        assert frame._open.title == "Visual probe" and frame.chat_list.GetCount() > 0
     finally:
         ui_probe.close_frame(frame)
 
