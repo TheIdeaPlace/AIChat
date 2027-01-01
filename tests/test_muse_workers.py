@@ -1,0 +1,268 @@
+"""Muse Code's requests run on workers of their own (#701).
+
+The window has three shared workers, which the session list, chat loading and
+every provider's sends use. A Muse Code that stopped answering held one for
+each request until its time limit, so a few stuck requests held up the list
+and every other chat. Stop has workers of its own again, so it gets through
+when Muse Code's are all stuck. Synthetic only; no Muse Code runs.
+"""
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+import fake_env  # noqa: E402
+from test_muse_chat_menu import CASES, chat_menu_ids, put_in_case, world  # noqa: E402,F401
+from test_muse_execution import Execution  # noqa: E402
+from test_muse_history_ui import _MuseHistoryConnection  # noqa: E402
+from test_ui_hidden import env, frame  # noqa: E402,F401
+
+from thechatplace import agents  # noqa: E402
+from thechatplace.own_store import OwnSession  # noqa: E402
+from thechatplace.transcript import ASSISTANT, ChatMessage, Transcript  # noqa: E402
+
+STUCK = 6  # more than the shared workers and Muse Code's own together would take
+
+
+class Stuck:
+    """A Muse Code that takes requests and doesn't answer until ``release``."""
+
+    def __init__(self, monkeypatch, frame):  # noqa: F811
+        self.answer, self.asked, self.stopped = threading.Event(), [], []
+        real = frame.sessions.owned_action
+
+        def owned_action(action, record, *args, **kwargs):
+            if record.provider != "muse":
+                return real(action, record, *args, **kwargs)
+            if action == "ready":
+                return True  # asked on the window's thread; reads nothing
+            if action == "stop":
+                self.stopped.append(record.cli_session_id)
+                return "cancelling"
+            self.asked.append(action)
+            self.answer.wait(20)
+            return None
+        monkeypatch.setattr(frame.sessions, "owned_action", owned_action)
+        monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
+
+
+@pytest.fixture
+def stuck(frame, monkeypatch):  # noqa: F811
+    held = Stuck(monkeypatch, frame)
+    yield held
+    held.answer.set()
+
+
+def muse_chats(frame, count=STUCK):  # noqa: F811
+    records = [OwnSession(f"019a84c2-a1f0-7e3b-9c1e-0000000001{n:02d}", f"Synthetic {n}", r"C:\work",
+                          provider="muse", started=True) for n in range(count)]
+    for record in records:
+        frame.store.add(record)
+    return records
+
+
+def shared_worker_is_free(frame) -> bool:  # noqa: F811
+    ran = threading.Event()
+    frame._pool.submit(ran.set)
+    return ran.wait(3)
+
+
+def test_chats_being_got_ready_leave_the_shared_workers_free(frame, stuck):  # noqa: F811
+    for record in muse_chats(frame):
+        frame._prepare_runtime_chat(record.to_info())
+    assert fake_env.pump(lambda: stuck.asked)
+    assert shared_worker_is_free(frame)
+
+
+def test_messages_being_sent_leave_the_shared_workers_free(frame, stuck):  # noqa: F811
+    for record in muse_chats(frame):
+        frame._send_codex_owned(record, "Synthetic message.")
+    assert fake_env.pump(lambda: "send" in stuck.asked)
+    assert shared_worker_is_free(frame)
+
+
+def test_stop_gets_through_when_muse_codes_workers_are_all_stuck(frame, stuck):  # noqa: F811
+    records = muse_chats(frame)
+    for record in records:
+        frame._prepare_runtime_chat(record.to_info())
+    assert fake_env.pump(lambda: stuck.asked)
+    frame._stop_codex_owned(records[0].to_info())
+    assert fake_env.pump(lambda: stuck.stopped == [records[0].cli_session_id])
+
+
+class Reader:
+    """A chat's history: ``wait`` is set when Muse Code answers."""
+
+    def __init__(self, text, wait=None, error=None):
+        self.text, self.wait, self.error, self.worker = text, wait, error, ""
+        self.transcript, self.reads = Transcript(), 0
+
+    def refresh(self):
+        self.reads += 1
+        self.worker = threading.current_thread().name
+        if self.wait is not None:
+            self.wait.wait(20)
+        if self.error is not None:
+            raise self.error
+        self.transcript.messages[:] = [ChatMessage(ASSISTANT, self.text, key=f"k-{self.text}")]
+        return True
+
+
+@pytest.fixture
+def readers(frame, stuck, monkeypatch):  # noqa: F811
+    """``readers[native id]``: what opening that chat reads."""
+    from thechatplace.providers.muse import MuseProvider
+    frame.sessions.add_provider(MuseProvider(connection=_MuseHistoryConnection(), execution=Execution()))
+    made = {}
+    monkeypatch.setattr(frame.sessions, "open_reader", lambda info: made[info.cli_session_id])
+    return made
+
+
+def claude_chat(frame, readers):  # noqa: F811
+    record = OwnSession("11111111-1111-4111-8111-111111111111", "Synthetic Claude", r"C:\work",
+                        started=True)
+    frame.store.add(record)
+    readers[record.cli_session_id] = Reader("Claude's reply")
+    return record.to_info()
+
+
+def shown(frame):  # noqa: F811
+    return [m.text for m in frame._chat_messages]
+
+
+def test_another_chat_opens_while_a_muse_chats_history_is_stuck(frame, stuck, readers):  # noqa: F811
+    """One read at a time is the rule for a chat, not for the next one: it
+    waited for the stuck read's time limit before it was read at all."""
+    record = muse_chats(frame, 1)[0]
+    readers[record.cli_session_id] = Reader("Muse Code's reply", stuck.answer)
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: readers[record.cli_session_id].reads)
+    frame.open_session(claude)
+    assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("Synthetic time limit.")])
+def test_the_stuck_read_ending_later_changes_nothing(frame, stuck, readers, error):  # noqa: F811
+    """Its chat isn't open any more: its messages don't appear in the one
+    that is, and the one that is goes on being read one read at a time."""
+    record = muse_chats(frame, 1)[0]
+    readers[record.cli_session_id] = Reader("Muse Code's reply", stuck.answer, error)
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: readers[record.cli_session_id].reads)
+    hold = threading.Event()
+    readers[claude.cli_session_id].wait = hold
+    try:
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: readers[claude.cli_session_id].reads == 1)
+        stuck.answer.set()
+        fake_env.pump(lambda: False, timeout=0.5)
+        assert frame._reader_busy and readers[claude.cli_session_id].reads == 1
+    finally:
+        hold.set()
+    assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+
+
+def test_a_stuck_muse_chat_is_read_once_however_often_its_looked_at(frame, stuck, readers):  # noqa: F811
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader("Muse Code's reply", stuck.answer)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: reader.reads)
+    for _ in range(5):
+        frame._refresh_chat()
+    fake_env.pump(lambda: False, timeout=0.3)
+    assert reader.reads == 1
+
+
+def test_a_read_left_waiting_for_a_worker_isnt_made_once_its_chat_is_left(frame, stuck, readers):  # noqa: F811
+    """Arrowing through Muse Code chats while it's stuck: those you've left
+    aren't read when a worker comes free."""
+    records = muse_chats(frame)
+    for record in records:
+        readers[record.cli_session_id] = Reader(record.title, stuck.answer)
+        frame.open_session(record.to_info())
+    last = readers[records[-1].cli_session_id]
+    stuck.answer.set()
+    assert fake_env.pump(lambda: shown(frame) == [records[-1].title])
+    assert last.reads and not readers[records[-2].cli_session_id].reads
+
+
+@pytest.mark.parametrize("member, workers", [("muse", "muse"), ("codex", "hub")])
+def test_an_agent_conversation_is_read_where_its_members_are(frame, stuck, readers, member, workers):  # noqa: F811
+    """Opening one reads its members' chats, so a Muse Code member's request
+    would hold a shared worker under the conversation's own provider."""
+    conversation = agents.new_conversation("Synthetic conversation", [
+        agents.Member("claude", "c1", "Claude"), agents.Member(member, "m1", "Other")])
+    frame.agents.add(conversation)
+    reader = readers["conversation"] = Reader("Synthetic reply.")
+    info = agents.rows([], [conversation])[0]
+    frame.sessions.open_reader = lambda _info: reader
+    frame.open_session(info)
+    assert fake_env.pump(lambda: reader.reads)
+    assert reader.worker.startswith(workers)
+
+
+@pytest.mark.parametrize("provider, workers", [("muse", "muse"), ("claude", "hub")])
+def test_expresss_whole_reply_is_read_on_its_providers_workers(frame, stuck, monkeypatch,  # noqa: F811
+                                                                provider, workers):
+    read_on = []
+    monkeypatch.setattr(frame.sessions, "last_reply",
+                        lambda info: read_on.append(threading.current_thread().name) or "")
+    record = OwnSession("019a84c2-a1f0-7e3b-9c1e-000000000099", "Synthetic", r"C:\work",
+                        provider=provider, started=True)
+    frame._express_whole_reply(record.to_info(), lambda text: None)
+    assert fake_env.pump(lambda: read_on)
+    assert read_on[0].startswith(workers)
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("command_id", chat_menu_ids())
+def test_no_chat_menu_command_asks_muse_code_on_a_shared_worker(world, monkeypatch, command_id, case):  # noqa: F811
+    """Every Chat menu command, in every case: what it asks of Muse Code is
+    never asked from the workers the session list needs."""
+    put_in_case(world, case)
+    on_shared, asked = [], []
+    frame, sessions = world.frame, world.frame.sessions
+
+    def submit(fn, *args, **kwargs):
+        on_shared.append(True)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            on_shared.pop()
+    monkeypatch.setattr(frame._pool, "submit", submit)
+
+    def watched(name, provider_of):
+        real = getattr(sessions, name)
+
+        def run(*args, **kwargs):
+            if on_shared and provider_of(args) == "muse":
+                asked.append((name, args[0] if isinstance(args[0], str) else ""))
+            return real(*args, **kwargs)
+        monkeypatch.setattr(sessions, name, run)
+    watched("owned_action", lambda args: args[1].provider)
+    watched("create_owned", lambda args: args[0])
+    watched("fork_owned", lambda args: args[0].provider)
+    watched("model_choices", lambda args: args[0])
+    for name in ("read", "last_reply", "open_reader", "open_reader_with_facts"):
+        watched(name, lambda args: args[0].provider)
+    frame._command_handlers()[command_id](wx.CommandEvent())
+    assert asked == []
+
+
+def test_closing_ends_muse_codes_workers_without_waiting_for_them(frame, stuck, monkeypatch):  # noqa: F811
+    for record in muse_chats(frame):
+        frame._prepare_runtime_chat(record.to_info())
+    assert fake_env.pump(lambda: stuck.asked)
+    monkeypatch.setattr(frame, "_close_providers", lambda: None)
+    started = len(stuck.asked)
+    frame._on_close(SimpleNamespace(CanVeto=lambda: False, Skip=lambda: None))
+    stuck.answer.set()
+    for pool in (frame._muse_pool, frame._muse_stop_pool):
+        pool.shutdown(wait=True)
+        with pytest.raises(RuntimeError):
+            pool.submit(lambda: None)
+    assert len(stuck.asked) == started  # those still waiting for a worker never went

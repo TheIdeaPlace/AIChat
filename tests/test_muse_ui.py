@@ -724,7 +724,8 @@ def test_muse_monitor_survives_selection_changes_and_quiet_polls(frame, monkeypa
     record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse")
     frame.store.add(record)
     callbacks, reads, submitted = [], [], []
-    monkeypatch.setattr(frame._pool, "submit", lambda fn: submitted.append(fn))
+    for pool in (frame._pool, frame._muse_pool, frame._muse_stop_pool):
+        monkeypatch.setattr(pool, "submit", lambda fn: submitted.append(fn))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
     step, _waits = _stepped_monitor(frame)
     def poll(action, current):
@@ -848,7 +849,7 @@ def test_new_muse_chat_starts_on_your_profile_model_and_effort_before_sending(
     record = OwnSession("synthetic-new-muse", "Synthetic new", "C:\\work", provider="muse",
                         started=True)
     calls, said = [], []
-    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **_on: done(action(), False))
     def create(provider, folder, title, **options):
         calls.append(("create", provider, options))
         return record
@@ -883,7 +884,7 @@ def test_new_muse_chat_with_muse_defaults_sets_nothing_after_start(frame, monkey
     from thechatplace.own_store import OwnSession
     record = OwnSession("synthetic-plain-muse", "Plain", "C:\\work", provider="muse", started=True)
     calls = []
-    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **_on: done(action(), False))
     monkeypatch.setattr(frame.sessions, "create_owned",
                         lambda provider, folder, title, **options: calls.append(options) or record)
     monkeypatch.setattr(frame.sessions, "owned_action",
@@ -900,7 +901,7 @@ def test_new_muse_chat_on_a_blocked_build_keeps_the_message_and_says_why(frame, 
     from thechatplace.providers.muse_connection import MuseBlockedBuild
     refusal = MuseBlockedBuild("1.5.9", "it loses chats.")
 
-    def work(action, done):
+    def work(action, done, **_on):
         try:
             done(action(), False)
         except Exception as exc:  # as _codex_work passes a refusal on
@@ -1010,7 +1011,7 @@ def test_a_muse_members_request_and_answer_reach_the_conversation(frame, env, mo
             pass
     from thechatplace.ui import dialogs
     monkeypatch.setattr(dialogs, "MuseApprovalDialog", Dialog)
-    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done({}, False))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **_on: done({}, False))
     monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
     frame._answer_muse_owned(record.to_info(), approval)
     assert answered == [("muse", False)]  # a refusal pauses the relay
@@ -1082,7 +1083,7 @@ def test_a_continued_muse_code_chat_is_forked_then_set_and_sent(frame, monkeypat
     copy = OwnSession("019a84c2-a1f0-7e3b-9c1e-0000000000ce", "Copy", str(tmp_path),
                       provider="muse", started=True)
     calls, said = [], []
-    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **_on: done(action(), False))
     monkeypatch.setattr(frame.sessions, "fork_owned",
                         lambda source, title, **options: calls.append(("fork", source, options)) or copy)
     monkeypatch.setattr(frame.sessions, "create_owned",
@@ -1129,7 +1130,7 @@ def test_continue_here_dialog_for_muse_code_keeps_the_originals_model_and_effort
 
 def test_a_muse_code_chats_sub_agents_are_read_with_its_own_tracker(frame, monkeypatch):
     """Tools, Subagents and Lists' Subagents tab (#701): a Muse Code chat's
-    sub-agents are read on the pool, through the chat's own connection."""
+    sub-agents are read on Muse Code's workers, through the chat's own connection."""
     from types import SimpleNamespace
     from thechatplace.providers.muse import session_from_muse
     from thechatplace.providers.muse_subagents import MuseSubagentTracker
@@ -1141,7 +1142,7 @@ def test_a_muse_code_chats_sub_agents_are_read_with_its_own_tracker(frame, monke
     reader = SimpleNamespace(connection=object(), native_id=info.cli_session_id,
                              transcript=Transcript())
     queued = []
-    monkeypatch.setattr(frame._pool, "submit", queued.append)
+    monkeypatch.setattr(frame._muse_pool, "submit", queued.append)
     frame._refresh_subagents(frame._open_generation, reader)
     assert isinstance(frame._subagent_tracker, MuseSubagentTracker)
     assert frame._subagent_tracker.parent_reader is reader and len(queued) == 1
@@ -1158,7 +1159,7 @@ def _compact_world(frame, monkeypatch, answer, state="completed"):
     calls, said, sounds = [], [], []
     monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
         calls.append(("asked", text)), wx.YES if answer else wx.NO)[1])
-    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done, **_on: done(action(), False))
     monkeypatch.setattr(frame._pool, "submit", lambda fn: fn())
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: fn(*args))
     monkeypatch.setattr(frame, "_say", lambda text, **k: said.append(text))

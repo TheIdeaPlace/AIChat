@@ -16,6 +16,7 @@ from .. import subagents
 from ..sessions import NEEDS_YOU, WORKING, SessionInfo
 from ..speech import ANNOUNCE_FULL
 from ..transcript import Transcript
+from . import muse_workers
 from .message_rows import prepare_words
 from .subagent_chat import SubagentChatDialog
 
@@ -94,7 +95,7 @@ class SubagentsHost:
             wx.CallAfter(self._apply_subagents, generation, tracker, found)
 
         try:
-            self._pool.submit(work)
+            muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
             self._subagents_busy = False
 
@@ -177,7 +178,7 @@ class SubagentsHost:
 
         self._subagent_opening = True
         try:
-            self._pool.submit(work)
+            muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
             self._subagent_opening = False
 

@@ -27,6 +27,7 @@ from ..provider_storage import why as save_problem
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
+from . import muse_workers
 from .codex_chats import muse_working
 from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog, ask_yes_no
 
@@ -514,7 +515,7 @@ class AgentChats:
                 members[slot] = Member(provider, record.cli_session_id, "", choice.role)
                 made_codex.append(record.title)
                 make_codex(remaining[1:])
-            self._codex_work(create, done)
+            self._codex_work(create, done, **muse_workers.workers(self, provider))
 
         made_codex = []
         if pending_codex:
@@ -743,7 +744,7 @@ class AgentChats:
                                            self._agent_send_failed(cid, slot, text, q) if e
                                            else self._agent_send_refusals.pop((cid, slot), None))
             self.refresh_sessions()
-        self._codex_work(prepare, done)
+        self._codex_work(prepare, done, **muse_workers.workers(self, record))
         self.refresh_sessions()
 
     def _agent_forget_waiting(self, conversation_id):
@@ -1558,7 +1559,7 @@ class AgentChats:
                 return
             from .dialogs import UsageDialog
             self._modal(UsageDialog(self, lines, self._copy_usage))
-        self._codex_work(read, done)
+        self._codex_work(read, done, **muse_workers.workers(self, info))
 
     def _agent_check_usage(self, members, then, declined=None):
         """Before automatic hand-offs: if either provider is near a limit,

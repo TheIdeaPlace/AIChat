@@ -41,7 +41,7 @@ from .. import session_filter as sf
 from ..relay import provider_name
 from ..transcript import ASSISTANT, ChatMessage
 from ..list_model import FIRST, Landing, ListState, Row
-from . import gtk_a11y, mac_a11y
+from . import gtk_a11y, mac_a11y, muse_workers
 from .a11y import set_accessible_name
 from .dialogs import (ContinueHereQuestionDialog, ExpressReplyDialog, ListsDialog,
                       SessionColumnsDialog)
@@ -840,7 +840,7 @@ class ExpressView:
             if selected is None or selected.key != key:
                 return  # you've moved on: not a dialog for another row
             then(text.strip() or (kept if or_line else ""))
-        self._pool.submit(work)
+        muse_workers.pool_for(self, info).submit(work)
 
     # -- replying -----------------------------------------------------------------
 

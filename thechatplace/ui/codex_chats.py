@@ -30,6 +30,7 @@ from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
                       copilot_auto_warning, copilot_mode_name)
 from .permission_hosts import CODEX_MODES
 from .codex_extras import CodexExtras
+from . import muse_workers
 from .muse_queue import NOT_FINISHED, MuseQueue
 from .sound_host import SoundHost
 
@@ -529,7 +530,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
 
     def _load_muse_choices(self, callback):
         """New Session's Muse Code models and profiles (model_choices)."""
-        self._codex_work(lambda: self.sessions.model_choices('muse'), callback)
+        self._codex_work(lambda: self.sessions.model_choices('muse'), callback, **muse_workers.workers(self, "muse"))
 
     def _load_codex_api_models(self, callback):
         self._codex_work(lambda: self.sessions.model_choices('codex-api'), callback)
@@ -680,7 +681,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             if made is not None:
                 made(record.to_info(), message)
             self._say_early_notice("muse", record, message)
-        self._codex_work(create, done)
+        self._codex_work(create, done, **muse_workers.workers(self, "muse"))
 
     def _poll_muse_owned(self, record, started=False):
         """Monitor native state for the owned turn, independent of the open view.
@@ -1131,7 +1132,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 self._poll_muse_owned(record)
             self._update_send_state()
         self._codex_work(lambda: self.sessions.owned_action(
-            "answer", record, approval, decision, answers=answers), done)
+            "answer", record, approval, decision, answers=answers), done, **muse_workers.workers(self, "muse"))
 
     def _say_early_notice(self, provider, record, message=''):
         """Say a notice a new chat had before the window had its record.
@@ -1244,11 +1245,13 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                     label, note = result
                     self._feedback(f"{info.title} now uses {label}, from Muse Code's next "
                                    "model call." + (f" {note}" if note else ""))
-            self._codex_work(lambda: self.sessions.owned_action("set_model", record, chosen), changed)
+            self._codex_work(lambda: self.sessions.owned_action("set_model", record, chosen), changed,
+                             **muse_workers.workers(self, "muse"))
         # It opens when Muse Code answers, so only if you haven't moved on (#701).
         mark = self._codex_mark()
         self._feedback("Getting Muse Code's models.")
-        self._codex_work(lambda: self.sessions.owned_action("prepare_settings", record), listed)
+        self._codex_work(lambda: self.sessions.owned_action("prepare_settings", record), listed,
+                         **muse_workers.workers(self, "muse"))
 
     #: What Retry from Here says about files for a Muse chat.
     MUSE_REWIND_FILES_NOTE = ("Muse Code doesn't put files back, so only the conversation goes back. "
@@ -1302,7 +1305,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             self._feedback(f"Opened {title}. The original chat is kept. Change your message and "
                            "send when ready.")
         self._feedback(f"Creating {title}.")
-        self._codex_work(lambda: self.sessions.owned_action("retry", record, message.key, title), created)
+        self._codex_work(lambda: self.sessions.owned_action("retry", record, message.key, title), created,
+                         **muse_workers.workers(self, "muse"))
 
     def _branch_muse(self, info, message):
         """Branch from Here for a Muse chat started here (MuseOwnedChats.branch):
@@ -1346,7 +1350,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             self.reply_text.SetFocus()
             self._feedback(f"Opened {title}. The original chat is kept.")
         self._feedback(f"Creating {title}.")
-        self._codex_work(lambda: self.sessions.owned_action("branch", record, message.key, title), created)
+        self._codex_work(lambda: self.sessions.owned_action("branch", record, message.key, title), created,
+                         **muse_workers.workers(self, "muse"))
 
     def _stop_muse_task(self, info):
         """Chat, Stop Background Task for a Muse chat started here: choose one
@@ -1384,10 +1389,12 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                     self._feedback(f"{task['label']} had already finished.")
                 else:
                     self._feedback(f"Stopping {task['label']}.")
-            self._codex_work(lambda: self.sessions.owned_action("stop_task", record, task["id"]), stopped)
+            self._codex_work(lambda: self.sessions.owned_action("stop_task", record, task["id"]), stopped,
+                             **muse_workers.workers(self, "muse"))
         mark = self._codex_mark()
         self._feedback("Getting this chat's background work from Muse Code.")
-        self._codex_work(lambda: self.sessions.owned_action("tasks", record), listed)
+        self._codex_work(lambda: self.sessions.owned_action("tasks", record), listed,
+                         **muse_workers.workers(self, "muse"))
 
     def _muse_ask_aside(self, info):
         """Chat, Ask Aside for a Muse chat started here (MuseAsideRunner):
@@ -1464,7 +1471,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                                                              else " ") + draft)
             self.reply_text.SetFocus()
             self.reply_text.SetInsertionPointEnd()
-        self._codex_work(lambda: self.sessions.owned_action("skills", record), loaded)
+        self._codex_work(lambda: self.sessions.owned_action("skills", record), loaded,
+                         **muse_workers.workers(self, "muse"))
 
     def _handle_muse_command(self, info, text) -> bool:
         """A Muse Code chat control on the first line of ``text`` (/compact),
@@ -1503,7 +1511,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 return
             self._status(f"{info.title}: Muse Code is compacting its context.")
             self._watch_muse_compaction(record, info.title, before, work)
-        self._codex_work(lambda: self.sessions.owned_action("compact", record), asked)
+        self._codex_work(lambda: self.sessions.owned_action("compact", record), asked,
+                         **muse_workers.workers(self, "muse"))
 
     def _watch_muse_compaction(self, record, title, before, work):
         """Until the new compaction ends (seconds, natively), on the monitor's
@@ -1605,7 +1614,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                     self._feedback(f"{info.title} now uses Muse Code's {label} permissions.")
                 self._update_send_state()
                 after()
-            self._codex_work(lambda: self.sessions.owned_action("set_mode", record, chosen), changed)
+            self._codex_work(lambda: self.sessions.owned_action("set_mode", record, chosen), changed,
+                             **muse_workers.workers(self, "muse"))
         mark = self._codex_mark()
         # Chat Permissions' Change asks from inside its own dialog (``after``),
         # which is where this opens: not another dialog, while it's open.
@@ -1615,7 +1625,8 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                          if isinstance(window, wx.Dialog) and window.IsModal()), None)
         from_over = over is not None
         self._feedback("Getting Muse Code's permission modes.")
-        self._codex_work(lambda: self.sessions.owned_action("prepare_mode", record), listed)
+        self._codex_work(lambda: self.sessions.owned_action("prepare_mode", record), listed,
+                         **muse_workers.workers(self, "muse"))
 
     def _change_muse_effort(self, info):
         """Chat, Chat Settings, Change Effort for a Muse chat started here:
@@ -1651,10 +1662,12 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 else:
                     self._feedback(f"{info.title}: effort is now {label}, from Muse Code's next "
                                    "model call.")
-            self._codex_work(lambda: self.sessions.owned_action("set_effort", record, chosen), changed)
+            self._codex_work(lambda: self.sessions.owned_action("set_effort", record, chosen), changed,
+                             **muse_workers.workers(self, "muse"))
         mark = self._codex_mark()
         self._feedback("Getting this chat's efforts from Muse Code.")
-        self._codex_work(lambda: self.sessions.owned_action("prepare_effort", record), listed)
+        self._codex_work(lambda: self.sessions.owned_action("prepare_effort", record), listed,
+                         **muse_workers.workers(self, "muse"))
 
     def _change_copilot_mode(self, info, after=None):
         """Change Permission Mode for a Copilot chat (_start_copilot_mode_change).
@@ -1945,7 +1958,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 name = provider_name(provider)
                 self._feedback(relayed + (_result or f'Could not prepare this {name} chat. Automatic resume is disabled while its turn status is uncertain. Check the chat in {name} before restarting The Chat Place.'))
             self._update_send_state()
-        self._codex_work(prepare, done)
+        self._codex_work(prepare, done, **muse_workers.workers(self, provider))
 
     def _reopen_copilot_chat(self):
         """After Restart Copilot, the chat open in the window: anything else
@@ -2287,7 +2300,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 # was written is a MuseSendUncertain (#701).
                 not_sent.append(True)
                 raise
-        self._codex_work(send, done)
+        self._codex_work(send, done, **muse_workers.workers(self, record))
 
     def _steer_codex_owned(self, record, text, index=None, attached=None, typed=None):
         """Steer (#239): ``text`` into the running turn, or the queued message
@@ -2529,7 +2542,7 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             # A provider that gives back only the waiting messages, or
             # nothing, is taken to have cancelled.
             return False, (tuple(stopped) if isinstance(stopped, tuple) else ()), None
-        self._codex_work(stop_or_recover, done)
+        self._codex_work(stop_or_recover, done, **muse_workers.workers(self, record, stop=True))
 
     def _codex_watch_stop(self, key, name):
         """After a Codex Stop's "Stopping." (#915): if Codex hasn't ended the

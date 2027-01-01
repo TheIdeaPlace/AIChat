@@ -119,7 +119,7 @@ from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, 
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
                        gone_portable_folders, portable_update_record, portable_update_started,
                        release_notes_url)
-from . import clipboard, gtk_a11y, mac_a11y, paste
+from . import clipboard, gtk_a11y, mac_a11y, muse_workers, paste
 from .sizes import dialog_size, dip
 from .typing_box import TypingBox
 from .a11y import (set_accessible_name, set_list_description, set_list_items_accessible,
@@ -543,6 +543,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 lambda: self and gtk_a11y.press_menu_bar_key(self)))
 
         self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="hub")
+        #: Muse Code's requests, and Stop's, so one that has stopped
+        #: answering holds up no other chat (#701): see muse_workers.
+        self._muse_pool, self._muse_stop_pool = muse_workers.make_pools()
         #: Readying a Muse Code message's images (#701): seconds of work, kept
         #: off the shared workers.
         self._image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="images")
@@ -629,6 +632,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._open_generation = 0
         self._reader: Optional[ConversationReader] = None
         self._reader_busy = False
+        #: The load (``_open_generation``) a read on Muse Code's workers is
+        #: for, while it's the one that's running; None for any other read.
+        self._muse_read: Optional[int] = None
+        #: Loads whose Muse Code read was still running when another chat's
+        #: was started without waiting for it: what they end with is dropped.
+        self._left_reads: set = set()
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
         self._chat_loaded = False
@@ -3601,12 +3610,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             return
         if self._reader_busy:
-            self._chat_refresh_pending = True
-            return
+            if self._muse_read in (None, self._open_generation):
+                self._chat_refresh_pending = True
+                return
+            # A Muse Code chat you've left is still being read, which can take
+            # until its time limit: this chat doesn't wait for it (#701).
+            self._left_reads.add(self._muse_read)
         self._chat_refresh_pending = False
         generation = self._open_generation
         reader = self._reader
         self._reader_busy = True
+        asks_muse = muse_workers.asks_muse(info)
+        self._muse_read = generation if asks_muse else None
         # What each reply on API credits cost (#692), from the store as it
         # is now; a change shows even if the transcript didn't change.
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
@@ -3628,6 +3643,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         def work():
             active_reader = reader
+            if asks_muse and generation != self._open_generation:
+                # Left while it waited for a worker: not asked for (#701).
+                wx.CallAfter(self._missing_reader, generation)
+                return
             try:
                 active_reader = reader if reader is not None else self.sessions.open_reader(info)
                 if active_reader is None:
@@ -3651,9 +3670,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             except Exception as exc:  # noqa: BLE001
                 wx.CallAfter(self._apply_reader_chat, generation, active_reader, False, [], 0, exc)
 
-        self._pool.submit(work)
+        muse_workers.pool_for(self, info).submit(work)
+
+    def _read_was_left(self, generation) -> bool:
+        """A read another chat's didn't wait for has ended: nothing to do,
+        as ``_reader_busy`` is that other read's now."""
+        if generation not in self._left_reads:
+            return False
+        self._left_reads.discard(generation)
+        return True
 
     def _missing_reader(self, generation):
+        if self._read_was_left(generation):
+            return
         if generation == self._open_generation and self._chat_arrival.hold(
                 lambda: self._missing_reader(generation)):
             return
@@ -3674,6 +3703,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
 
     def _apply_reader_chat(self, generation, reader, *result, words=None):
+        if self._read_was_left(generation):
+            return
         if generation == self._open_generation and self._chat_arrival.hold(
                 lambda: self._apply_reader_chat(generation, reader, *result, words=words)):
             return
@@ -4745,7 +4776,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                          returning_to, subagent_count, branch_facts)
 
         try:
-            self._pool.submit(work)
+            muse_workers.pool_for(self, info).submit(work)
         except RuntimeError:  # the pool is shut down: the window is closing
             self._properties_busy = False
 
@@ -5198,7 +5229,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             except Exception as exc:  # noqa: BLE001 - said, not raised
                 wx.CallAfter(self._export_done, title, path, 0, exc)
 
-        self._pool.submit(work)
+        muse_workers.pool_for(self, info).submit(work)
 
     def on_export_chats(self):
         """File, Export Chats (#461): choose any of the chats in the session
@@ -5542,7 +5573,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 else:
                     self._modal(UsageDialog(self, usage.for_chat(info.title, lines),
                                             self._copy_usage))
-            self._codex_work(lambda: self.sessions.usage_lines(info), done)
+            self._codex_work(lambda: self.sessions.usage_lines(info), done,
+                             **muse_workers.workers(self, info))
             return
         if info is None or self._open is not None:
             self._show_usage(info)
@@ -5561,7 +5593,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback(f"Couldn't read {info.title}, so its context isn't known.")
                 return
             self._show_usage(info, transcript)
-        self._codex_work(lambda: self.sessions.read(info), read)
+        self._codex_work(lambda: self.sessions.read(info), read, **muse_workers.workers(self, info))
 
     def _usage_still_for(self, info: SessionInfo) -> bool:
         """Whether usage just read for ``info`` is still wanted: you haven't
@@ -9612,7 +9644,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                + (f" Only your text went. {waiting}" if files else ""))
                 self._poll_muse_owned(record)
             self._update_send_state()
-        self._codex_work(lambda: self.sessions.owned_action("steer", record, message), done)
+        self._codex_work(lambda: self.sessions.owned_action("steer", record, message), done,
+                         **muse_workers.workers(self, "muse"))
 
     def _can_steer(self, info: Optional[SessionInfo]) -> bool:
         """Whether this chat's provider can take a message into a running turn
@@ -13291,7 +13324,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         speaker.on_problem = None
         speaker.window_announcer = None
         self._notifier.close()  # its icon would keep the app running
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        for pool in (self._pool, self._muse_pool, self._muse_stop_pool):
+            pool.shutdown(wait=False, cancel_futures=True)
         self._stop_image_work()
         self._close_session_tools()
         self._close_providers()

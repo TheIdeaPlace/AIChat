@@ -26,6 +26,7 @@ from .. import announce, sound_events
 from ..providers.muse import ENDED_STATES
 from ..providers.muse_connection import MuseHistoryError, MuseSendUncertain
 from ..ui_text import key_name, your_key
+from . import muse_workers
 
 #: As many as a Codex chat holds.
 MUSE_QUEUE_LIMIT = 20
@@ -275,7 +276,7 @@ class MuseQueue:
                                                      False, accepted=True))
             self._poll_muse_owned(record)
             self._update_send_state()
-        self._codex_work(action, done)
+        self._codex_work(action, done, **muse_workers.workers(self, "muse"))
 
     @staticmethod
     def _muse_row_text(item) -> str:
