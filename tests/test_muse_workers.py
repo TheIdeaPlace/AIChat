@@ -22,7 +22,7 @@ from test_ui_hidden import env, frame  # noqa: E402,F401
 
 from thechatplace import agents  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
-from thechatplace.transcript import ASSISTANT, ChatMessage, Transcript  # noqa: E402
+from thechatplace.transcript import ASSISTANT, USER, ChatMessage, Transcript  # noqa: E402
 
 MUSE_WORKER = "muse_"  # how their threads are named: Stop's are "muse-stop_"
 STUCK = 6  # more than the shared workers and Muse Code's own together would take
@@ -318,7 +318,9 @@ class Reader:
         if self.error is not None:
             raise self.error
         before = list(self.transcript.messages)
-        self.transcript.messages[:] = [ChatMessage(ASSISTANT, text, key=f"k-{text}") for text in texts]
+        self.transcript.messages[:] = [
+            ChatMessage(USER if text.startswith("You:") else ASSISTANT, text, key=f"k-{text}")
+            for text in texts]
         return self.transcript.messages != before
 
 
@@ -637,6 +639,53 @@ def test_a_read_begun_before_the_turn_ended_doesnt_lose_its_reply(frame, heard, 
     frame._refresh_chat()
     fake_env.pump(lambda: False, timeout=0.3)
     assert len(replies_said(slow)) == 1 and "Newest reply." in replies_said(slow)[0]
+
+
+@pytest.fixture
+def caught_up(frame, heard, back_in_slow_chat):  # noqa: F811
+    """Muse Code is back: a reply came with the first good read, which said
+    only that one more message did. ``read(*texts)``: more, read."""
+    slow = back_in_slow_chat
+    slow.end(OUTAGE)
+    assert fake_env.pump(lambda: shown(frame) == ["First reply.", "Older reply."])
+    fake_env.pump(lambda: False, timeout=0.3)
+    slow.reader.text, slow.reader.error = ["First reply.", "Older reply."], None
+
+    def read(*texts):
+        slow.reader.text = [*slow.reader.text, *texts]
+        reads = slow.reader.reads
+        frame._refresh_chat()
+        assert fake_env.pump(lambda: slow.reader.reads > reads and not frame._reader_busy)
+    slow.read = read
+    read("Newest reply.")
+    assert heard[-1] == "Synthetic 0: 1 more message." and slow.spoken == []
+    return slow
+
+
+@pytest.mark.parametrize("came_with_the_end", [(), ("You: and then?",)])
+def test_a_reply_is_said_if_its_turns_end_is_heard_after_it_was_read(frame, caught_up, came_with_the_end):  # noqa: F811
+    """The app asks Muse Code for a turn's end too, so an outage can delay
+    that past the read that has the reply. What was sent next changes nothing."""
+    turn_ends(frame, caught_up)
+    caught_up.read(*came_with_the_end)
+    caught_up.read()
+    assert replies_said(caught_up) == ["Synthetic 0 replied. Newest reply."]
+
+
+@pytest.mark.parametrize("since, ending, said", [
+    (("Just come reply.",), {}, ["Synthetic 0 replied. Just come reply."]),  # said as it came
+    ((), {"terminal": "failed"}, []),
+    ((), {"terminal": "cancelled", "stopped": True}, []),
+    ((), {"quiet": True}, []),  # its agent conversation says it
+    (("You: and then?",), {}, [])])  # a later turn, which gave none
+def test_a_reply_read_quietly_isnt_said_for_anything_else(frame, caught_up, since, ending, said):  # noqa: F811
+    if since:
+        caught_up.read(*since)
+    turn_ends(frame, caught_up, **ending)
+    caught_up.read()
+    turn_ends(frame, caught_up)  # nor for the next turn, if that gives none
+    caught_up.read()
+    assert replies_said(caught_up) == said
 
 
 def test_an_agent_conversations_reply_isnt_said_again_by_its_member(frame, heard, back_in_slow_chat):  # noqa: F811

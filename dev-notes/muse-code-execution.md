@@ -214,7 +214,9 @@ ends. What the old read found isn't shown, as it may be from before the newest
 reply: you landed on an older message, and the next read spoke that reply a second
 time. It's kept, and shown if the next read fails; the good read after that only
 says how many messages it added, and the reply of a turn that finished with the chat
-open (`_muse_turn_done`), which the turn's end leaves to the reader to say. The next read carries on with the old one's reader, so a
+open (`_muse_turn_done`), which the turn's end leaves to the reader to say. An
+outage can delay news of that end past the read that has the reply, so what was
+added quietly is remembered until then (`_kept_unsaid`). The next read carries on with the old one's reader, so a
 compacted chat's raw log isn't read from the start again. That the old read failed
 is shown, unless another chat's read is running or you're to land on a message, as
 the next read can take as long again.

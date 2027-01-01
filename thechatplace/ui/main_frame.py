@@ -648,6 +648,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The opening a Muse Code turn last ended in, its reply left to the
         #: reader to say, and whether the read running began after that.
         self._muse_turn_done, self._read_after_turn = None, False
+        #: As _kept_shown, once a good read has said only how many messages
+        #: it added: one may be the reply of a turn whose end isn't known yet.
+        self._kept_unsaid = None
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
         self._chat_loaded = False
@@ -3973,13 +3976,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # The first good read after a kept one was shown: what it adds may be
         # replies you've heard, so only how many is said, and you go to the
         # newest if you're still on the last message. But the reply of a turn
-        # that ended with the chat open was left to this to say: by a read
-        # begun after it ended, as one begun before may not have it.
+        # that ended with the chat open was left to the reader to say: by the
+        # first read begun after its end was known, this one or a later one.
         kept, self._kept_shown = self._kept_shown, None
         catching_up = kept is not None and kept[0] == generation
-        reply_due = catching_up and self._muse_turn_done == generation
-        if reply_due and not self._read_after_turn:
-            self._kept_shown, reply_due = kept, False
+        unsaid, self._kept_unsaid = kept if catching_up else self._kept_unsaid, None
+        if unsaid is not None and unsaid[0] != generation:
+            unsaid = None
+        reply_due = (unsaid is not None and self._read_after_turn
+                     and self._muse_turn_done == generation)
+        if not reply_due:
+            self._kept_unsaid = unsaid
         on_last = False
         if catching_up:
             last = [m for m in self._chat_shown.values() if m.kind not in TAIL_KINDS][-1:]
@@ -3994,8 +4001,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._settle_sent_queued()
             if self._drop_steers_in_history():
                 self._rebuild_chat_list()
-            if reply_due:  # in the read before this one
-                self._say_newest_reply(messages, kept[1])
+            if reply_due:  # in a read before this one
+                self._say_newest_reply(messages, unsaid[1])
             if self._changes_due:
                 self._say_changes(generation)
             return
@@ -4041,7 +4048,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if added:
                 self._feedback(f"{self._open.title}: {added} more message{'s' if added != 1 else ''}.")
             if reply_due:
-                self._say_newest_reply(messages, kept[1])
+                self._say_newest_reply(messages, unsaid[1])
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
         for message in fresh_compactions:
@@ -4077,6 +4084,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if message.key not in before_keys and message.kind == TOOL:
                     self._queue_activity("tool", message.text)
         fresh = [m for m in messages if m.key not in before_keys and m.kind in _REPLY_KINDS]
+        if fresh or any(m.key not in before_keys and m.kind == USER for m in messages):
+            self._kept_unsaid = None  # said here, or an earlier turn's
+        if reply_due and not fresh:
+            self._say_newest_reply(messages, unsaid[1])
         if fresh:
             # The reply is the news now; tool calls before it are old.
             self._clear_activity()
