@@ -75,6 +75,24 @@ class MuseQueue:
             times[key] = times.get(key, 0) + 1
         return times.get(key, 0)
 
+    def _muse_keep_send(self, key, job, withdraw) -> None:
+        """A send handed to Muse Code's workers, for Stop to withdraw while
+        it waits for one."""
+        sends = getattr(self, "_muse_sends", None)
+        if sends is None:
+            sends = self._muse_sends = {}
+        sends[key] = [kept for kept in sends.get(key, ()) if not kept[0].done()] + [(job, withdraw)]
+
+    def _muse_withdraw_sends(self, key) -> bool:
+        """Keep this chat's messages still waiting for a worker from going,
+        and give them back. Whether there were any. One a worker has begun
+        isn't withdrawn: Stop waits for it, and stops the turn it starts."""
+        waiting = [withdraw for job, withdraw in getattr(self, "_muse_sends", {}).pop(key, ())
+                   if job.cancel()]
+        for withdraw in waiting:
+            withdraw()
+        return bool(waiting)
+
     def _muse_give_back_cut(self, record, item) -> None:
         """One refused after its chat was stopped, or its turn failed."""
         key = record.to_info().key

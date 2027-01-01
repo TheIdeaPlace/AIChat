@@ -632,12 +632,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._open_generation = 0
         self._reader: Optional[ConversationReader] = None
         self._reader_busy = False
-        #: The load (``_open_generation``) a read on Muse Code's workers is
-        #: for, while it's the one that's running; None for any other read.
-        self._muse_read: Optional[int] = None
-        #: Loads whose Muse Code read was still running when another chat's
-        #: was started without waiting for it: what they end with is dropped.
-        self._left_reads: set = set()
+        #: The load (``_open_generation``) and chat key a read on Muse Code's
+        #: workers is for, while it's the one that's running; None for any
+        #: other read.
+        self._muse_read: Optional[tuple] = None
+        #: Load -> chat key of Muse Code reads still running when another
+        #: chat's was started without waiting for them: what they end with is
+        #: dropped, and until then their chat isn't read again.
+        self._left_reads: dict = {}
         self._chat_refresh_pending = False
         self._chat_messages: List[ChatMessage] = []
         self._chat_loaded = False
@@ -3610,18 +3612,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             return
         if self._reader_busy:
-            if self._muse_read in (None, self._open_generation):
+            if self._muse_read is None or self._muse_read[0] == self._open_generation:
                 self._chat_refresh_pending = True
                 return
             # A Muse Code chat you've left is still being read, which can take
             # until its time limit: this chat doesn't wait for it (#701).
-            self._left_reads.add(self._muse_read)
+            left, key = self._muse_read
+            self._left_reads[left] = key
+            self._reader_busy = False
         self._chat_refresh_pending = False
+        if info.key in self._left_reads.values():
+            return  # back in one still being read: read again once that ends
         generation = self._open_generation
         reader = self._reader
         self._reader_busy = True
         asks_muse = muse_workers.asks_muse(info)
-        self._muse_read = generation if asks_muse else None
+        self._muse_read = (generation, info.key) if asks_muse else None
         # What each reply on API credits cost (#692), from the store as it
         # is now; a change shows even if the transcript didn't change.
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
@@ -3673,11 +3679,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         muse_workers.pool_for(self, info).submit(work)
 
     def _read_was_left(self, generation) -> bool:
-        """A read another chat's didn't wait for has ended: nothing to do,
-        as ``_reader_busy`` is that other read's now."""
-        if generation not in self._left_reads:
+        """A read another chat's didn't wait for has ended: its result is
+        dropped, as ``_reader_busy`` is that other read's now. If you've come
+        back to its chat, that's read now."""
+        key = self._left_reads.pop(generation, None)
+        if key is None:
             return False
-        self._left_reads.discard(generation)
+        if not self._gone() and self._open is not None and self._open.key == key:
+            self._refresh_chat()
         return True
 
     def _missing_reader(self, generation):

@@ -840,7 +840,8 @@ class ExpressView:
             if selected is None or selected.key != key:
                 return  # you've moved on: not a dialog for another row
             then(text.strip() or (kept if or_line else ""))
-        muse_workers.pool_for(self, info).submit(work)
+        # By its own provider: an agent conversation's asks no member (#701).
+        muse_workers.pool_for(self, info.provider).submit(work)
 
     # -- replying -----------------------------------------------------------------
 

@@ -2300,7 +2300,13 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
                 # was written is a MuseSendUncertain (#701).
                 not_sent.append(True)
                 raise
-        self._codex_work(send, done, **muse_workers.workers(self, record))
+        job = self._codex_work(send, done, **muse_workers.workers(self, record))
+        if record.provider == "muse" and job is not None:
+            def withdraw():
+                not_sent.append(True)
+                done("Not sent, as the chat was stopped. It's back in the reply box." if restore
+                     else "The chat was stopped before it went", True)
+            self._muse_keep_send(key, job, withdraw)
 
     def _steer_codex_owned(self, record, text, index=None, attached=None, typed=None):
         """Steer (#239): ``text`` into the running turn, or the queued message
@@ -2409,6 +2415,9 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
         your own Stop, which also stops a message of yours whose images are
         being readied; another's (an agent conversation's, a declined
         question's) leaves it to go (#701)."""
+        # Stop has workers of its own, so it would come before a message still
+        # waiting for one, and that message would then go (#701).
+        withdrawn = info.provider == "muse" and self._muse_withdraw_sends(info.key)
         readied_note = ""
         stop_readying = getattr(self, '_stop_readying', None) if yours else None
         if stop_readying is not None:
@@ -2426,6 +2435,10 @@ class CodexChats(SoundHost, MuseQueue, CodexExtras):
             if readied_note:
                 self._feedback(readied_note.strip())  # given back quietly (#701)
             return
+        if withdrawn and not self._turn_running(info) and not self._muse_waiting(info.key):
+            if readied_note:
+                self._feedback(readied_note.strip())
+            return  # only a message that hadn't gone, and it's been said
         name = provider_name(record.provider)
         # Stopped from Express, with no chat open: said by name.
         elsewhere = getattr(self, '_express_open', False) and take_back is None

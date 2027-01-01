@@ -208,7 +208,15 @@ Workers weren't the whole of it. Only one chat is read at a time
 `_refresh_chat` now starts the next chat's read without waiting for a Muse Code
 chat you've left; what the old read ends with is dropped (`_left_reads`), and
 one still waiting for a worker isn't made. Each chat is still read one read at
-a time. Still on the shared workers, as each holds one at most: Export Chats,
+a time: back in a chat whose old read is still running, it's read again once
+that ends.
+
+Stop's own workers mean it can run before a message sent just before it, which
+would then go with nothing left to stop it. So Stop first withdraws that chat's
+messages still waiting for a worker and gives them back
+(`_muse_withdraw_sends`); one a worker has begun is stopped as before.
+
+Still on the shared workers, as each holds one at most: Export Chats,
 which reads its chats in turn, and Muse Code's sign-in.
 `tests/test_muse_workers.py` has a stuck Muse Code, and runs every Chat menu
 command to check none asks it from a shared worker.

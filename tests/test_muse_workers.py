@@ -30,7 +30,7 @@ class Stuck:
     """A Muse Code that takes requests and doesn't answer until ``release``."""
 
     def __init__(self, monkeypatch, frame):  # noqa: F811
-        self.answer, self.asked, self.stopped = threading.Event(), [], []
+        self.answer, self.asked, self.stopped, self.sent = threading.Event(), [], [], []
         real = frame.sessions.owned_action
 
         def owned_action(action, record, *args, **kwargs):
@@ -42,6 +42,8 @@ class Stuck:
                 self.stopped.append(record.cli_session_id)
                 return "cancelling"
             self.asked.append(action)
+            if action == "send":
+                self.sent.append(record.cli_session_id)
             self.answer.wait(20)
             return None
         monkeypatch.setattr(frame.sessions, "owned_action", owned_action)
@@ -90,6 +92,78 @@ def test_stop_gets_through_when_muse_codes_workers_are_all_stuck(frame, stuck): 
     assert fake_env.pump(lambda: stuck.asked)
     frame._stop_codex_owned(records[0].to_info())
     assert fake_env.pump(lambda: stuck.stopped == [records[0].cli_session_id])
+
+
+@pytest.fixture
+def heard(frame, monkeypatch):  # noqa: F811
+    said = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: said.append(text))
+    return said
+
+
+def fill_workers(frame, stuck, records):  # noqa: F811
+    for record in records:
+        frame._prepare_runtime_chat(record.to_info())
+    assert fake_env.pump(lambda: len(stuck.asked) == 3)
+
+
+def let_muse_code_answer(frame, stuck):  # noqa: F811
+    """Everything that was waiting for one of its workers has had its turn."""
+    stuck.answer.set()
+    frame._muse_pool.submit(lambda: None).result(10)
+    fake_env.pump(lambda: not frame._codex_send_pending)
+
+
+def test_stop_withdraws_a_message_still_waiting_for_a_worker(frame, stuck, heard):  # noqa: F811
+    """Stop has workers of its own, so it came before the message: it found
+    nothing running, and the message then went, its turn not stopped."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    frame._send_codex_owned(record, "Synthetic message.")
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert frame._codex_drafts[record.to_info().key] == "Synthetic message."
+    assert not frame._codex_send_pending
+    assert heard == ["Not sent, as the chat was stopped. It's back in the reply box."]
+    let_muse_code_answer(frame, stuck)
+    assert stuck.sent == [] and stuck.stopped == []
+    frame._send_codex_owned(record, "Synthetic message.")  # and it can be sent again
+    assert fake_env.pump(lambda: stuck.sent == [record.cli_session_id])
+
+
+def test_stop_withdraws_a_queued_message_on_its_way_and_those_behind_it(frame, stuck, heard):  # noqa: F811
+    record, *others = muse_chats(frame, 4)
+    key = record.to_info().key
+    fill_workers(frame, stuck, others)
+    first, second = (frame._muse_item(text, text, ()) for text in ("First.", "Second."))
+    frame._muse_put(key, second)
+    frame._send_codex_owned(record, "First.", typed="First.", attached=(), readied=True, waited=first)
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert sorted(frame._codex_drafts[key].split("\n\n")) == ["First.", "Second."]
+    let_muse_code_answer(frame, stuck)
+    assert stuck.sent == [] and not frame._muse_waiting(key)
+
+
+def test_stop_withdraws_an_agent_conversations_message_too(frame, stuck, heard):  # noqa: F811
+    """It's told, so its message goes back to the conversation."""
+    record, *others = muse_chats(frame, 4)
+    fill_workers(frame, stuck, others)
+    results = []
+    frame._send_codex_owned(record, "Synthetic hand-off.", announce_send=False, restore=False,
+                            on_result=lambda reason, error: results.append((reason, error)))
+    frame._stop_codex_owned(record.to_info())
+    assert results == [("The chat was stopped before it went", True)]
+    assert record.to_info().key not in frame._codex_drafts
+    let_muse_code_answer(frame, stuck)
+    assert stuck.sent == []
+
+
+def test_a_message_already_on_its_way_is_stopped_as_before(frame, stuck, heard):  # noqa: F811
+    record = muse_chats(frame, 1)[0]
+    frame._send_codex_owned(record, "Synthetic message.")
+    assert fake_env.pump(lambda: stuck.sent)
+    frame._stop_codex_owned(record.to_info(), yours=True)
+    assert fake_env.pump(lambda: stuck.stopped == [record.cli_session_id])
+    assert record.to_info().key not in frame._codex_drafts
 
 
 class Reader:
@@ -177,6 +251,28 @@ def test_a_stuck_muse_chat_is_read_once_however_often_its_looked_at(frame, stuck
     assert reader.reads == 1
 
 
+@pytest.mark.parametrize("error", [None, RuntimeError("Synthetic time limit.")])
+def test_going_back_to_a_stuck_chat_waits_for_the_read_it_has(frame, stuck, readers, error):  # noqa: F811
+    """Each return started another read of it, until they held all of Muse
+    Code's workers. It's read again once that one ends, however it does."""
+    record = muse_chats(frame, 1)[0]
+    reader = readers[record.cli_session_id] = Reader("Muse Code's reply", stuck.answer, error)
+    claude = claude_chat(frame, readers)
+    frame.open_session(record.to_info())
+    assert fake_env.pump(lambda: reader.reads)
+    for _ in range(3):
+        frame.open_session(claude)
+        assert fake_env.pump(lambda: shown(frame) == ["Claude's reply"])
+        frame.open_session(record.to_info())
+        fake_env.pump(lambda: reader.reads > 1, timeout=0.3)
+    assert reader.reads == 1
+    stuck.answer.set()
+    assert fake_env.pump(lambda: reader.reads == 2)
+    if error is None:
+        assert fake_env.pump(lambda: shown(frame) == ["Muse Code's reply"])
+    assert fake_env.pump(lambda: not frame._reader_busy)
+
+
 def test_a_read_left_waiting_for_a_worker_isnt_made_once_its_chat_is_left(frame, stuck, readers):  # noqa: F811
     """Arrowing through Muse Code chats while it's stuck: those you've left
     aren't read when a worker comes free."""
@@ -216,6 +312,22 @@ def test_expresss_whole_reply_is_read_on_its_providers_workers(frame, stuck, mon
     frame._express_whole_reply(record.to_info(), lambda text: None)
     assert fake_env.pump(lambda: read_on)
     assert read_on[0].startswith(workers)
+
+
+def test_expresss_reply_for_an_agent_conversation_doesnt_wait_for_muse_code(frame, stuck, monkeypatch):  # noqa: F811
+    """A conversation's latest reply is the line Express has: nothing is
+    asked of its Muse Code member, so a stuck one mustn't hold it up."""
+    fill_workers(frame, stuck, muse_chats(frame, 3))
+    conversation = agents.new_conversation("Synthetic conversation", [
+        agents.Member("claude", "c1", "Claude"), agents.Member("muse", "m1", "Muse Code")])
+    frame.agents.add(conversation)
+    info = agents.rows([], [conversation])[0]
+    info.last_reply = "Claude: Synthetic reply."
+    monkeypatch.setattr(frame, "_express_open", True)
+    monkeypatch.setattr(frame, "_express_selected", lambda: info)
+    replies = []
+    frame._express_whole_reply(info, replies.append)
+    assert fake_env.pump(lambda: replies == ["Claude: Synthetic reply."])
 
 
 @pytest.mark.parametrize("case", CASES)
